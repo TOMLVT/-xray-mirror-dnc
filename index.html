@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#090c13">
+<meta name="description" content="X-Ray Mirror — live augmented-reality anatomy mirror: see the skull, brain, muscles and the whole-body skeleton tracked through your camera.">
+<title>X-Ray Mirror</title>
+<link rel="icon" href="./favicon.svg" type="image/svg+xml">
+</head>
+<body>
+<div class="wrap">
+  <div class="stagecol">
+    <div class="stage" id="stage">
+      <video id="video" playsinline muted autoplay aria-hidden="true"></video>
+      <canvas id="shade" aria-hidden="true"></canvas>
+      <canvas id="gl" aria-hidden="true"></canvas>
+      <canvas id="hud" aria-hidden="true"></canvas>
+
+      <div id="intro">
+        <span class="brandmark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.6">
+            <circle cx="16" cy="13" r="8.5"/>
+            <path d="M16 4.5v14M9.5 9.5c4 1.6 9 1.6 13 0M10 16.5c3.7-1.2 8.3-1.2 12 0M16 21.5v6M12 24.5h8"/>
+            <circle cx="13" cy="13" r="2.2" fill="currentColor" stroke="none"/>
+            <circle cx="19" cy="13" r="2.2" fill="currentColor" stroke="none"/>
+          </svg>
+        </span>
+        <h2 data-i18n="intro.title">X-RAY MIRROR</h2>
+        <p data-i18n="intro.body">See the skull, brain and muscles inside your own head, tracked live through your camera. Hold a hand up to see its bones.</p>
+        <div class="intro-actions">
+          <button class="big" id="start" type="button">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 10l4.55-2.27A1 1 0 0 1 21 8.6v6.78a1 1 0 0 1-1.45.9L15 14"/><rect x="3" y="6" width="12" height="12" rx="2"/></svg>
+            <span data-i18n="intro.start">Start camera</span>
+          </button>
+          <button class="ghost" id="demoBtn" type="button" data-i18n="intro.demo">Try the demo — no camera</button>
+        </div>
+        <p class="privacy" data-i18n="intro.privacy">Video stays on this device.</p>
+      </div>
+
+      <div class="stage-bar" id="stageBar" hidden>
+        <span class="stage-badge" id="stageBadge"></span>
+        <div class="stage-tools">
+          <button class="iconbtn" id="snapshotBtn" type="button" data-i18n-title="stage.snapshot" aria-label="Snapshot">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13.3" r="3.4"/></svg>
+          </button>
+          <button class="iconbtn" id="fullscreenBtn" type="button" data-i18n-title="stage.fullscreen" aria-label="Fullscreen">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <aside>
+    <header class="side-head">
+      <div>
+        <h1>X-Ray Mirror</h1>
+        <p class="tagline" data-i18n="app.tagline">Live anatomy mirror for education</p>
+      </div>
+      <div class="lang" role="group" aria-label="Language">
+        <button type="button" data-lang="vi">VI</button>
+        <button type="button" data-lang="en">EN</button>
+      </div>
+    </header>
+
+    <div class="panel status-panel">
+      <span class="dot" id="statusDot" aria-hidden="true"></span>
+      <div id="status" role="status" aria-live="polite">Click Start camera, then allow the camera.</div>
+    </div>
+
+    <div class="panel">
+      <h3 data-i18n="panels.layers">Layers</h3>
+      <div class="chips">
+        <button type="button" data-preset="skull" data-i18n="preset.skull">Skull</button>
+        <button type="button" data-preset="brain" data-i18n="preset.brain">Brain</button>
+        <button type="button" data-preset="muscles" data-i18n="preset.muscles">Muscles</button>
+        <button type="button" data-preset="body" data-i18n="preset.body">Full skeleton</button>
+        <button type="button" data-preset="all" data-i18n="preset.all">Everything</button>
+      </div>
+      <div class="checks">
+        <label class="ck"><input type="checkbox" id="L_skull"><i style="background:#bfe3ff"></i><span data-i18n="layer.skull">Skull</span></label>
+        <label class="ck"><input type="checkbox" id="L_brain"><i style="background:#ff9fc0"></i><span data-i18n="layer.brain">Brain</span></label>
+        <label class="ck"><input type="checkbox" id="L_muscles"><i style="background:#ff6b5e"></i><span data-i18n="layer.muscles">Muscles</span></label>
+        <label class="ck"><input type="checkbox" id="L_eyes"><i style="background:#fff3a8"></i><span data-i18n="layer.eyes">Eyes</span></label>
+        <label class="ck"><input type="checkbox" id="L_outline"><i style="background:#6fb6ff"></i><span data-i18n="layer.outline">Head outline</span></label>
+        <label class="ck"><input type="checkbox" id="L_hands"><i style="background:#d9f0ff"></i><span data-i18n="layer.hands">Hand bones</span></label>
+        <label class="ck"><input type="checkbox" id="L_body"><i style="background:#cfe8ff"></i><span data-i18n="layer.body">Body skeleton</span></label>
+      </div>
+      <div class="row separated">
+        <label class="ck strong"><input type="checkbox" id="labels"><span data-i18n="layer.labels">Show labels</span></label>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3 data-i18n="panels.look">Look</h3>
+      <div class="seg" id="style" role="group" aria-label="Render style">
+        <button type="button" data-style="xray" data-i18n="look.xray">X-ray</button>
+        <button type="button" data-style="solid" data-i18n="look.solid">Solid</button>
+      </div>
+      <div class="row"><label for="bright" data-i18n="look.brightness">Brightness</label><input id="bright" type="range" min="0.3" max="2.2" step="0.01"></div>
+    </div>
+
+    <div class="panel">
+      <h3 data-i18n="panels.mixed">Mixed reality</h3>
+      <div class="row"><label for="real" data-i18n="mixed.real">Real me showing through</label><input id="real" type="range" min="0" max="1" step="0.01"></div>
+      <div class="row"><label for="feather"><span data-i18n="mixed.feather">Edge feather</span> <b id="featherv"></b></label><input id="feather" type="range" min="0" max="1" step="0.01"></div>
+      <div class="row">
+        <label for="reveal" data-i18n="mixed.reveal">Reveal</label>
+        <select id="reveal">
+          <option value="whole" data-i18n="reveal.whole">Everything</option>
+          <option value="left" data-i18n="reveal.left">Left half only</option>
+          <option value="right" data-i18n="reveal.right">Right half only</option>
+          <option value="top" data-i18n="reveal.top">Top of the head only</option>
+          <option value="bottom" data-i18n="reveal.bottom">Lower face only</option>
+          <option value="lens" data-i18n="reveal.lens">X-ray lens (follows your fingertip)</option>
+        </select>
+      </div>
+      <div class="row" id="cutrow"><label for="cut" id="cutlabel">Cut position</label><input id="cut" type="range" min="0" max="1" step="0.005"></div>
+    </div>
+
+    <div class="panel ai-panel">
+      <h3 data-i18n="panels.ai">AI insight</h3>
+      <p class="small ai-desc" data-i18n="ai.desc">AI reads the current frame and body tracking, then suggests settings that fit the anatomy to your body more accurately.</p>
+      <div class="ai-actions">
+        <button class="ai-btn" id="aiAnalyze" type="button" disabled>
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>
+          <span data-i18n="ai.analyze">Analyze with AI</span>
+        </button>
+        <span class="ai-model" id="aiModel"></span>
+      </div>
+      <div id="aiState" class="ai-state" hidden></div>
+      <div id="aiResult" hidden>
+        <div class="ai-score-row">
+          <span data-i18n="ai.alignment">Alignment</span>
+          <div class="scorebar"><i id="aiScoreBar"></i></div>
+          <b id="aiScore">—</b>
+        </div>
+        <p id="aiSummary" class="ai-summary"></p>
+        <div id="aiBodyWrap" hidden>
+          <span class="ai-kicker" data-i18n="ai.bodyState">Body state</span>
+          <p id="aiBodyState" class="small"></p>
+        </div>
+        <div id="aiIssuesWrap" hidden>
+          <span class="ai-kicker" data-i18n="ai.issues">Findings</span>
+          <div id="aiIssues" class="ai-issues"></div>
+        </div>
+        <div id="aiNextWrap" hidden>
+          <span class="ai-kicker" data-i18n="ai.next">Next step</span>
+          <p id="aiNext" class="ai-next"></p>
+        </div>
+        <div id="aiStructuresWrap" hidden>
+          <span class="ai-kicker" data-i18n="ai.structures">Structures in focus</span>
+          <div id="aiStructures" class="ai-structures"></div>
+        </div>
+        <div id="aiChangesWrap" hidden>
+          <span class="ai-kicker" data-i18n="ai.changes">Suggested adjustments</span>
+          <ul id="aiChanges" class="ai-changes"></ul>
+          <p id="aiNoChanges" class="small" hidden></p>
+          <button class="ai-btn" id="aiApply" type="button" data-i18n="ai.apply">Apply suggestions</button>
+        </div>
+      </div>
+      <p class="small ai-note" data-i18n="ai.note">Educational only — not a diagnosis. The frame is sent to the configured AI service.</p>
+    </div>
+
+    <div class="panel">
+      <label class="ck strong"><input type="checkbox" id="showdata"><span data-i18n="data.show">Show tracking data</span></label>
+      <pre id="data" hidden></pre>
+    </div>
+
+    <div class="panel">
+      <h3 data-i18n="panels.fit">Fit to my head</h3>
+      <div class="row"><label for="fs"><span data-i18n="fit.fs">Overall size</span> <b id="fsv"></b></label><input id="fs" type="range" min="0.7" max="1.4" step="0.005"></div>
+      <div class="row"><label for="fw"><span data-i18n="fit.fw">Width</span> <b id="fwv"></b></label><input id="fw" type="range" min="0.8" max="1.25" step="0.005"></div>
+      <div class="row"><label for="fh"><span data-i18n="fit.fh">Height</span> <b id="fhv"></b></label><input id="fh" type="range" min="0.8" max="1.25" step="0.005"></div>
+      <div class="row"><label for="fd"><span data-i18n="fit.fd">Depth</span> <b id="fdv"></b></label><input id="fd" type="range" min="0.8" max="1.25" step="0.005"></div>
+      <div class="row"><label for="fx"><span data-i18n="fit.fx">Left / right</span> <b id="fxv"></b></label><input id="fx" type="range" min="-3" max="3" step="0.1"></div>
+      <div class="row"><label for="fy"><span data-i18n="fit.fy">Up / down</span> <b id="fyv"></b></label><input id="fy" type="range" min="-4" max="4" step="0.1"></div>
+      <div class="row"><label for="fz"><span data-i18n="fit.fz">Forward / back</span> <b id="fzv"></b></label><input id="fz" type="range" min="-4" max="4" step="0.1"></div>
+      <button class="linkbtn" id="fitreset" type="button" data-i18n="fit.reset">Reset fit</button>
+      <p class="small tip" data-i18n="fit.tip">Tip: pick the Solid look and set "Real me showing through" to about half, then line the skull up with your face.</p>
+    </div>
+
+    <details class="panel atlas">
+      <summary><span data-i18n="panels.atlas">Anatomy atlas</span><span class="count" id="atlasCount"></span></summary>
+      <div id="atlasList" class="atlas-list"></div>
+    </details>
+
+    <details class="panel credits">
+      <summary><span data-i18n="panels.about">About the model</span></summary>
+      <p class="small" data-i18n="about.disclaimer">The anatomy is a real 3D dataset of one adult, scaled and pinned to your head. It shows where structures typically sit, not a scan of you, and it is not a medical tool. Video is processed on this computer and never uploaded.</p>
+      <p class="small" data-i18n="about.credit">Anatomy models: BodyParts3D, © The Database Center for Life Science, licensed under CC Attribution-Share Alike 2.1 Japan. Models were simplified and re-aligned.</p>
+    </details>
+  </aside>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { AnatomyMeta, LayerKey, Locale, Settings, TrackingMetrics, Vec2, VlmCalibration } from "../core/types";
+import type { ViewTransform } from "../core/viewZoom";
 import { bodyRigWanted, LAYER_KEYS } from "../core/settings";
 import { structureName } from "../core/anatomy";
 import { ORGAN_SYSTEMS, ORGAN_SYSTEM_KEYS } from "../core/organs";
@@ -157,6 +158,19 @@ export class MirrorEngine {
   private jawPivot!: THREE.Group;
   private baseProj = new THREE.Matrix4();
   private W = 640;
+  private view: ViewTransform = { scale: 1, x: 0, y: 0 };
+  /** Backing-store pixels per CSS pixel for the 2D layers (HiDPI). */
+  private pr = 1;
+  private zoomProj = new THREE.Matrix4();
+  private savedProj = new THREE.Matrix4();
+  /** User orbit (radians): yaw turns the anatomy left/right, pitch tips it forward/back. */
+  private orbitYaw = 0;
+  private orbitPitch = 0;
+  /** Orbit about the body centre (hand scene, stage pixels) and the head centre (head scene). */
+  private orbitHand = new THREE.Matrix4();
+  private orbitHead = new THREE.Matrix4();
+  private orbitTmp = new THREE.Matrix4();
+  private orbitPivot = new THREE.Vector3();
   private H = 480;
 
   private readonly meshes: Record<string, MeshInfo> = {};
@@ -206,6 +220,7 @@ export class MirrorEngine {
   private readonly e3 = new THREE.Vector3();
   private readonly hm = new THREE.Matrix4();
   private readonly lp = new THREE.Vector3();
+  private readonly labelM = new THREE.Matrix4();
   private readonly ln = new THREE.Vector3();
   private readonly lc = new THREE.Vector3();
 
@@ -234,11 +249,68 @@ export class MirrorEngine {
     this.buildScene(options.geometries);
     this.canvases.stage.addEventListener("pointermove", (event) => {
       const rect = this.canvases.stage.getBoundingClientRect();
-      this.pointer = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+      // The canvases may be zoomed/panned by the stage view; map back to canvas pixels.
+      const v = this.view;
+      this.pointer = { x: (event.clientX - rect.left - v.x) / v.scale, y: (event.clientY - rect.top - v.y) / v.scale };
     });
     this.canvases.stage.addEventListener("pointerleave", () => {
       this.pointer = null;
     });
+  }
+
+  /** Rotate the anatomy freely (radians); yaw wraps the full 360°. */
+  setOrbit(yaw: number, pitch: number): void {
+    this.orbitYaw = yaw;
+    this.orbitPitch = pitch;
+  }
+
+  private get orbiting(): boolean {
+    return this.orbitYaw !== 0 || this.orbitPitch !== 0;
+  }
+
+  private orbitAbout(out: THREE.Matrix4, pivot: THREE.Vector3): void {
+    out.makeTranslation(pivot.x, pivot.y, pivot.z);
+    out.multiply(this.orbitTmp.makeRotationX(this.orbitPitch));
+    out.multiply(this.orbitTmp.makeRotationY(this.orbitYaw));
+    out.multiply(this.orbitTmp.makeTranslation(-pivot.x, -pivot.y, -pivot.z));
+  }
+
+  /** Build this frame's orbit matrices and apply them to both scenes. */
+  private updateOrbit(): void {
+    if (!this.orbiting) {
+      this.orbitHand.identity();
+      this.orbitHead.identity();
+    } else {
+      // Body: centre of the tracked shoulders and hips; otherwise the stage centre.
+      const p = this.orbitPivot.set(0, 0, 0);
+      let n = 0;
+      for (const i of [POSE.leftShoulder, POSE.rightShoulder, POSE.leftHip, POSE.rightHip]) {
+        const q = this.bodyRig.point(i);
+        if (q) {
+          p.add(q);
+          n++;
+        }
+      }
+      if (n) p.divideScalar(n);
+      else if (this.poseHeadGroup.visible) p.fromArray(HEAD_CENTER).applyMatrix4(this.poseHeadGroup.matrix);
+      else p.set(this.W / 2, this.H / 2, 0);
+      this.orbitAbout(this.orbitHand, p);
+      // Head (live face mesh, camera space): spin about the skull centre.
+      this.orbitAbout(this.orbitHead, this.orbitPivot.fromArray(HEAD_CENTER).applyMatrix4(this.headGroup.matrix));
+    }
+    for (const [scene, m] of [
+      [this.handScene, this.orbitHand],
+      [this.headScene, this.orbitHead],
+    ] as const) {
+      scene.matrixAutoUpdate = false;
+      scene.matrix.copy(m);
+      scene.matrixWorldNeedsUpdate = true;
+    }
+  }
+
+  /** Screen-space zoom/pan applied to the canvases by CSS (used to map the mouse pointer). */
+  setViewTransform(view: ViewTransform): void {
+    this.view = view;
   }
 
   private buildScene(geos: AnatomyGeometries): void {
@@ -456,10 +528,64 @@ export class MirrorEngine {
       this.ortho.top = this.H;
       this.ortho.updateProjectionMatrix();
     }
+    this.pr = Math.min(window.devicePixelRatio || 1, 2);
     for (const canvas of [this.canvases.shade, this.canvases.hud]) {
-      canvas.width = this.W;
-      canvas.height = this.H;
+      canvas.width = Math.round(this.W * this.pr);
+      canvas.height = Math.round(this.H * this.pr);
     }
+  }
+
+  /**
+   * Zoom/pan is rendered, not stretched by CSS: every layer is redrawn at full
+   * resolution through this transform, so bones and labels stay sharp when zoomed.
+   * `mirrored` layers (gl, shade) are flipped by CSS, so their pan runs the other way.
+   */
+  private layerOffsetX(mirrored: boolean): number {
+    const v = this.view;
+    return mirrored ? this.W - v.scale * this.W - v.x : v.x;
+  }
+
+  /** Clear a 2D layer and set it up to draw in content CSS pixels with the current zoom. */
+  private beginLayer(g: CanvasRenderingContext2D, mirrored: boolean): void {
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, g.canvas.width, g.canvas.height);
+    const k = this.pr * this.view.scale;
+    g.setTransform(k, 0, 0, k, this.pr * this.layerOffsetX(mirrored), this.pr * this.view.y);
+  }
+
+  /** Scratch canvas matching the shade layer's backing store and zoom transform. */
+  private prepScratch(): { sc: HTMLCanvasElement; s: CanvasRenderingContext2D } {
+    const sc = this.veilScratch ?? (this.veilScratch = document.createElement("canvas"));
+    const shade = this.canvases.shade;
+    if (sc.width !== shade.width || sc.height !== shade.height) {
+      sc.width = shade.width;
+      sc.height = shade.height;
+    }
+    const s = sc.getContext("2d")!;
+    this.beginLayer(s, true);
+    return { sc, s };
+  }
+
+  /** Blur radii are applied in backing pixels, so scale them with HiDPI and zoom. */
+  private get blurScale(): number {
+    return this.pr * this.view.scale;
+  }
+
+  private renderZoomed(scene: THREE.Scene, camera: THREE.Camera): void {
+    const v = this.view;
+    if (v.scale === 1 && v.x === 0 && v.y === 0) {
+      this.renderer.render(scene, camera);
+      return;
+    }
+    // Clip-space zoom for the CSS-mirrored GL canvas: x' = s·x + bx·w, y' = s·y + by·w.
+    const s = v.scale;
+    const bx = 1 - s - (2 * v.x) / this.W;
+    const by = 1 - s - (2 * v.y) / this.H;
+    this.zoomProj.set(s, 0, 0, bx, 0, s, 0, by, 0, 0, 1, 0, 0, 0, 0, 1);
+    this.savedProj.copy(camera.projectionMatrix);
+    camera.projectionMatrix.premultiply(this.zoomProj);
+    this.renderer.render(scene, camera);
+    camera.projectionMatrix.copy(this.savedProj);
   }
 
   get width(): number {
@@ -745,13 +871,7 @@ export class MirrorEngine {
       c.forEach((i, k) => (k ? fingers.lineTo(px(i), py(i)) : fingers.moveTo(px(i), py(i))));
     }
     // Draw opaque on a scratch canvas first so overlapping strokes do not darken twice.
-    const sc = this.veilScratch ?? (this.veilScratch = document.createElement("canvas"));
-    if (sc.width !== this.W || sc.height !== this.H) {
-      sc.width = this.W;
-      sc.height = this.H;
-    }
-    const s = sc.getContext("2d")!;
-    s.clearRect(0, 0, this.W, this.H);
+    const { sc, s } = this.prepScratch();
     s.fillStyle = s.strokeStyle = "#04070d";
     s.lineJoin = s.lineCap = "round";
     s.lineWidth = d * 0.34;
@@ -760,7 +880,7 @@ export class MirrorEngine {
     s.lineWidth = d * 0.36;
     s.stroke(fingers);
 
-    const blur = this.getSettings().feather * d * 0.22; // soften the hand's dark outline by the same setting
+    const blur = this.getSettings().feather * d * 0.22 * this.blurScale; // soften the hand's dark outline by the same setting
     // Blue rim outside the dark silhouette, matching the head and body shell outline.
     g.save();
     g.strokeStyle = "#6fb6ff";
@@ -773,6 +893,7 @@ export class MirrorEngine {
     g.stroke(fingers);
     g.filter = "none";
     g.globalAlpha = alpha;
+    g.setTransform(1, 0, 0, 1, 0, 0);
     g.drawImage(sc, 0, 0);
     g.restore();
   }
@@ -831,6 +952,17 @@ export class MirrorEngine {
     key: string,
     splitX = cx,
   ): void {
+    // Lay labels out in screen pixels (drawLabels draws without the zoom), so text keeps
+    // its normal size and stays sharp at any zoom; anchors and columns follow the view.
+    const v = this.view;
+    if (v.scale !== 1 || v.x !== 0 || v.y !== 0) {
+      items = items
+        .map((it) => ({ ...it, ax: it.ax * v.scale + v.x, ay: it.ay * v.scale + v.y }))
+        .filter((it) => it.ax > 0 && it.ax < this.W && it.ay > 0 && it.ay < this.H);
+      cx = cx * v.scale + v.x;
+      splitX = splitX * v.scale + v.x;
+      halfWidth *= v.scale;
+    }
     // Two columns beside the subject; each label joins the column on its own side, then they are spread so none overlap.
     const cols: { left: LabelItem[]; right: LabelItem[] } = { left: [], right: [] };
     for (const it of items) {
@@ -926,18 +1058,20 @@ export class MirrorEngine {
       const S = this.getSettings();
       let items: LabelItem[];
       if (poseHead) {
-        this.lp.fromArray(HEAD_CENTER).applyMatrix4(this.poseHeadGroup.matrix);
+        const M = this.labelM.multiplyMatrices(this.orbitHand, this.poseHeadGroup.matrix);
+        this.lp.fromArray(HEAD_CENTER).applyMatrix4(M);
         hx = this.W - this.lp.x;
         halfW = 10.5 * this.poseHead.scale * S.fs * S.fw;
-        items = this.collectHeadLabels(lens, this.poseHeadGroup.matrix, true);
+        items = this.collectHeadLabels(lens, M, true);
       } else {
-        this.lp.fromArray(HEAD_CENTER).applyMatrix4(this.headGroup.matrix);
+        const M = this.labelM.multiplyMatrices(this.orbitHead, this.headGroup.matrix);
+        this.lp.fromArray(HEAD_CENTER).applyMatrix4(M);
         const c = this.toScreen(this.lp);
         this.lp.x += 10.5 * S.fs * S.fw;
         const e = this.toScreen(this.lp);
         hx = c.x;
         halfW = Math.abs(e.x - c.x);
-        items = this.collectHeadLabels(lens, this.headGroup.matrix, false);
+        items = this.collectHeadLabels(lens, M, false);
       }
       // When the head is turned most points sit on one side, so split nearer the middle of the points to balance columns.
       const xs = items.map((it) => it.ax).sort((a, b) => a - b);
@@ -949,7 +1083,7 @@ export class MirrorEngine {
     if (this.getSettings().hands) {
       this.handRigs.forEach((rig, i) => {
         if (!rig.group.visible || !rig.pts) return;
-        const P = rig.pts;
+        const P = this.orbiting ? rig.pts.map((p) => p.clone().applyMatrix4(this.orbitHand)) : rig.pts;
         const at = (a: number, b: number, k: number) => ({
           ax: this.W - (P[a].x + (P[b].x - P[a].x) * k),
           ay: this.H - (P[a].y + (P[b].y - P[a].y) * k),
@@ -995,14 +1129,19 @@ export class MirrorEngine {
         id: a.id,
         text: structureName(a.id, this.locale),
         color: LABEL_COLOR[a.layer] ?? "#d9f0ff",
-        ax: this.W - a.p.x,
-        ay: this.H - a.p.y,
+        ...(() => {
+          const p = a.p.applyMatrix4(this.orbitHand);
+          return { ax: this.W - p.x, ay: this.H - p.y };
+        })(),
       }))
       .filter((it) => it.ax > 0 && it.ax < this.W && it.ay > 0 && it.ay < this.H)
       .filter((it) => !lens || Math.hypot(it.ax - lens.x, it.ay - lens.y) <= lens.r);
     if (!items.length) return false;
-    const cx = this.W - (L.x + R.x) / 2;
-    const half = Math.abs(L.x - R.x) / 2 + 0.35 * this.bodyRig.pxPerCm * 38;
+    const Lr = this.lp.copy(L).applyMatrix4(this.orbitHand);
+    const lx = Lr.x;
+    const Rr = this.lp.copy(R).applyMatrix4(this.orbitHand);
+    const cx = this.W - (lx + Rr.x) / 2;
+    const half = Math.abs(lx - Rr.x) / 2 + 0.35 * this.bodyRig.pxPerCm * 38;
     this.layoutLabels(g, [...extra, ...items], cx, half, "b:");
     return true;
   }
@@ -1099,7 +1238,7 @@ export class MirrorEngine {
         d[k + 3] = a * 255;
       }
       mg.putImageData(img, 0, 0);
-      const blur = 1.5 + feather * unit * 0.06;
+      const blur = (1.5 + feather * unit * 0.06) * this.blurScale;
       g.filter = `blur(${blur.toFixed(1)}px)`;
       g.globalAlpha = alpha;
       g.imageSmoothingEnabled = true;
@@ -1109,13 +1248,7 @@ export class MirrorEngine {
       return;
     }
     // No mask (demo, or the tracker returned none): capsules along the limbs plus the torso.
-    const sc = this.veilScratch ?? (this.veilScratch = document.createElement("canvas"));
-    if (sc.width !== this.W || sc.height !== this.H) {
-      sc.width = this.W;
-      sc.height = this.H;
-    }
-    const s = sc.getContext("2d")!;
-    s.clearRect(0, 0, this.W, this.H);
+    const { sc, s } = this.prepScratch();
     s.fillStyle = s.strokeStyle = "#04070d";
     s.lineJoin = s.lineCap = "round";
     const torso = this.bodyRig.torsoPolygon();
@@ -1133,12 +1266,13 @@ export class MirrorEngine {
       stroke.pts.forEach((p, k) => (k ? s.lineTo(p.x, this.H - p.y) : s.moveTo(p.x, this.H - p.y)));
       s.stroke();
     }
-    const blur = feather * unit * 0.08;
+    const blur = feather * unit * 0.08 * this.blurScale;
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
     g.filter = blur > 0.5 ? `blur(${blur.toFixed(1)}px)` : "none";
     g.globalAlpha = alpha;
     g.drawImage(sc, 0, 0);
-    g.globalAlpha = 1;
-    g.filter = "none";
+    g.restore();
   }
 
   // ------------------------------ per-frame update ------------------------------
@@ -1152,7 +1286,7 @@ export class MirrorEngine {
   ): void {
     const S = this.getSettings();
     const sg = this.canvases.shade.getContext("2d")!;
-    sg.clearRect(0, 0, this.W, this.H);
+    this.beginLayer(sg, true);
 
     // Body first: the head fallback and the neck depend on it, and its veil goes under the hand veil.
     const rigWanted = bodyRigWanted(S);
@@ -1227,6 +1361,9 @@ export class MirrorEngine {
     this.applyLayers();
     this.syncPoseHead();
     if (!this.poseHead.on) this.poseHeadGroup.visible = false;
+    this.updateOrbit();
+    // The flat body/hand veil cannot turn with the 3D model; drop it while the view is rotated.
+    if (this.orbiting) this.beginLayer(sg, true);
 
     // X-ray lens: a round window; outside it you see the plain camera picture.
     let mask = "none";
@@ -1253,9 +1390,14 @@ export class MirrorEngine {
         cx = this.W / 2;
         cy = this.H / 2;
       }
-      mask = `radial-gradient(circle ${rad.toFixed(1)}px at ${cx.toFixed(1)}px ${cy.toFixed(1)}px, #000 ${(98 - 78 * S.feather).toFixed(0)}%, transparent 100%)`;
       lens = { x: this.W - cx, y: cy, r: rad };
-      lensInfo = { cx, cy, r: rad, feather: S.feather };
+      // The CSS mask lives in the zoomed canvas element's own (unmirrored) pixels.
+      const zs = this.view.scale;
+      const zx = zs * cx + this.layerOffsetX(true);
+      const zy = zs * cy + this.view.y;
+      const zr = zs * rad;
+      mask = `radial-gradient(circle ${zr.toFixed(1)}px at ${zx.toFixed(1)}px ${zy.toFixed(1)}px, #000 ${(98 - 78 * S.feather).toFixed(0)}%, transparent 100%)`;
+      lensInfo = { cx: zx, cy: zy, r: zr, feather: S.feather };
     }
     this.lastLens = lensInfo;
     for (const id of ["gl", "shade"] as const) {
@@ -1265,13 +1407,13 @@ export class MirrorEngine {
     }
 
     this.renderer.clear();
-    this.renderer.render(this.headScene, this.cam);
+    this.renderZoomed(this.headScene, this.cam);
     this.renderer.clearDepth();
-    this.renderer.render(this.handScene, this.ortho);
+    this.renderZoomed(this.handScene, this.ortho);
 
     // Heads-up layer: lens ring, and the tracking points when switched on.
     const g = this.canvases.hud.getContext("2d")!;
-    g.clearRect(0, 0, this.W, this.H);
+    this.beginLayer(g, false);
     if (lens) {
       g.strokeStyle = "rgba(127,209,255,.8)";
       g.lineWidth = 2;
@@ -1279,7 +1421,12 @@ export class MirrorEngine {
       g.arc(lens.x, lens.y, lens.r, 0, 6.3);
       g.stroke();
     }
-    if (S.labels) this.drawLabels(g, lens);
+    if (S.labels) {
+      g.save();
+      g.setTransform(this.pr, 0, 0, this.pr, 0, 0); // labels are laid out in screen pixels
+      this.drawLabels(g, lens);
+      g.restore();
+    }
     if (S.showdata) {
       if (faceLms) {
         g.fillStyle = "rgba(127,255,170,.85)";
@@ -1527,8 +1674,9 @@ export class MirrorEngine {
   demoFrame(tSec: number, far = false): void {
     const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
     const D = 215;
-    const yaw = 0.22 * Math.sin(tSec * 0.5);
-    const hipMid = V(6 * Math.sin(tSec * 0.4), -22, -D);
+    // The demo body faces the viewer and stays centred: turning only happens when the user drags.
+    const yaw = 0;
+    const hipMid = V(0, -22, -D);
     const turn = new THREE.Matrix4().makeRotationY(yaw);
     const at = (x: number, y: number, z: number) => V(x, y, z).applyMatrix4(turn).add(hipMid);
     const J: THREE.Vector3[] = Array.from({ length: 33 }, () => new THREE.Vector3());
@@ -1576,7 +1724,7 @@ export class MirrorEngine {
     // Head on top of the neck, turning a little more than the body.
     const neck = J[POSE.leftShoulder].clone().add(J[POSE.rightShoulder]).multiplyScalar(0.5);
     const m = new THREE.Matrix4().makeRotationFromEuler(
-      new THREE.Euler(-0.05 + 0.05 * Math.sin(tSec * 0.7), yaw + 0.25 * Math.sin(tSec * 0.5 + 0.9), 0.05 * Math.sin(tSec * 0.6), "YXZ"),
+      new THREE.Euler(-0.05 + 0.05 * Math.sin(tSec * 0.7), yaw, 0.05 * Math.sin(tSec * 0.6), "YXZ"),
     );
     m.setPosition(neck.clone().add(V(0, 23, 3).applyMatrix4(turn)));
     for (const [id, local] of HEAD_POSE_POINTS) J[id] = V(local[0], local[1], local[2]).applyMatrix4(m);
@@ -1633,11 +1781,13 @@ export class MirrorEngine {
   private composeFrame(video: HTMLVideoElement | null): HTMLCanvasElement {
     const W = this.W;
     const H = this.H;
+    const pr = this.pr;
     const c = document.createElement("canvas");
-    c.width = W;
-    c.height = H;
+    c.width = Math.round(W * pr);
+    c.height = Math.round(H * pr);
     const g = c.getContext("2d");
     if (!g) throw new Error("2D canvas unavailable");
+    g.scale(pr, pr);
 
     g.fillStyle = "#080c14";
     g.fillRect(0, 0, W, H);
@@ -1656,6 +1806,9 @@ export class MirrorEngine {
         sy = (video.videoHeight - sh) / 2;
       }
       g.save();
+      // The camera picture is zoomed by CSS on screen; bake the same view into the snapshot.
+      g.translate(this.view.x, this.view.y);
+      g.scale(this.view.scale, this.view.scale);
       g.translate(W, 0);
       g.scale(-1, 1);
       g.drawImage(video, sx, sy, sw, sh, 0, 0, W, H);
@@ -1664,10 +1817,11 @@ export class MirrorEngine {
 
     // Overlay canvases are CSS-mirrored on screen; mirror them the same way, baking the lens mask if active.
     const layer = document.createElement("canvas");
-    layer.width = W;
-    layer.height = H;
+    layer.width = c.width;
+    layer.height = c.height;
     const lg = layer.getContext("2d");
     if (!lg) throw new Error("2D canvas unavailable");
+    lg.scale(pr, pr);
     lg.drawImage(this.canvases.shade, 0, 0, W, H);
     lg.drawImage(this.canvases.gl, 0, 0, W, H);
     const lens = this.lastLens;

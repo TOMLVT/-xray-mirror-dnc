@@ -12,6 +12,14 @@ import {
 } from "./core/settings";
 import type { Locale, PresetKey, Settings, TrackingMetrics, VlmCalibration } from "./core/types";
 import { patientStudySummary } from "./core/patientStudy";
+import {
+  IDENTITY_VIEW,
+  clampView,
+  isIdentityView,
+  panView,
+  zoomViewAt,
+  type ViewTransform,
+} from "./core/viewZoom";
 import { ORGAN_BY_ID } from "./core/organs";
 import { ATLAS_GROUPS, HAND_STRUCTURE, LAYER_COLORS, STRUCTURES, structureName } from "./core/anatomy";
 import {
@@ -108,7 +116,6 @@ const aiNoChangesEl = $<HTMLParagraphElement>("aiNoChanges");
 const themeToggle = $<HTMLButtonElement>("themeToggle");
 const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
 const organSourceButtons = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-organ-source]"));
-const patientDemoBtn = $<HTMLButtonElement>("patientDemo");
 const patientFilesInput = $<HTMLInputElement>("patientFiles");
 const patientStateEl = $<HTMLDivElement>("patientState");
 const patientInfoEl = $<HTMLDivElement>("patientInfo");
@@ -132,9 +139,12 @@ const AI_AUTO_KEY = "xr_ai_auto";
 const THEME_KEY = "xr_theme";
 const storage = safeStorage();
 let settings: Settings = loadSettings(storage);
+// Every visit starts on the reference anatomy; "Patient scan" is chosen per session.
+settings.organSource = "reference";
 let locale: Locale = settings.locale;
 let theme: Theme = storage?.getItem(THEME_KEY) === "dark" ? "dark" : "light";
-let aiAuto = storage?.getItem(AI_AUTO_KEY) !== "0";
+// The AI panel is hidden, so auto-calibration stays off: no frames leave the device.
+let aiAuto = false;
 let vlmCalibration: VlmCalibration | null = null;
 let autoTimer = 0;
 let autoAbort: AbortController | null = null;
@@ -311,7 +321,6 @@ function renderPatientPanel(): void {
     button.classList.toggle("on", on);
     button.setAttribute("aria-pressed", String(on));
   }
-  patientDemoBtn.disabled = patientLoading;
   if (patientLoading) {
     patientStateEl.className = "patient-state small";
     patientStateEl.textContent = t(locale, "patient.loading");
@@ -403,6 +412,7 @@ async function loadPatientFiles(files: FileList | File[]): Promise<void> {
   patientError = null;
   renderPatientPanel();
   try {
+    if (!list.some((file) => /\.json$/i.test(file.name))) throw new Error(t(locale, "patient.needManifest"));
     const study = await engine.loadPatientStudy({ files: list });
     patientStudy = study;
     if (study.overlayAllowed) settings.organSource = "patient";
@@ -691,6 +701,8 @@ function setMode(next: Mode): void {
   stageBadge.textContent = next === "idle" ? "" : t(locale, next === "demo" ? "stage.demo" : "stage.live");
   stageBadge.classList.toggle("live", next === "live");
   syncAiControls();
+  stage.dataset.zoomable = next === "idle" ? "off" : "on";
+  if (next === "idle") resetView();
   if (next === "idle") stopAutoCalibration();
   else scheduleAutoCalibration(800);
 }
@@ -1077,9 +1089,12 @@ async function ensureEngine(): Promise<MirrorEngine> {
         throw new Error(error instanceof Error ? error.message : String(error));
       }
       engine = created;
+      created.setViewTransform(view);
+      created.setOrbit(orbit.yaw, orbit.pitch);
       const resize = () => {
         const rect = stage.getBoundingClientRect();
         if (rect.width > 0 && rect.height > 0) created.resize(rect.width, rect.height);
+        setView(view);
       };
       new ResizeObserver(resize).observe(stage);
       resize();
@@ -1444,6 +1459,157 @@ async function startCamera(): Promise<void> {
   }
 }
 
+// ------------------------------ zoom & pan of the stage view ------------------------------
+
+// Only the camera picture is zoomed by CSS; the overlay layers are re-rendered at full resolution by the engine.
+const viewport = $<HTMLDivElement>("viewport");
+const viewResetBtn = $<HTMLButtonElement>("viewResetBtn");
+let view: ViewTransform = IDENTITY_VIEW;
+/** Free 3D rotation of the anatomy, in radians (wrapped to ±π). */
+let orbit = { yaw: 0, pitch: 0 };
+
+function syncViewResetButton(): void {
+  viewResetBtn.hidden = isIdentityView(view) && orbit.yaw === 0 && orbit.pitch === 0;
+}
+
+function setView(next: ViewTransform): void {
+  const w = stage.clientWidth || 1;
+  const clamped = clampView(next, w, stage.clientHeight || 1);
+  // Always keep the picture horizontally centred: zoom and drag only move it up or down.
+  view = { ...clamped, x: (w - w * clamped.scale) / 2 };
+  viewport.style.transform = isIdentityView(view)
+    ? ""
+    : `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
+  syncViewResetButton();
+  engine?.setViewTransform(view);
+}
+
+function wrapAngle(a: number): number {
+  return a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
+}
+
+function setOrbit(yaw: number, pitch: number): void {
+  orbit = { yaw: wrapAngle(yaw), pitch: wrapAngle(pitch) };
+  syncViewResetButton();
+  engine?.setOrbit(orbit.yaw, orbit.pitch);
+}
+
+function resetView(): void {
+  setOrbit(0, 0);
+  setView(IDENTITY_VIEW);
+}
+
+function stagePoint(event: { clientX: number; clientY: number }): { x: number; y: number } {
+  const rect = stage.getBoundingClientRect();
+  return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+}
+
+/**
+ * Mouse wheel zooms toward the cursor's height while the picture stays horizontally
+ * centred. Dragging (mouse or one finger) is locked to one axis per gesture: sideways
+ * spins the anatomy 360° around its vertical axis, up/down moves the view up or down.
+ * Two fingers pinch-zoom and move up/down. Double-click resets the view.
+ */
+function initStageZoom(): void {
+  const pointers = new Map<number, { x: number; y: number }>();
+  let pinchDist = 0;
+  let panDrag = false;
+  /** Axis chosen for the current one-pointer drag: null until it has moved a few pixels. */
+  let dragAxis: "x" | "y" | null = null;
+  let dragStart = { x: 0, y: 0 };
+  // A full drag across the stage width turns the model one full revolution.
+  const radPerPx = () => (2 * Math.PI) / Math.max(320, stage.clientWidth);
+  const ignore = (target: EventTarget | null) =>
+    mode === "idle" || (target instanceof Element && !!target.closest("button, a, input, select, label, #intro"));
+
+  stage.addEventListener(
+    "wheel",
+    (event) => {
+      if (ignore(event.target)) return;
+      event.preventDefault();
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stage.clientHeight : 1;
+      const p = stagePoint(event);
+      setView(zoomViewAt(view, Math.exp(-event.deltaY * unit * 0.0015), p.x, p.y, stage.clientWidth, stage.clientHeight));
+    },
+    { passive: false },
+  );
+
+  stage.addEventListener("pointerdown", (event) => {
+    if (ignore(event.target) || (event.pointerType === "mouse" && event.button !== 0 && event.button !== 2)) return;
+    if (pointers.size === 0) {
+      panDrag = event.button === 2 || event.shiftKey;
+      dragAxis = null;
+      dragStart = stagePoint(event);
+    }
+    pointers.set(event.pointerId, stagePoint(event));
+    stage.setPointerCapture(event.pointerId);
+    stage.classList.add("panning");
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+    }
+  });
+
+  stage.addEventListener("pointermove", (event) => {
+    const prev = pointers.get(event.pointerId);
+    if (!prev) return;
+    const p = stagePoint(event);
+    pointers.set(event.pointerId, p);
+    const w = stage.clientWidth;
+    const h = stage.clientHeight;
+    if (pointers.size === 1) {
+      if (panDrag || event.shiftKey) {
+        setView(panView(view, p.x - prev.x, p.y - prev.y, w, h));
+      } else {
+        if (!dragAxis) {
+          const dx = p.x - dragStart.x;
+          const dy = p.y - dragStart.y;
+          if (Math.hypot(dx, dy) < 6) return;
+          dragAxis = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
+        }
+        if (dragAxis === "x") setOrbit(orbit.yaw - (p.x - prev.x) * radPerPx(), 0);
+        else setView(panView(view, 0, p.y - prev.y, w, h));
+      }
+    } else if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      if (pinchDist > 0) setView(zoomViewAt(view, dist / pinchDist, mid.x, mid.y, w, h));
+      // Two-finger drag also pans by half of this finger's movement (the midpoint shift).
+      setView(panView(view, (p.x - prev.x) / 2, (p.y - prev.y) / 2, w, h));
+      pinchDist = dist;
+    }
+  });
+
+  const release = (event: PointerEvent) => {
+    if (!pointers.delete(event.pointerId)) return;
+    if (pointers.size < 2) pinchDist = 0;
+    if (pointers.size === 0) stage.classList.remove("panning");
+  };
+  stage.addEventListener("pointerup", release);
+  stage.addEventListener("pointercancel", release);
+
+  stage.addEventListener("contextmenu", (event) => {
+    if (!ignore(event.target)) event.preventDefault(); // right-drag pans
+  });
+  stage.addEventListener("dblclick", (event) => {
+    if (ignore(event.target)) return;
+    resetView();
+  });
+  viewResetBtn.addEventListener("click", resetView);
+}
+
+/** Leave demo/camera mode and return to the start screen. */
+function stopSession(): void {
+  stopLoop();
+  stopCameraStream();
+  if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+  intro.hidden = false;
+  startBtn.disabled = false;
+  setMode("idle");
+  setStatus("status.initial", "");
+}
+
 // ------------------------------ demo mode ------------------------------
 
 async function startDemo(): Promise<void> {
@@ -1610,6 +1776,10 @@ function bindControls(): void {
   demoBtn.addEventListener("click", () => {
     void startDemo();
   });
+  initStageZoom();
+  $<HTMLButtonElement>("stopBtn").addEventListener("click", () => {
+    stopSession();
+  });
   $<HTMLButtonElement>("snapshotBtn").addEventListener("click", () => {
     void takeSnapshot();
   });
@@ -1631,9 +1801,6 @@ function bindControls(): void {
       if (settings.organSource === "patient" && !patientStudy && !patientLoading) void loadPatientDemo();
     });
   }
-  patientDemoBtn.addEventListener("click", () => {
-    void loadPatientDemo();
-  });
   patientFilesInput.addEventListener("change", () => {
     const files = patientFilesInput.files;
     if (files && files.length) void loadPatientFiles(files).finally(() => (patientFilesInput.value = ""));

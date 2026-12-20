@@ -75,6 +75,9 @@ button, input, select { font: inherit; }
 #video { object-fit: cover; transform: scaleX(-1); }
 #shade, #gl { transform: scaleX(-1); pointer-events: none; }
 #hud { pointer-events: none; }
+.viewport { position: absolute; inset: 0; transform-origin: 0 0; will-change: transform; }
+.stage[data-zoomable="on"] { cursor: grab; touch-action: none; }
+.stage[data-zoomable="on"].panning { cursor: grabbing; }
 .stage:fullscreen { width: 100vw; height: 100vh; height: 100dvh; border: 0; border-radius: 0; aspect-ratio: auto; background: #05070c; }
 .stage:fullscreen #video { object-fit: cover; }
 
@@ -122,7 +125,7 @@ button.ghost:hover { border-color: var(--accent); color: var(--accent); }
 .head-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 body.sidebar-open { overflow: hidden; }
 
-aside { flex: 0 0 352px; display: flex; flex-direction: column; gap: 12px; max-height: calc(100vh - 40px);
+aside { flex: 0 0 420px; display: flex; flex-direction: column; gap: 12px; max-height: calc(100vh - 40px);
         overflow-y: auto; padding-right: 4px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 aside::-webkit-scrollbar { width: 6px; }
 aside::-webkit-scrollbar-thumb { background: var(--line); border-radius: 6px; }
@@ -160,6 +163,7 @@ h1 { margin: 0; font-size: 24px; letter-spacing: .03em; }
 .seg button { flex: 1; }
 .seg button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
 .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 7px 12px; margin-top: 11px; }
+.panel h3 + .checks { margin-top: 0; }
 label.ck { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; user-select: none; }
 label.ck.strong { font-weight: 600; }
 label.ck i { width: 10px; height: 10px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1px var(--line); }
@@ -202,9 +206,9 @@ details[open] summary { margin-bottom: 10px; color: var(--fg); }
 .atlas-group li span { display: block; font-size: 11.5px; color: var(--dim); line-height: 1.4; margin-top: 2px; }
 
 .organs-panel .checks { margin-bottom: 10px; }
-.patient-panel .seg { margin-bottom: 10px; }
+.patient-panel .seg, .organ-source { margin-bottom: 10px; }
 .patient-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 9px; }
-.upload-link { margin-top: 0; cursor: pointer; }
+.upload-btn { width: 100%; justify-content: center; cursor: pointer; }
 .patient-state { margin-bottom: 8px; line-height: 1.45; min-height: 16px; }
 .patient-state.error { color: var(--bad-ink); }
 .patient-state.ok { color: var(--ok-ink); }
@@ -236,9 +240,8 @@ details[open] summary { margin-bottom: 10px; color: var(--fg); }
           transition: filter .12s ease, opacity .12s ease; }
 .ai-btn:hover { filter: brightness(1.06); }
 .ai-btn:disabled { opacity: .45; cursor: default; filter: none; }
-.analytics-panel { padding-bottom: 11px; }
-.analytics-link { width: 100%; justify-content: center; text-decoration: none; font-size: 13px; }
-.analytics-panel .tip { margin: 8px 0 0; }
+.analytics-panel { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.analytics-link, .demo-link { width: 100%; min-width: 0; justify-content: center; text-align: center; text-decoration: none; font-size: 13px; }
 .ai-model { font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
 .ai-auto { margin-top: 10px; }
 .ai-pointer { margin: 8px 0 0; color: var(--pointer-ink); line-height: 1.45; }
@@ -288,6 +291,8 @@ details[open] summary { margin-bottom: 10px; color: var(--fg); }
                top: calc(10px + env(safe-area-inset-top)); gap: 8px; }
   .stage-bar[data-mode="idle"] { display: flex; justify-content: flex-end; }
   .stage-bar[data-mode="idle"] .stage-badge,
+  .stage-bar[data-mode="idle"] #stopBtn,
+  .stage-bar[data-mode="idle"] #viewResetBtn,
   .stage-bar[data-mode="idle"] #snapshotBtn,
   .stage-bar[data-mode="idle"] #fullscreenBtn { display: none; }
   .stage-badge { padding: 5px 10px; font-size: 10px; }
@@ -303,7 +308,7 @@ details[open] summary { margin-bottom: 10px; color: var(--fg); }
                      -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); opacity: 0; visibility: hidden;
                      transition: opacity .24s ease, visibility .24s ease; }
   body.sidebar-open .drawer-backdrop { opacity: 1; visibility: visible; }
-  aside { position: fixed; z-index: 30; top: 0; right: 0; bottom: 0; width: min(92vw, 392px);
+  aside { position: fixed; z-index: 30; top: 0; right: 0; bottom: 0; width: min(92vw, 420px);
           height: 100vh; height: 100dvh; height: var(--app-h, 100dvh); max-height: none; margin: 0; gap: 11px;
           padding: 0 max(14px, env(safe-area-inset-right)) max(22px, env(safe-area-inset-bottom)) 14px;
           overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;

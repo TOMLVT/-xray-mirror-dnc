@@ -18,7 +18,9 @@ try { document.documentElement.dataset.theme = localStorage.getItem("xr_theme") 
 <div class="wrap">
   <div class="stagecol">
     <div class="stage" id="stage">
-      <video id="video" playsinline muted autoplay aria-hidden="true"></video>
+      <div class="viewport" id="viewport">
+        <video id="video" playsinline muted autoplay aria-hidden="true"></video>
+      </div>
       <canvas id="shade" aria-hidden="true"></canvas>
       <canvas id="gl" aria-hidden="true"></canvas>
       <canvas id="hud" aria-hidden="true"></canvas>
@@ -34,7 +36,6 @@ try { document.documentElement.dataset.theme = localStorage.getItem("xr_theme") 
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 10l4.55-2.27A1 1 0 0 1 21 8.6v6.78a1 1 0 0 1-1.45.9L15 14"/><rect x="3" y="6" width="12" height="12" rx="2"/></svg>
             <span data-i18n="intro.start">Start camera</span>
           </button>
-          <button class="ghost" id="demoBtn" type="button" data-i18n="intro.demo">Try the demo — no camera</button>
         </div>
         <p class="privacy" data-i18n="intro.privacy">Video stays on this device.</p>
       </div>
@@ -42,6 +43,12 @@ try { document.documentElement.dataset.theme = localStorage.getItem("xr_theme") 
       <div class="stage-bar" id="stageBar" data-mode="idle">
         <span class="stage-badge" id="stageBadge"></span>
         <div class="stage-tools">
+          <button class="iconbtn" id="viewResetBtn" type="button" data-i18n-title="stage.viewReset" aria-label="Reset view" hidden>
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5M8 11h6"/></svg>
+          </button>
+          <button class="iconbtn" id="stopBtn" type="button" data-i18n-title="stage.stop" aria-label="Back to start">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
           <button class="iconbtn sidebar-toggle" id="sidebarToggle" type="button" data-i18n-title="stage.controls" aria-label="Controls and information" aria-controls="controlsSidebar" aria-expanded="false">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M18 7h2M4 17h2M11 17h9"/><circle cx="15.5" cy="7" r="2.2"/><circle cx="8.5" cy="17" r="2.2"/></svg>
           </button>
@@ -88,23 +95,15 @@ try { document.documentElement.dataset.theme = localStorage.getItem("xr_theme") 
     </div>
 
     <div class="panel analytics-panel">
+      <button type="button" class="ai-btn demo-link" id="demoBtn" data-i18n="patient.reference">Reference</button>
       <a class="ai-btn analytics-link" href="./analytics.html" target="_blank" rel="noopener">
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V4M4 20h16M8 17v-5M12 17V7M16 17v-8M20 17v-3"/></svg>
         <span data-i18n="analytics.open">Open Analytics Dashboard</span>
       </a>
-      <p class="small tip" data-i18n="analytics.hint">Live accuracy, containment, jitter, latency and 30 s benchmark export.</p>
     </div>
 
     <div class="panel">
       <h3 data-i18n="panels.layers">Layers</h3>
-      <div class="chips">
-        <button type="button" data-preset="skull" data-i18n="preset.skull">Skull</button>
-        <button type="button" data-preset="brain" data-i18n="preset.brain">Brain</button>
-        <button type="button" data-preset="muscles" data-i18n="preset.muscles">Muscles</button>
-        <button type="button" data-preset="body" data-i18n="preset.body">Full skeleton</button>
-        <button type="button" data-preset="organs" data-i18n="preset.organs">Organs</button>
-        <button type="button" data-preset="all" data-i18n="preset.all">Everything</button>
-      </div>
       <div class="checks">
         <label class="ck"><input type="checkbox" id="L_skull"><i style="background:#bfe3ff"></i><span data-i18n="layer.skull">Skull</span></label>
         <label class="ck"><input type="checkbox" id="L_brain"><i style="background:#ff9fc0"></i><span data-i18n="layer.brain">Brain</span></label>
@@ -129,32 +128,27 @@ try { document.documentElement.dataset.theme = localStorage.getItem("xr_theme") 
       </div>
       <div class="ref-box">
         <p class="ref-badge" data-i18n="organs.badge">Reference anatomy — not patient-specific</p>
-        <p class="small" data-i18n="organs.status">Procedural reference model · no patient scan · posture tracked only · measurements not measured · educational only</p>
+        <p class="small" data-i18n="organs.status">Textbook model · posture tracked only · educational use</p>
       </div>
-      <p class="small tip" data-i18n="organs.note">Textbook-proportioned models placed inside the posed torso: they show where organs typically sit, not your own organ shapes or sizes. No CT/MRI scan is loaded; camera tracking only poses the body.</p>
     </div>
 
-    <div class="panel patient-panel">
+    <div class="panel patient-panel" hidden>
       <h3 data-i18n="panels.patient">Patient-specific study (CT/MRI)</h3>
-      <div class="seg" id="organSource" role="group" aria-label="Organ source">
-        <button type="button" data-organ-source="reference" data-i18n="patient.reference">Reference</button>
-        <button type="button" data-organ-source="patient" data-i18n="patient.patient">Patient scan</button>
-      </div>
-      <div class="patient-actions">
-        <button type="button" class="ai-btn" id="patientDemo" data-i18n="patient.loadDemo">Load demo CT</button>
-        <label class="linkbtn upload-link">
+      <div class="patient-actions" hidden>
+        <label class="ai-btn upload-btn">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4"/></svg>
           <span data-i18n="patient.upload">Upload study…</span>
           <input type="file" id="patientFiles" accept=".json,.glb,.gltf" multiple hidden>
         </label>
       </div>
-      <div id="patientState" class="patient-state small" aria-live="polite"></div>
-      <div id="patientInfo" class="patient-info" hidden></div>
-      <div class="ref-box patient-box" id="patientBox">
-        <p class="ref-badge" id="patientBadge"></p>
-        <p class="small" id="patientStatus"></p>
+      <div id="patientState" class="patient-state small" aria-live="polite" hidden></div>
+      <div hidden>
+        <div id="patientInfo" class="patient-info" hidden></div>
+        <div class="ref-box patient-box" id="patientBox">
+          <p class="ref-badge" id="patientBadge"></p>
+          <p class="small" id="patientStatus"></p>
+        </div>
       </div>
-      <p class="small tip" data-i18n="patient.uploadHint"></p>
-      <p class="small tip" data-i18n="patient.about"></p>
     </div>
 
     <div class="panel">
@@ -184,7 +178,7 @@ try { document.documentElement.dataset.theme = localStorage.getItem("xr_theme") 
       <div class="row" id="cutrow"><label for="cut" id="cutlabel">Cut position</label><input id="cut" type="range" min="0" max="1" step="0.005"></div>
     </div>
 
-    <div class="panel ai-panel">
+    <div class="panel ai-panel" hidden>
       <h3 data-i18n="panels.ai">AI insight</h3>
       <p class="small ai-desc" data-i18n="ai.desc">AI reads the current frame and body tracking, then suggests settings that fit the anatomy to your body more accurately.</p>
       <div class="ai-actions">
@@ -228,10 +222,10 @@ try { document.documentElement.dataset.theme = localStorage.getItem("xr_theme") 
           <button class="ai-btn" id="aiApply" type="button" data-i18n="ai.apply">Apply suggestions</button>
         </div>
       </div>
-      <p class="small ai-note" data-i18n="ai.note">Educational only — not a diagnosis. Frames are sent to the configured AI service when you analyze, auto-calibrate, or point at an organ.</p>
+      <p class="small ai-note" data-i18n="ai.note">Educational only, not a diagnosis. Frames are sent to the AI service.</p>
     </div>
 
-    <div class="panel">
+    <div class="panel" hidden>
       <label class="ck strong"><input type="checkbox" id="showdata"><span data-i18n="data.show">Show tracking data</span></label>
       <pre id="data" hidden></pre>
     </div>

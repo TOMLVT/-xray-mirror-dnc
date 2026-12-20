@@ -1,7 +1,12 @@
-export type LayerKey = "skull" | "brain" | "muscles" | "eyes" | "outline" | "hands" | "body";
+import type { OrganSystemKey } from "./organs.js";
+
+export type LayerKey =
+  | "skull" | "brain" | "muscles" | "eyes" | "outline" | "hands" | "body"
+  | OrganSystemKey;
 export type StyleKey = "xray" | "solid";
 export type RevealKey = "whole" | "left" | "right" | "top" | "bottom" | "lens";
-export type PresetKey = "skull" | "brain" | "muscles" | "body" | "all";
+export type PresetKey = "skull" | "brain" | "muscles" | "body" | "organs" | "all";
+export type OrganSource = "reference" | "patient";
 export type Locale = "en" | "vi";
 
 export interface Settings {
@@ -12,6 +17,11 @@ export interface Settings {
   outline: boolean;
   hands: boolean;
   body: boolean;
+  respiratory: boolean;
+  cardiovascular: boolean;
+  digestive: boolean;
+  urinary: boolean;
+  organSource: OrganSource;
   style: StyleKey;
   bright: number;
   real: number;

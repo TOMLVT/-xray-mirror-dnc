@@ -1,15 +1,18 @@
 import { NUMERIC_RANGES, sanitizeSettings } from "./settings";
 import { t, type MessageKey } from "../i18n";
 import type { Locale, Settings, TrackingMetrics } from "./types";
+import type { PatientStudySummary } from "./patientStudy.js";
 
 export type AiPatchKey =
   | "skull" | "brain" | "muscles" | "eyes" | "outline" | "hands" | "body" | "labels"
+  | "respiratory" | "cardiovascular" | "digestive" | "urinary"
   | "style" | "reveal"
   | "bright" | "real" | "feather" | "cut"
   | "fs" | "fw" | "fh" | "fd" | "fx" | "fy" | "fz";
 
 export const AI_PATCH_KEYS: readonly AiPatchKey[] = [
   "skull", "brain", "muscles", "eyes", "outline", "hands", "body", "labels",
+  "respiratory", "cardiovascular", "digestive", "urinary",
   "style", "reveal",
   "bright", "real", "feather", "cut",
   "fs", "fw", "fh", "fd", "fx", "fy", "fz",
@@ -23,6 +26,11 @@ export interface AiSettingsSnapshot {
   outline: boolean;
   hands: boolean;
   body: boolean;
+  respiratory: boolean;
+  cardiovascular: boolean;
+  digestive: boolean;
+  urinary: boolean;
+  organSource: Settings["organSource"];
   labels: boolean;
   style: Settings["style"];
   reveal: Settings["reveal"];
@@ -47,6 +55,8 @@ export interface AiAnalyzePayload {
   structures: string[];
   frame: { width: number; height: number };
   imageDataUrl?: string;
+  /** Summarized loaded patient study; measurements come only from labelmaps, never invented. */
+  patientStudy?: PatientStudySummary;
 }
 
 export interface AiIssue {
@@ -80,6 +90,11 @@ export function settingsSnapshot(settings: Settings): AiSettingsSnapshot {
     outline: settings.outline,
     hands: settings.hands,
     body: settings.body,
+    respiratory: settings.respiratory,
+    cardiovascular: settings.cardiovascular,
+    digestive: settings.digestive,
+    urinary: settings.urinary,
+    organSource: settings.organSource,
     labels: settings.labels,
     style: settings.style,
     reveal: settings.reveal,
@@ -97,7 +112,10 @@ export function settingsSnapshot(settings: Settings): AiSettingsSnapshot {
   };
 }
 
-const BOOLEAN_KEYS: readonly AiPatchKey[] = ["skull", "brain", "muscles", "eyes", "outline", "hands", "body", "labels"];
+const BOOLEAN_KEYS: readonly AiPatchKey[] = [
+  "skull", "brain", "muscles", "eyes", "outline", "hands", "body", "labels",
+  "respiratory", "cardiovascular", "digestive", "urinary",
+];
 const STYLE_VALUES = ["xray", "solid"] as const;
 const REVEAL_VALUES = ["whole", "left", "right", "top", "bottom", "lens"] as const;
 

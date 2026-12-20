@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { decodeMeshes } from "../src/engine/anatomyLoader";
 import type { AnatomyMeta } from "../src/core/types";
 import { ATLAS_GROUPS, BODY_LABELS, HAND_STRUCTURE, LAYER_COLORS, STRUCTURES } from "../src/core/anatomy";
+import { ORGANS } from "../src/core/organs";
 import { LAYER_KEYS } from "../src/core/settings";
 
 const metaPath = new URL("../public/assets/anatomy/meta.json", import.meta.url);
@@ -107,6 +108,7 @@ describe("anatomy atlas catalog", () => {
     const labelLayers = new Map<string, string>([
       ...meta.labels.map((label) => [label.t, label.layer] as [string, string]),
       ...BODY_LABELS.map((name) => [name, "body"] as [string, string]),
+      ...ORGANS.map((organ) => [organ.label, organ.system] as [string, string]),
     ]);
     const seen = new Set<string>();
     for (const group of ATLAS_GROUPS) {
@@ -121,6 +123,8 @@ describe("anatomy atlas catalog", () => {
     for (const label of meta.labels) {
       expect(seen.has(label.t), `metadata label ${label.t} missing from atlas`).toBe(true);
     }
-    expect(new Set(ATLAS_GROUPS.flatMap((g) => g.labels)).size).toBe(meta.labels.length + BODY_LABELS.length);
+    expect(new Set(ATLAS_GROUPS.flatMap((g) => g.labels)).size).toBe(
+      meta.labels.length + BODY_LABELS.length + ORGANS.length,
+    );
   });
 });

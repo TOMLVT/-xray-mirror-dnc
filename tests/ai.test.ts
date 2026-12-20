@@ -82,11 +82,22 @@ describe("buildSettingsPatch", () => {
     expect(vi.brain).toBe(false);
   });
 
-  it("snapshots the AI-relevant fields", () => {
+  it("snapshots the AI-relevant fields including reference organ systems", () => {
     const snap = settingsSnapshot(base);
-    expect(snap).toMatchObject({ skull: true, brain: false, style: "xray", fx: 0, labels: false });
+    expect(snap).toMatchObject({
+      skull: true, brain: false, style: "xray", fx: 0, labels: false,
+      respiratory: true, cardiovascular: true, digestive: true, urinary: true,
+    });
     expect(snap).not.toHaveProperty("locale");
     expect(snap).not.toHaveProperty("showdata");
+  });
+
+  it("validates organ-system booleans in an AI settings patch", () => {
+    const patch = buildSettingsPatch(
+      { respiratory: false, cardiovascular: true, digestive: "yes", urinary: false, body: false },
+      base,
+    );
+    expect(patch).toEqual({ respiratory: false, urinary: false, body: false });
   });
 });
 
@@ -132,8 +143,13 @@ describe("chat message builder", () => {
     const system = messages[0].content as string;
     expect(system).toContain("Vietnamese");
     expect(system).toContain("Frontal bone");
+    expect(system).toContain("Heart");
     expect(system).toContain("alignment_score");
     expect(system).toContain("0.3–2.2");
+    expect(system).toContain("reference anatomy");
+    expect(system).toContain("NOT patient-specific anatomy");
+    expect(system).toContain("respiratory");
+    expect(system).toContain("urinary");
     const user = messages[1].content as string;
     expect(user).toContain('"mode": "demo"');
     expect(user).toContain('"style": "xray"');

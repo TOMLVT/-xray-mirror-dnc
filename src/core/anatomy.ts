@@ -1,4 +1,5 @@
-import type { LayerKey, Locale } from "./types";
+import { ORGAN_SYSTEM_KEYS, ORGAN_SYSTEMS, ORGANS, organsOfSystem, type OrganSystemKey } from "./organs.js";
+import type { LayerKey, Locale } from "./types.js";
 
 export interface Bilingual {
   en: string;
@@ -346,6 +347,11 @@ export const STRUCTURES: Record<string, StructureInfo> = {
   },
 };
 
+// Reference internal organs share the same atlas dictionary as the head/body structures.
+for (const organ of ORGANS) {
+  STRUCTURES[organ.label] = { name: organ.name, desc: organ.desc };
+}
+
 export const HAND_STRUCTURE: StructureInfo = {
   name: { en: "Hand skeleton", vi: "Bộ xương bàn tay" },
   desc: {
@@ -362,7 +368,14 @@ export const LAYER_COLORS: Record<LayerKey, string> = {
   outline: "#6fb6ff",
   hands: "#d9f0ff",
   body: "#cfe8ff",
+  respiratory: ORGAN_SYSTEMS.respiratory.color,
+  cardiovascular: ORGAN_SYSTEMS.cardiovascular.color,
+  digestive: ORGAN_SYSTEMS.digestive.color,
+  urinary: ORGAN_SYSTEMS.urinary.color,
 };
+
+/** Organ-system layers, in atlas order. */
+export const ORGAN_LAYER_KEYS: readonly OrganSystemKey[] = ORGAN_SYSTEM_KEYS;
 
 /** Body skeleton structures (procedural, pose-driven), in atlas order. */
 export const BODY_LABELS: readonly string[] = [
@@ -430,6 +443,10 @@ export const ATLAS_GROUPS: { layer: LayerKey; labels: string[] }[] = [
   },
   { layer: "hands", labels: [] },
   { layer: "body", labels: [...BODY_LABELS] },
+  ...ORGAN_SYSTEM_KEYS.map((system) => ({
+    layer: system as LayerKey,
+    labels: organsOfSystem(system).map((organ) => organ.label),
+  })),
 ];
 
 export function structureName(label: string, locale: Locale): string {

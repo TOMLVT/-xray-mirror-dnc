@@ -1,4 +1,5 @@
-import type { LayerKey, Locale, PresetKey, RevealKey, Settings, StyleKey } from "./types";
+import { ORGAN_SYSTEM_KEYS } from "./organs";
+import type { LayerKey, Locale, OrganSource, PresetKey, RevealKey, Settings, StyleKey } from "./types";
 
 export const STORAGE_KEY = "xr_settings_v2";
 
@@ -10,6 +11,11 @@ export const DEFAULTS: Readonly<Settings> = Object.freeze({
   outline: true,
   hands: true,
   body: true,
+  respiratory: true,
+  cardiovascular: true,
+  digestive: true,
+  urinary: true,
+  organSource: "reference",
   style: "xray",
   bright: 1,
   real: 0.12,
@@ -28,7 +34,17 @@ export const DEFAULTS: Readonly<Settings> = Object.freeze({
   locale: detectLocale(),
 });
 
-export const LAYER_KEYS: readonly LayerKey[] = ["skull", "brain", "muscles", "eyes", "outline", "hands", "body"];
+export const LAYER_KEYS: readonly LayerKey[] = [
+  "skull", "brain", "muscles", "eyes", "outline", "hands", "body", ...ORGAN_SYSTEM_KEYS,
+];
+
+/** Layers driven by the full-body pose rig (skeleton + reference internal organs). */
+export const BODY_RIG_LAYERS: readonly LayerKey[] = ["body", ...ORGAN_SYSTEM_KEYS];
+
+/** True when the pose tracker is needed for any selected body-rig layer. */
+export function bodyRigWanted(settings: Settings): boolean {
+  return BODY_RIG_LAYERS.some((key) => Boolean(settings[key as keyof Settings]));
+}
 
 export const NUMERIC_RANGES = {
   bright: [0.3, 2.2],
@@ -49,6 +65,7 @@ export type NumericSettingKey = keyof typeof NUMERIC_RANGES;
 const STYLES: readonly StyleKey[] = ["xray", "solid"];
 const REVEALS: readonly RevealKey[] = ["whole", "left", "right", "top", "bottom", "lens"];
 const LOCALES: readonly Locale[] = ["en", "vi"];
+export const ORGAN_SOURCES: readonly OrganSource[] = ["reference", "patient"];
 
 export function detectLocale(): Locale {
   const lang = typeof navigator !== "undefined" ? navigator.language : "en";
@@ -67,6 +84,9 @@ export function sanitizeSettings(raw: unknown, fallbackLocale: Locale = detectLo
 
   for (const key of [...LAYER_KEYS, "showdata", "labels"] as const) {
     if (typeof src[key] === "boolean") out[key] = src[key] as boolean;
+  }
+  if (typeof src.organSource === "string" && (ORGAN_SOURCES as readonly string[]).includes(src.organSource)) {
+    out.organSource = src.organSource as OrganSource;
   }
   if (typeof src.style === "string" && (STYLES as readonly string[]).includes(src.style)) out.style = src.style as StyleKey;
   if (typeof src.reveal === "string" && (REVEALS as readonly string[]).includes(src.reveal)) out.reveal = src.reveal as RevealKey;
@@ -104,15 +124,20 @@ export function saveSettings(storage: Pick<Storage, "setItem"> | null, settings:
 /** Layer selection for a one-click preset. Labels and style are left untouched. */
 export function applyPreset(settings: Settings, preset: PresetKey): Settings {
   const all = preset === "all";
+  const organs = preset === "organs" || all;
   return {
     ...settings,
-    skull: preset === "skull" || preset === "body" || all,
+    skull: preset === "skull" || preset === "body" || preset === "organs" || all,
     brain: preset === "brain" || all,
     muscles: preset === "muscles" || all,
     eyes: preset !== "brain",
     outline: true,
-    hands: preset === "body" ? true : settings.hands,
-    body: preset === "body" || all ? true : settings.body,
+    hands: preset === "body" || preset === "organs" ? true : settings.hands,
+    body: preset === "body" || preset === "organs" || all,
+    respiratory: organs,
+    cardiovascular: organs,
+    digestive: organs,
+    urinary: organs,
   };
 }
 

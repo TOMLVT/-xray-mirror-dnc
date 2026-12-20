@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import type { AnatomyMeta, LayerKey, Locale, Settings, TrackingMetrics, Vec2 } from "../core/types";
-import { LAYER_KEYS } from "../core/settings";
+import { bodyRigWanted, LAYER_KEYS } from "../core/settings";
 import { structureName } from "../core/anatomy";
+import { ORGAN_SYSTEMS, ORGAN_SYSTEM_KEYS } from "../core/organs";
 import { BONES, FRAG, HAND_CONNECTIONS, VERT } from "./shaders";
 import { initialScreenFit, needsTranspose, updateScreenFit, type ScreenFitState } from "./fit";
 import type { AnatomyGeometries } from "./anatomyLoader";
@@ -9,6 +10,11 @@ import { BodyRig } from "./BodyRig";
 import { fitSimilarity, HEAD_POSE_POINTS, POSE, POSE_CONNECTIONS, type P3, type RawLandmark } from "./bodyMath";
 import type { BodyMetrics } from "../core/types";
 import type { BodyInput, BodyMask } from "./mask";
+import {
+  loadPatientStudyFromFiles,
+  loadPatientStudyFromUrl,
+  type LoadedPatientStudy,
+} from "./patientLoader";
 
 export type { BodyInput, BodyMask } from "./mask";
 
@@ -88,6 +94,10 @@ const LABEL_COLOR: Record<string, string> = {
   hands: "#d9f0ff",
   body: "#cfe8ff",
 };
+for (const key of ORGAN_SYSTEM_KEYS) LABEL_COLOR[key] = ORGAN_SYSTEMS[key].color;
+
+/** Additive gain for the larger organ surfaces so they don't wash out the bones. */
+const ORGAN_XRAY_GAIN = 0.9;
 
 const XRAY_GAIN: Record<string, number> = {
   outline: 0.55,
@@ -120,6 +130,7 @@ export class MirrorEngine {
   private readonly getSettings: () => Settings;
   private readonly onMetrics: ((metrics: TrackingMetrics) => void) | undefined;
   private locale: Locale;
+  private patientStudy: LoadedPatientStudy | null = null;
 
   private renderer!: THREE.WebGLRenderer;
   private headScene!: THREE.Scene;
@@ -335,7 +346,7 @@ export class MirrorEngine {
     return mesh;
   }
 
-  private makeMat(xray: number, solid: number, mode = 0): THREE.ShaderMaterial {
+  private makeMat(xray: THREE.ColorRepresentation, solid: THREE.ColorRepresentation, mode = 0): THREE.ShaderMaterial {
     return new THREE.ShaderMaterial({
       uniforms: {
         uColor: { value: new THREE.Color(xray) },
@@ -371,6 +382,8 @@ export class MirrorEngine {
       for (const bone of rig.bones) fn(bone.material, { layer: "hands" });
     }
     for (const mesh of this.bodyRig?.meshes ?? []) fn(mesh.material, { layer: "body" });
+    for (const organ of this.bodyRig?.organMeshes ?? []) fn(organ.mesh.material, { layer: organ.system });
+    for (const organ of this.bodyRig?.patientOrganMeshes ?? []) fn(organ.mesh.material, { layer: organ.system });
   }
 
   private applyStyle(): void {
@@ -438,6 +451,42 @@ export class MirrorEngine {
 
   get bodyCoverage(): BodyMetrics["coverage"] {
     return this.bodyRig.isFound ? this.bodyRig.metrics(this.headSource).coverage : "none";
+  }
+
+  /** Load a patient-specific CT/MRI study from a manifest URL or picked files, then mount its organs. */
+  async loadPatientStudy(source: { url: string } | { files: File[] | FileList }): Promise<LoadedPatientStudy> {
+    const study = "url" in source
+      ? await loadPatientStudyFromUrl(source.url)
+      : await loadPatientStudyFromFiles(source.files);
+    this.setPatientStudy(study);
+    return study;
+  }
+
+  setPatientStudy(study: LoadedPatientStudy | null): void {
+    if (this.patientStudy === study) {
+      this.refresh();
+      return;
+    }
+    this.patientStudy = study;
+    const organs = study
+      ? study.organs.map((organ) => ({
+          id: organ.id,
+          label: organ.label,
+          system: organ.system,
+          geometry: organ.geometry,
+          anchor: organ.anchor,
+        }))
+      : [];
+    this.bodyRig.setPatientOrgans(organs);
+    this.refresh();
+  }
+
+  clearPatientStudy(): void {
+    this.setPatientStudy(null);
+  }
+
+  getPatientStudy(): LoadedPatientStudy | null {
+    return this.patientStudy;
   }
 
   // ------------------------------ head tracking ------------------------------
@@ -550,6 +599,19 @@ export class MirrorEngine {
         u.uToHead!.value.copy(this.jawPivot.matrix).multiply(mesh.matrix);
       } else {
         u.uToHead!.value.identity();
+      }
+    }
+    // Body-rig visibility is applied here too, so settings toggles take effect without a new pose frame.
+    // Patient organs replace reference organs only after an independent check landmark passes the TRE gate.
+    if (this.bodyRig?.group.visible) {
+      const patientActive = S.organSource === "patient" && Boolean(this.patientStudy?.overlayAllowed);
+      const referenceActive = S.organSource === "reference";
+      for (const m of this.bodyRig.meshes) m.visible = Boolean(m.userData.placed) && S.body;
+      for (const o of this.bodyRig.organMeshes) {
+        o.mesh.visible = Boolean(o.mesh.userData.placed) && referenceActive && Boolean(S[o.system]);
+      }
+      for (const o of this.bodyRig.patientOrganMeshes) {
+        o.mesh.visible = Boolean(o.mesh.userData.placed) && patientActive && Boolean(S[o.system]);
       }
     }
   }
@@ -839,16 +901,19 @@ export class MirrorEngine {
 
   /** Body labels in two columns beside the body; head and hand labels join the same columns so the stacks never overlap. */
   private drawBodyLabels(g: CanvasRenderingContext2D, lens: ScreenLens | null, extra: LabelItem[]): boolean {
-    if (!this.getSettings().body || !this.bodyRig.isFound) return false;
+    const S = this.getSettings();
+    if (!S.body && !ORGAN_SYSTEM_KEYS.some((key) => S[key])) return false;
+    if (!this.bodyRig.isFound) return false;
     const L = this.bodyRig.point(POSE.leftShoulder);
     const R = this.bodyRig.point(POSE.rightShoulder);
     if (!L || !R) return false;
     const items: LabelItem[] = this.bodyRig
       .labelAnchors()
+      .filter((a) => (a.layer === "body" ? S.body : Boolean(S[a.layer as LayerKey])))
       .map((a) => ({
         id: a.id,
         text: structureName(a.id, this.locale),
-        color: LABEL_COLOR.body,
+        color: LABEL_COLOR[a.layer] ?? "#d9f0ff",
         ax: this.W - a.p.x,
         ay: this.H - a.p.y,
       }))
@@ -1009,7 +1074,8 @@ export class MirrorEngine {
     sg.clearRect(0, 0, this.W, this.H);
 
     // Body first: the head fallback and the neck depend on it, and its veil goes under the hand veil.
-    if (S.body && body) this.bodyRig.track(body.lms, now / 1000, this.W, this.H);
+    const rigWanted = bodyRigWanted(S);
+    if (rigWanted && body) this.bodyRig.track(body.lms, now / 1000, this.W, this.H);
     else this.bodyRig.reset();
     if (!this.head.found) this.headGroup.visible = false;
     this.updatePoseHead();
@@ -1026,15 +1092,26 @@ export class MirrorEngine {
       }
     });
 
-    if (S.body && this.bodyRig.isFound) {
+    if (rigWanted && this.bodyRig.isFound) {
       const base = this.skullBase(this.vA);
       this.bodyRig.update(base, trackedWrists);
+      for (const m of this.bodyRig.meshes) m.visible = m.visible && S.body;
+      for (const o of this.bodyRig.organMeshes) o.mesh.visible = o.mesh.visible && Boolean(S[o.system]);
       this.drawBodyVeil(sg, body?.mask, (1 - S.real) * 0.92);
       const solid = S.style === "solid";
+      const solidGain = Math.min(1.25, 0.6 + 0.4 * S.bright);
       for (const m of this.bodyRig.meshes) {
         const cart = this.bodyRig.cartilageMeshes.includes(m);
-        m.material.uniforms.uGain!.value = solid ? Math.min(1.25, 0.6 + 0.4 * S.bright) : S.bright * (cart ? 0.6 : 1.0);
+        m.material.uniforms.uGain!.value = solid ? solidGain : S.bright * (cart ? 0.6 : 1.0);
         m.material.uniforms.uFeather!.value = S.feather * 0.75;
+      }
+      for (const o of this.bodyRig.organMeshes) {
+        o.mesh.material.uniforms.uGain!.value = solid ? solidGain : S.bright * ORGAN_XRAY_GAIN;
+        o.mesh.material.uniforms.uFeather!.value = S.feather * 0.75;
+      }
+      for (const o of this.bodyRig.patientOrganMeshes) {
+        o.mesh.material.uniforms.uGain!.value = solid ? solidGain : S.bright * ORGAN_XRAY_GAIN;
+        o.mesh.material.uniforms.uFeather!.value = S.feather * 0.75;
       }
     } else {
       this.bodyRig.update(null, trackedWrists);

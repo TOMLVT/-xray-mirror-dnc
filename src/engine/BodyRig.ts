@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { ORGAN_SYSTEMS, ORGANS, type OrganSystemKey } from "../core/organs";
 import type { BodyMetrics } from "../core/types";
 import {
   angleDeg,
@@ -19,10 +20,11 @@ import {
   PELVIS_SPINE_TOP,
   type BodyGeometries,
 } from "./bodyGeometry";
+import { buildOrganGeometries } from "./organGeometry";
 
 type Mat = THREE.ShaderMaterial;
 type BoneMesh = THREE.Mesh<THREE.BufferGeometry, Mat>;
-export type MaterialFactory = (xray: number, solid: number) => Mat;
+export type MaterialFactory = (xray: THREE.ColorRepresentation, solid: THREE.ColorRepresentation) => Mat;
 
 interface Side {
   sign: 1 | -1;
@@ -52,6 +54,28 @@ export interface BodyLabelAnchor {
   id: string;
   /** Unmirrored stage pixels, y up. */
   p: THREE.Vector3;
+  /** Layer/system whose visibility controls this label ("body" for bones, organ system for organs). */
+  layer: string;
+}
+
+/** An organ mesh attached to a torso frame (reference or patient-specific). */
+export interface OrganPart {
+  id: string;
+  label: string;
+  system: OrganSystemKey;
+  space: "chest" | "pelvis";
+  /** Label anchor in the organ's torso-local centimetres. */
+  anchor: [number, number, number];
+  mesh: BoneMesh;
+}
+
+/** Home for a patient-specific organ: geometry already baked into chest-local cm. */
+export interface PatientOrganInput {
+  id: string;
+  label: string;
+  system: OrganSystemKey;
+  geometry: THREE.BufferGeometry;
+  anchor: [number, number, number];
 }
 
 const BONE_XRAY = 0xd9f0ff;
@@ -85,10 +109,15 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
  * hand wherever the detailed hand tracker has no hand. Lives in the
  * orthographic (stage-pixel) scene shared with the hand bones.
  */
-export class BodyRig {
+ export class BodyRig {
+  private readonly makeMat: MaterialFactory;
   readonly group = new THREE.Group();
   readonly meshes: BoneMesh[] = [];
   readonly cartilageMeshes: BoneMesh[] = [];
+  /** Procedural reference organs (not patient-specific), posed with the torso. */
+  readonly organMeshes: OrganPart[] = [];
+  /** CT/MRI-segmented patient organs; shown only when the study's registration gate passes. */
+  readonly patientOrganMeshes: OrganPart[] = [];
 
   private readonly chest: BoneMesh;
   private readonly cartilage: BoneMesh;
@@ -118,6 +147,7 @@ export class BodyRig {
   private readonly e3 = new THREE.Vector3();
 
   constructor(makeMat: MaterialFactory, geos: BodyGeometries = buildBodyGeometries()) {
+    this.makeMat = makeMat;
     this.group.visible = false;
     const mk = (geo: THREE.BufferGeometry, xray = BONE_XRAY, solid = BONE_SOLID): BoneMesh => {
       const mesh = new THREE.Mesh(geo, makeMat(xray, solid));
@@ -162,6 +192,54 @@ export class BodyRig {
       };
     };
     this.sides = [side(1), side(-1)];
+
+    const organGeos = buildOrganGeometries();
+    for (const def of ORGANS) {
+      const geo = organGeos[def.id];
+      if (!geo) continue;
+      const system = ORGAN_SYSTEMS[def.system];
+      const mesh: BoneMesh = new THREE.Mesh(geo, makeMat(system.color, system.solidColor));
+      mesh.material.uniforms.uOrtho!.value = 1;
+      mesh.matrixAutoUpdate = false;
+      mesh.frustumCulled = false;
+      mesh.visible = false;
+      this.group.add(mesh);
+      this.organMeshes.push({
+        id: def.id,
+        label: def.label,
+        system: def.system,
+        space: def.space,
+        anchor: def.anchor,
+        mesh,
+      });
+    }
+  }
+
+  /** Replace the loaded patient-specific organ meshes (geometries become owned by the rig). */
+  setPatientOrgans(organs: readonly PatientOrganInput[]): void {
+    for (const old of this.patientOrganMeshes) {
+      this.group.remove(old.mesh);
+      old.mesh.geometry.dispose();
+      old.mesh.material.dispose();
+    }
+    this.patientOrganMeshes.length = 0;
+    for (const input of organs) {
+      const system = ORGAN_SYSTEMS[input.system];
+      const mesh: BoneMesh = new THREE.Mesh(input.geometry, this.makeMat(system.color, system.solidColor));
+      mesh.material.uniforms.uOrtho!.value = 1;
+      mesh.matrixAutoUpdate = false;
+      mesh.frustumCulled = false;
+      mesh.visible = false;
+      this.group.add(mesh);
+      this.patientOrganMeshes.push({
+        id: input.id,
+        label: input.label,
+        system: input.system,
+        space: "chest",
+        anchor: input.anchor,
+        mesh,
+      });
+    }
   }
 
   get isFound(): boolean {
@@ -214,6 +292,7 @@ export class BodyRig {
     mesh.matrix.makeBasis(this.e1, this.e2, this.e3).setPosition(origin);
     mesh.matrixWorldNeedsUpdate = true;
     mesh.visible = true;
+    mesh.userData.placed = true;
   }
 
   /** a − (a·u)u, normalised; falls back to `fallback` when a is (nearly) parallel to u. */
@@ -246,7 +325,18 @@ export class BodyRig {
    * tracker already covers.
    */
   update(skullBase: THREE.Vector3 | null, trackedWrists: readonly THREE.Vector3[]): void {
-    for (const m of this.meshes) m.visible = false;
+    for (const m of this.meshes) {
+      m.visible = false;
+      m.userData.placed = false;
+    }
+    for (const o of this.organMeshes) {
+      o.mesh.visible = false;
+      o.mesh.userData.placed = false;
+    }
+    for (const o of this.patientOrganMeshes) {
+      o.mesh.visible = false;
+      o.mesh.userData.placed = false;
+    }
     this.group.visible = this.found;
     if (!this.found) return;
     const v = this.vis;
@@ -283,6 +373,7 @@ export class BodyRig {
 
     // Pelvis frame from the hips.
     let lateralLeg = this.X;
+    let pelvisReady = false;
     if (hips) {
       const HM = new THREE.Vector3().addVectors(P[LH], P[RH]).multiplyScalar(0.5);
       const Xp = new THREE.Vector3().subVectors(P[LH], P[RH]);
@@ -295,6 +386,7 @@ export class BodyRig {
       this.e2.copy(Yp).multiplyScalar(sy);
       this.e3.copy(Zp).multiplyScalar(sp);
       this.place(this.pelvis, HM);
+      pelvisReady = true;
       lateralLeg = Xp;
 
       // Lumbar spine: a lordotic curve from below T12 to the top of the sacrum.
@@ -378,6 +470,23 @@ export class BodyRig {
         this.place(sd.foot, P[sd.heel]);
       }
     }
+
+    // Reference organs ride the same torso frames as the skeleton; the bladder needs the pelvis.
+    for (const o of this.organMeshes) {
+      const parent = o.space === "pelvis" ? (pelvisReady ? this.pelvis.matrix : null) : this.chest.matrix;
+      if (!parent) continue;
+      o.mesh.matrix.copy(parent);
+      o.mesh.matrixWorldNeedsUpdate = true;
+      o.mesh.visible = true;
+      o.mesh.userData.placed = true;
+    }
+    // Patient organs live in chest-local coordinates (already registered from DICOM LPS).
+    for (const o of this.patientOrganMeshes) {
+      o.mesh.matrix.copy(chestM);
+      o.mesh.matrixWorldNeedsUpdate = true;
+      o.mesh.visible = true;
+      o.mesh.userData.placed = true;
+    }
   }
 
   /** Vertebrae along a quadratic Bézier a→c→b, each oriented along the curve. */
@@ -434,7 +543,12 @@ export class BodyRig {
     for (const [id, key, side, local] of LABELS) {
       const m = pick(key, side);
       if (!m) continue;
-      out.push({ id, p: new THREE.Vector3(local[0], local[1], local[2]).applyMatrix4(m.matrix) });
+      out.push({ id, layer: "body", p: new THREE.Vector3(local[0], local[1], local[2]).applyMatrix4(m.matrix) });
+    }
+    for (const o of [...this.organMeshes, ...this.patientOrganMeshes]) {
+      if (!o.mesh.visible) continue;
+      const p = new THREE.Vector3(o.anchor[0], o.anchor[1], o.anchor[2]).applyMatrix4(o.mesh.matrix);
+      out.push({ id: o.label, layer: o.system, p });
     }
     return out;
   }

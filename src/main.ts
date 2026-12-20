@@ -1,6 +1,8 @@
 import "./styles.css";
 import {
   applyPreset,
+  BODY_RIG_LAYERS,
+  bodyRigWanted,
   LAYER_KEYS,
   loadSettings,
   NUMERIC_RANGES,
@@ -9,6 +11,7 @@ import {
   type NumericSettingKey,
 } from "./core/settings";
 import type { Locale, PresetKey, Settings, TrackingMetrics } from "./core/types";
+import { patientStudySummary } from "./core/patientStudy";
 import { ATLAS_GROUPS, HAND_STRUCTURE, LAYER_COLORS, STRUCTURES, structureName } from "./core/anatomy";
 import {
   applySettingsPatch,
@@ -22,6 +25,7 @@ import {
 } from "./core/ai";
 import { t, type MessageKey } from "./i18n";
 import type { MirrorEngine } from "./engine/MirrorEngine";
+import type { LoadedPatientStudy } from "./engine/patientLoader";
 import { downsampleMask, type BodyInput, type BodyMask } from "./engine/mask";
 import type { FaceLandmarker, HandLandmarker, PoseLandmarker } from "@mediapipe/tasks-vision";
 
@@ -78,6 +82,14 @@ const aiStructuresEl = $<HTMLDivElement>("aiStructures");
 const aiChangesWrap = $<HTMLDivElement>("aiChangesWrap");
 const aiChangesEl = $<HTMLUListElement>("aiChanges");
 const aiNoChangesEl = $<HTMLParagraphElement>("aiNoChanges");
+const organSourceButtons = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-organ-source]"));
+const patientDemoBtn = $<HTMLButtonElement>("patientDemo");
+const patientFilesInput = $<HTMLInputElement>("patientFiles");
+const patientStateEl = $<HTMLDivElement>("patientState");
+const patientInfoEl = $<HTMLDivElement>("patientInfo");
+const patientBadgeEl = $<HTMLParagraphElement>("patientBadge");
+const patientStatusEl = $<HTMLParagraphElement>("patientStatus");
+const patientBoxEl = $<HTMLDivElement>("patientBox");
 
 const SLIDER_KEYS: readonly NumericSettingKey[] = [
   "bright", "real", "feather", "cut", "fs", "fw", "fh", "fd", "fx", "fy", "fz",
@@ -106,6 +118,9 @@ let pendingAiPatch: Partial<Settings> | null = null;
 let lastAiAnalysis: AiAnalysis | null = null;
 let aiStateInfo: { key: MessageKey; msg?: string; error: boolean } | null = null;
 let aiApplied = false;
+let patientStudy: LoadedPatientStudy | null = null;
+let patientLoading = false;
+let patientError: string | null = null;
 let statusState: { key: MessageKey; cls: StatusClass; vars?: Record<string, string | number> } = {
   key: "status.initial",
   cls: "",
@@ -145,6 +160,212 @@ function syncUI(): void {
   if (!settings.showdata) dataEl.textContent = "";
   cutRow.hidden = settings.reveal === "whole";
   renderValueLabels();
+  renderPatientPanel();
+}
+
+// ------------------------------ patient study panel ------------------------------
+
+function fmtMm(value: number, digits = 1): string {
+  return Number.isFinite(value) ? value.toFixed(digits) : "—";
+}
+
+function registrationStatusText(study: LoadedPatientStudy): string {
+  const reg = study.registration;
+  if (reg.status === "not_registered") return t(locale, "patient.reg.not_registered");
+  if (!reg.independentCheck) return t(locale, "patient.reg.no_independent_check");
+  if (reg.gatePassed && reg.treMm !== null) {
+    return t(locale, "patient.reg.ok", { tre: fmtMm(reg.treMm), limit: fmtMm(reg.thresholdMm) });
+  }
+  return t(locale, "patient.reg.tre_exceeds_threshold", {
+    tre: reg.treMm !== null ? fmtMm(reg.treMm) : "—",
+    limit: fmtMm(reg.thresholdMm),
+  });
+}
+
+function buildPatientInfo(study: LoadedPatientStudy): DocumentFragment {
+  const m = study.manifest;
+  const reg = study.registration;
+  const frag = document.createDocumentFragment();
+  const dl = document.createElement("dl");
+  dl.className = "patient-dl";
+  const addRow = (labelKey: MessageKey, value: string) => {
+    const row = document.createElement("div");
+    const dt = document.createElement("dt");
+    const dd = document.createElement("dd");
+    dt.textContent = t(locale, labelKey);
+    dd.textContent = value;
+    row.append(dt, dd);
+    dl.append(row);
+  };
+  addRow("patient.field.study", m.study_id);
+  const sourceKind = m.source.synthetic ? t(locale, "patient.syntheticTag") : t(locale, "patient.realTag");
+  addRow(
+    "patient.field.source",
+    m.source.modality === "synthetic" ? sourceKind : `${m.source.modality} · ${sourceKind}`,
+  );
+  const segParts = [m.segmentation.model, m.segmentation.task, m.segmentation.version].filter(Boolean);
+  addRow("patient.field.model", segParts.join(" · "));
+  addRow("patient.field.review", t(locale, `patient.review.${m.segmentation.review_status}` as MessageKey));
+  addRow("patient.field.organs", String(m.organs.length));
+  addRow("patient.field.registration", registrationStatusText(study));
+  const treText =
+    reg.treMm !== null && reg.treMaxMm !== null
+      ? t(locale, "patient.treValue", { rms: fmtMm(reg.treMm), max: fmtMm(reg.treMaxMm) })
+      : t(locale, "patient.treNone");
+  addRow("patient.field.tre", treText);
+  addRow("patient.field.gate", t(locale, "patient.gateValue", { limit: fmtMm(reg.thresholdMm) }));
+  const transformKind: MessageKey =
+    reg.transformSource === "provided"
+      ? "patient.transform.provided"
+      : reg.transformSource === "fitted"
+        ? "patient.transform.fitted"
+        : "patient.transform.none";
+  addRow("patient.field.transform", t(locale, transformKind));
+  addRow(
+    "patient.field.overlay",
+    t(locale, study.overlayAllowed ? "patient.overlayAllowed" : "patient.overlayDisabled"),
+  );
+  frag.append(dl);
+  const details = document.createElement("details");
+  details.className = "patient-organs";
+  const summary = document.createElement("summary");
+  summary.textContent = t(locale, "patient.organList");
+  const ul = document.createElement("ul");
+  for (const organ of m.organs) {
+    const li = document.createElement("li");
+    const strong = document.createElement("strong");
+    strong.textContent = structureName(organ.label, locale);
+    const span = document.createElement("span");
+    const volume =
+      organ.measurements.volume_ml !== null
+        ? t(locale, "patient.volumeValue", { v: organ.measurements.volume_ml.toFixed(1) })
+        : t(locale, "patient.notMeasured");
+    const bbox = organ.measurements.bbox_size_mm
+      ? t(locale, "patient.bboxValue", {
+          x: Math.round(organ.measurements.bbox_size_mm[0]),
+          y: Math.round(organ.measurements.bbox_size_mm[1]),
+          z: Math.round(organ.measurements.bbox_size_mm[2]),
+        })
+      : t(locale, "patient.notMeasured");
+    span.textContent = `${t(locale, "patient.volume")}: ${volume} · ${t(locale, "patient.bbox")}: ${bbox}`;
+    li.append(strong, span);
+    ul.append(li);
+  }
+  details.append(summary, ul);
+  frag.append(details);
+  return frag;
+}
+
+function renderPatientPanel(): void {
+  for (const button of organSourceButtons) {
+    const on = button.dataset.organSource === settings.organSource;
+    button.classList.toggle("on", on);
+    button.setAttribute("aria-pressed", String(on));
+  }
+  patientDemoBtn.disabled = patientLoading;
+  if (patientLoading) {
+    patientStateEl.className = "patient-state small";
+    patientStateEl.textContent = t(locale, "patient.loading");
+  } else if (patientError) {
+    patientStateEl.className = "patient-state small error";
+    patientStateEl.textContent = t(locale, "patient.error", { msg: patientError });
+  } else if (patientStudy) {
+    patientStateEl.className = "patient-state small ok";
+    patientStateEl.textContent = t(locale, "patient.loaded", {
+      id: patientStudy.manifest.study_id,
+      n: patientStudy.organs.length,
+    });
+  } else {
+    patientStateEl.className = "patient-state small";
+    patientStateEl.textContent = t(locale, "patient.idle");
+  }
+
+  patientInfoEl.textContent = "";
+  patientInfoEl.hidden = !patientStudy;
+  if (patientStudy) patientInfoEl.append(buildPatientInfo(patientStudy));
+
+  const box = patientBoxEl;
+  box.classList.remove("patient-box-pass", "patient-box-warn");
+  if (!patientStudy) {
+    patientBadgeEl.textContent = t(locale, "patient.badgeIdle");
+    patientStatusEl.textContent = t(locale, "patient.statusIdle");
+    return;
+  }
+  const m = patientStudy.manifest;
+  box.classList.add(patientStudy.overlayAllowed ? "patient-box-pass" : "patient-box-warn");
+  patientBadgeEl.textContent = t(
+    locale,
+    m.source.synthetic
+      ? "patient.badgeSynthetic"
+      : patientStudy.overlayAllowed
+        ? "patient.badgePatient"
+        : "patient.badgeGated",
+  );
+  const segStatus = t(locale, `patient.seg.${m.segmentation.status}` as MessageKey);
+  const review = t(locale, `patient.review.${m.segmentation.review_status}` as MessageKey);
+  const model = [m.segmentation.model, m.segmentation.task, m.segmentation.version].filter(Boolean).join(" ");
+  const parts = [
+    t(locale, "patient.statusLoaded", {
+      model,
+      segStatus,
+      review,
+      regStatus: registrationStatusText(patientStudy),
+    }),
+  ];
+  if (m.source.synthetic) parts.push(t(locale, "patient.statusSynthetic"));
+  if (settings.organSource === "reference") parts.push(t(locale, "patient.hintSwitch"));
+  patientStatusEl.textContent = parts.join(" ");
+}
+
+async function loadPatientDemo(): Promise<void> {
+  if (patientLoading) return;
+  if (!engine) {
+    patientError = t(locale, "patient.noEngine");
+    renderPatientPanel();
+    return;
+  }
+  patientLoading = true;
+  patientError = null;
+  renderPatientPanel();
+  try {
+    const study = await engine.loadPatientStudy({ url: "./patient-studies/demo/manifest.json" });
+    patientStudy = study;
+    if (study.overlayAllowed) settings.organSource = "patient";
+    persist();
+    syncUI();
+    engine?.refresh();
+  } catch (error) {
+    patientError = error instanceof Error ? error.message : String(error);
+  } finally {
+    patientLoading = false;
+    renderPatientPanel();
+  }
+}
+
+async function loadPatientFiles(files: FileList | File[]): Promise<void> {
+  const list = Array.from(files);
+  if (!list.length || patientLoading) return;
+  if (!engine) {
+    patientError = t(locale, "patient.noEngine");
+    renderPatientPanel();
+    return;
+  }
+  patientLoading = true;
+  patientError = null;
+  renderPatientPanel();
+  try {
+    const study = await engine.loadPatientStudy({ files: list });
+    patientStudy = study;
+    if (study.overlayAllowed) settings.organSource = "patient";
+    persist();
+    syncUI();
+    engine?.refresh();
+  } catch (error) {
+    patientError = error instanceof Error ? error.message : String(error);
+  } finally {
+    patientLoading = false;
+    renderPatientPanel();
+  }
 }
 
 function renderStatus(): void {
@@ -174,6 +395,10 @@ const AI_FIELD_LABELS: Record<AiPatchKey, MessageKey> = {
   outline: "layer.outline",
   hands: "layer.hands",
   body: "layer.body",
+  respiratory: "layer.respiratory",
+  cardiovascular: "layer.cardiovascular",
+  digestive: "layer.digestive",
+  urinary: "layer.urinary",
   labels: "layer.labels",
   style: "panels.look",
   reveal: "mixed.reveal",
@@ -325,6 +550,9 @@ async function analyzeWithAi(): Promise<void> {
       structures: Object.keys(STRUCTURES),
       frame: { width: eng.width, height: eng.height },
       ...(imageDataUrl ? { imageDataUrl } : {}),
+      ...(patientStudy
+        ? { patientStudy: patientStudySummary(patientStudy.manifest, patientStudy.registration) }
+        : {}),
     };
     const response = await requestAiAnalysis(payload, controller.signal);
     aiModelEl.textContent = response.model ? t(locale, "ai.model", { model: response.model }) : "";
@@ -377,6 +605,7 @@ function applyLanguage(): void {
   renderAiState();
   if (lastAiAnalysis) renderAiResult(lastAiAnalysis);
   else if (aiApplied && !aiResultEl.hidden) aiNoChangesEl.textContent = t(locale, "ai.applied");
+  renderPatientPanel();
   engine?.setLocale(locale);
 }
 
@@ -653,7 +882,7 @@ function startLiveLoop(eng: MirrorEngine, trackers: Trackers): void {
         sides = detected.map((_, i) => handedness[i]?.[0]?.categoryName === "Left");
         hands = detected;
       }
-      if (trackers.pose && settings.body) {
+      if (trackers.pose && bodyRigWanted(settings)) {
         // Masks only live inside the callback, so the veil copy is made here (downsampled, reused buffer).
         const wantMask = settings.real < 0.98;
         trackers.pose.detectForVideo(video, now, (poseResult) => {
@@ -716,9 +945,12 @@ async function startCamera(): Promise<void> {
     setStatus("status.loadingTrackers", "");
     const trackers = await ensureTrackers();
     if (!trackers.hand) $<HTMLInputElement>("L_hands").disabled = true;
-    if (!trackers.pose) $<HTMLInputElement>("L_body").disabled = true;
+    if (!trackers.pose) {
+      for (const key of BODY_RIG_LAYERS) $<HTMLInputElement>("L_" + key).disabled = true;
+    }
     setMode("live");
     startLiveLoop(eng, trackers);
+    if (settings.organSource === "patient" && !patientStudy) void loadPatientDemo();
   } catch (error) {
     startBtn.disabled = false;
     intro.hidden = false;
@@ -752,6 +984,7 @@ async function startDemo(): Promise<void> {
     eng.resize(rect.width, rect.height);
     setMode("demo");
     setStatus("status.demo", "ok");
+    if (settings.organSource === "patient" && !patientStudy) void loadPatientDemo();
     const params = new URLSearchParams(location.search);
     const still = params.has("still");
     const far = params.has("far");
@@ -891,8 +1124,24 @@ function bindControls(): void {
   aiAnalyzeBtn.addEventListener("click", () => {
     void analyzeWithAi();
   });
-  aiApplyBtn.addEventListener("click", () => {
+   aiApplyBtn.addEventListener("click", () => {
     applyAiSuggestions();
+  });
+  for (const button of organSourceButtons) {
+    button.addEventListener("click", () => {
+      settings.organSource = button.dataset.organSource === "patient" ? "patient" : "reference";
+      persist();
+      syncUI();
+      engine?.refresh();
+      if (settings.organSource === "patient" && !patientStudy && !patientLoading) void loadPatientDemo();
+    });
+  }
+  patientDemoBtn.addEventListener("click", () => {
+    void loadPatientDemo();
+  });
+  patientFilesInput.addEventListener("change", () => {
+    const files = patientFilesInput.files;
+    if (files && files.length) void loadPatientFiles(files).finally(() => (patientFilesInput.value = ""));
   });
 }
 

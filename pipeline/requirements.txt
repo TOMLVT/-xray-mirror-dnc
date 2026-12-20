@@ -1,0 +1,11 @@
+# Core patient pipeline dependencies (Python 3.10+)
+numpy>=1.26
+nibabel>=5.0
+
+# Optional: smooth marching-cubes surfaces. When absent the pipeline falls back
+# to a pure-numpy exposed-voxel-face mesher automatically.
+scikit-image>=0.22
+
+# Optional extras (install separately as needed):
+#   TotalSegmentator>=2.2   # automatic CT/MR segmentation (`--skip-segment` avoids it)
+#   SimpleITK>=2.3          # DICOM directory input (`--input /path/to/dicom/series`)

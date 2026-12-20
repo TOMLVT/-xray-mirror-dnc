@@ -1,0 +1,500 @@
+{
+  "schema_version": 1,
+  "study_id": "SYNTHETIC_DEMO_001",
+  "anatomy_mode": "patient_specific",
+  "subject": {
+    "id": "SYNTHETIC_DEMO_001",
+    "note": "Synthetic demo volume - not a real patient"
+  },
+  "source": {
+    "modality": "synthetic",
+    "coordinate_system": "DICOM_LPS",
+    "geometry_validated": true,
+    "spacing_mm": [
+      8.0,
+      8.0,
+      8.0
+    ],
+    "orientation": "LPS",
+    "synthetic": true
+  },
+  "segmentation": {
+    "model": "synthetic-volume",
+    "task": "provided_masks",
+    "version": "synthetic-demo-1",
+    "status": "synthetic_demo",
+    "review_status": "synthetic_demo"
+  },
+  "registration": {
+    "status": "registered",
+    "method": "landmark_rigid",
+    "coordinate_system": "patient_LPS_to_body_mm",
+    "threshold_mm": 15.0,
+    "transform": {
+      "patient_to_body_mm": [
+        0.99017142,
+        0.05828251,
+        -0.12713654,
+        15.58598099,
+        0.12130186,
+        0.09460196,
+        0.98809733,
+        -11.46437902,
+        0.06961616,
+        -0.99380764,
+        0.08660238,
+        9.78856681,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    "fit_landmarks": [
+      {
+        "name": "left_shoulder",
+        "scan_mm": [
+          174.3259,
+          20.7748,
+          -11.9865
+        ],
+        "body_mm": [
+          190.0,
+          0.0,
+          0.0
+        ],
+        "role": "fit"
+      },
+      {
+        "name": "right_shoulder",
+        "scan_mm": [
+          -203.5314,
+          -0.9666,
+          36.7154
+        ],
+        "body_mm": [
+          -190.0,
+          0.0,
+          0.0
+        ],
+        "role": "fit"
+      },
+      {
+        "name": "left_hip",
+        "scan_mm": [
+          24.1874,
+          -30.997,
+          -493.4499
+        ],
+        "body_mm": [
+          100.0,
+          -500.0,
+          0.0
+        ],
+        "role": "fit"
+      },
+      {
+        "name": "right_hip",
+        "scan_mm": [
+          -175.1781,
+          -43.7967,
+          -469.5293
+        ],
+        "body_mm": [
+          -100.0,
+          -500.0,
+          0.0
+        ],
+        "role": "fit"
+      }
+    ],
+    "check_landmarks": [
+      {
+        "name": "sternum",
+        "scan_mm": [
+          -25.7846,
+          -115.0021,
+          -126.2027
+        ],
+        "body_mm": [
+          0.0,
+          -150.0,
+          110.0
+        ],
+        "role": "check"
+      },
+      {
+        "name": "lumbar_spine",
+        "scan_mm": [
+          -66.3863,
+          52.4619,
+          -369.9262
+        ],
+        "body_mm": [
+          0.0,
+          -380.0,
+          -80.0
+        ],
+        "role": "check"
+      }
+    ],
+    "fit_rms_mm": 1.024307,
+    "tre_mm": 1.269436,
+    "tre_max_mm": 1.492137,
+    "independent_check": true,
+    "quality_gate": {
+      "passed": true,
+      "threshold_mm": 15.0,
+      "reason": "Independent check TRE 1.27 mm <= threshold 15.0 mm (fit RMS 1.02 mm, 2 check landmarks)."
+    }
+  },
+  "display": {
+    "overlay_allowed": true,
+    "frame": "chest_local_mm",
+    "reason": "Independent check TRE 1.27 mm <= threshold 15.0 mm (fit RMS 1.02 mm, 2 check landmarks)."
+  },
+  "organs": [
+    {
+      "id": "lung_left",
+      "label": "Lung (left)",
+      "system": "respiratory",
+      "mesh_uri": "meshes/lung_left.glb",
+      "mask_uri": null,
+      "coordinate_system": "DICOM_LPS",
+      "measurements": {
+        "volume_ml": 875.52,
+        "bbox_mm": {
+          "min": [
+            -4.0,
+            -44.0,
+            -236.0
+          ],
+          "max": [
+            108.0,
+            44.0,
+            -60.0
+          ]
+        },
+        "bbox_size_mm": [
+          112.0,
+          88.0,
+          176.0
+        ]
+      },
+      "segmentation_label": "lung_left",
+      "provenance": {
+        "model": "synthetic-volume",
+        "version": "synthetic-demo-1",
+        "task": "provided_masks"
+      }
+    },
+    {
+      "id": "lung_right",
+      "label": "Lung (right)",
+      "system": "respiratory",
+      "mesh_uri": "meshes/lung_right.glb",
+      "mask_uri": null,
+      "coordinate_system": "DICOM_LPS",
+      "measurements": {
+        "volume_ml": 873.472,
+        "bbox_mm": {
+          "min": [
+            -172.0,
+            -52.0,
+            -212.0
+          ],
+          "max": [
+            -60.0,
+            36.0,
+            -36.0
+          ]
+        },
+        "bbox_size_mm": [
+          112.0,
+          88.0,
+          176.0
+        ]
+      },
+      "segmentation_label": "lung_right",
+      "provenance": {
+        "model": "synthetic-volume",
+        "version": "synthetic-demo-1",
+        "task": "provided_masks"
+      }
+    },
+    {
+      "id": "heart",
+      "label": "Heart",
+      "system": "cardiovascular",
+      "mesh_uri": "meshes/heart.glb",
+      "mask_uri": null,
+      "coordinate_system": "DICOM_LPS",
+      "measurements": {
+        "volume_ml": 415.744,
+        "bbox_mm": {
+          "min": [
+            -60.0,
+            -68.0,
+            -172.0
+          ],
+          "max": [
+            44.0,
+            12.0,
+            -68.0
+          ]
+        },
+        "bbox_size_mm": [
+          104.0,
+          80.0,
+          104.0
+        ]
+      },
+      "segmentation_label": "heart",
+      "provenance": {
+        "model": "synthetic-volume",
+        "version": "synthetic-demo-1",
+        "task": "provided_masks"
+      }
+    },
+    {
+      "id": "liver",
+      "label": "Liver",
+      "system": "digestive",
+      "mesh_uri": "meshes/liver.glb",
+      "mask_uri": null,
+      "coordinate_system": "DICOM_LPS",
+      "measurements": {
+        "volume_ml": 1509.376,
+        "bbox_mm": {
+          "min": [
+            -196.0,
+            -76.0,
+            -292.0
+          ],
+          "max": [
+            -28.0,
+            52.0,
+            -164.0
+          ]
+        },
+        "bbox_size_mm": [
+          168.0,
+          128.0,
+          128.0
+        ]
+      },
+      "segmentation_label": "liver",
+      "provenance": {
+        "model": "synthetic-volume",
+        "version": "synthetic-demo-1",
+        "task": "provided_masks"
+      }
+    },
+    {
+      "id": "stomach",
+      "label": "Stomach",
+      "system": "digestive",
+      "mesh_uri": "meshes/stomach.glb",
+      "mask_uri": null,
+      "coordinate_system": "DICOM_LPS",
+      "measurements": {
+        "volume_ml": 303.616,
+        "bbox_mm": {
+          "min": [
+            -44.0,
+            -60.0,
+            -292.0
+          ],
+          "max": [
+            60.0,
+            12.0,
+            -212.0
+          ]
+        },
+        "bbox_size_mm": [
+          104.0,
+          72.0,
+          80.0
+        ]
+      },
+      "segmentation_label": "stomach",
+      "provenance": {
+        "model": "synthetic-volume",
+        "version": "synthetic-demo-1",
+        "task": "provided_masks"
+      }
+    },
+    {
+      "id": "spleen",
+      "label": "Spleen",
+      "system": "digestive",
+      "mesh_uri": "meshes/spleen.glb",
+      "mask_uri": null,
+      "coordinate_system": "DICOM_LPS",
+      "measurements": {
+        "volume_ml": 112.64,
+        "bbox_mm": {
+          "min": [
+            76.0,
+            -4.0,
+            -308.0
+          ],
+          "max": [
+            132.0,
+            44.0,
+            -228.0
+          ]
+        },
+        "bbox_size_mm": [
+          56.0,
+          48.0,
+          80.0
+        ]
+      },
+      "segmentation_label": "spleen",
+      "provenance": {
+        "model": "synthetic-volume",
+        "version": "synthetic-demo-1",
+        "task": "provided_masks"
+      }
+    },
+    {
+      "id": "kidney_left",
+      "label": "Kidney (left)",
+      "system": "urinary",
+      "mesh_uri": "meshes/kidney_left.glb",
+      "mask_uri": null,
+      "coordinate_system": "DICOM_LPS",
+      "measurements": {
+        "volume_ml": 127.488,
+        "bbox_mm": {
+          "min": [
+            -20.0,
+            -12.0,
+            -364.0
+          ],
+          "max": [
+            36.0,
+            44.0,
+            -284.0
+          ]
+        },
+        "bbox_size_mm": [
+          56.0,
+          56.0,
+          80.0
+        ]
+      },
+      "segmentation_label": "kidney_left",
+      "provenance": {
+        "model": "synthetic-volume",
+        "version": "synthetic-demo-1",
+        "task": "provided_masks"
+      }
+    },
+    {
+      "id": "kidney_right",
+      "label": "Kidney (right)",
+      "system": "urinary",
+      "mesh_uri": "meshes/kidney_right.glb",
+      "mask_uri": null,
+      "coordinate_system": "DICOM_LPS",
+      "measurements": {
+        "volume_ml": 127.488,
+        "bbox_mm": {
+          "min": [
+            -156.0,
+            -20.0,
+            -348.0
+          ],
+          "max": [
+            -92.0,
+            36.0,
+            -268.0
+          ]
+        },
+        "bbox_size_mm": [
+          64.0,
+          56.0,
+          80.0
+        ]
+      },
+      "segmentation_label": "kidney_right",
+      "provenance": {
+        "model": "synthetic-volume",
+        "version": "synthetic-demo-1",
+        "task": "provided_masks"
+      }
+    },
+    {
+      "id": "bladder",
+      "label": "Urinary bladder",
+      "system": "urinary",
+      "mesh_uri": "meshes/bladder.glb",
+      "mask_uri": null,
+      "coordinate_system": "DICOM_LPS",
+      "measurements": {
+        "volume_ml": 191.488,
+        "bbox_mm": {
+          "min": [
+            -108.0,
+            -100.0,
+            -476.0
+          ],
+          "max": [
+            -28.0,
+            -28.0,
+            -412.0
+          ]
+        },
+        "bbox_size_mm": [
+          80.0,
+          72.0,
+          64.0
+        ]
+      },
+      "segmentation_label": "bladder",
+      "provenance": {
+        "model": "synthetic-volume",
+        "version": "synthetic-demo-1",
+        "task": "provided_masks"
+      }
+    }
+  ],
+  "provenance": {
+    "generated_by": "xmirro_patient_pipeline",
+    "generated_at": "2026-12-19T17:35:48Z",
+    "inputs": {
+      "generator": "make_synthetic_demo.py",
+      "seed": 20261220,
+      "spacing_mm": 8.0,
+      "max_triangles": 60000,
+      "threshold_mm": 15.0,
+      "organ_systems": [
+        "cardiovascular",
+        "digestive",
+        "respiratory",
+        "urinary"
+      ],
+      "true_patient_to_body_mm": [
+        0.99012836,
+        0.05835144,
+        -0.12743995,
+        15.0,
+        0.12157248,
+        0.09497492,
+        0.98802829,
+        -12.0,
+        0.06975647,
+        -0.99376802,
+        0.08694344,
+        9.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "synthetic": true
+    }
+  }
+}

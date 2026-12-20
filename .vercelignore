@@ -2,3 +2,5 @@
 .env.*.local
 docs
 tests
+pipeline
+**/__pycache__

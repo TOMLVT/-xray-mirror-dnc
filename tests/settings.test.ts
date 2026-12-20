@@ -147,9 +147,32 @@ describe("presets and fit reset", () => {
     expect(out).toMatchObject({ skull: false, brain: true, muscles: false, eyes: false, outline: true });
   });
 
-  it("all preset enables every anatomy layer", () => {
+  it("all preset enables every anatomy layer including reference organs", () => {
     const out = applyPreset(base, "all");
-    expect(out).toMatchObject({ skull: true, brain: true, muscles: true, eyes: true, outline: true });
+    expect(out).toMatchObject({
+      skull: true, brain: true, muscles: true, eyes: true, outline: true,
+      body: true, respiratory: true, cardiovascular: true, digestive: true, urinary: true,
+    });
+  });
+
+  it("organs preset enables the body rig organs without brain or muscles; body preset hides organs", () => {
+    const organs = applyPreset(base, "organs");
+    expect(organs).toMatchObject({
+      skull: true, brain: false, muscles: false, eyes: true, outline: true,
+      body: true, respiratory: true, cardiovascular: true, digestive: true, urinary: true,
+    });
+    const skeletonOnly = applyPreset({ ...base, respiratory: true, digestive: true }, "body");
+    expect(skeletonOnly).toMatchObject({
+      body: true, respiratory: false, cardiovascular: false, digestive: false, urinary: false,
+    });
+  });
+
+  it("keeps organ-system booleans through sanitizeSettings", () => {
+    const out = sanitizeSettings(
+      { respiratory: false, cardiovascular: true, digestive: false, urinary: true },
+      "en",
+    );
+    expect(out).toMatchObject({ respiratory: false, cardiovascular: true, digestive: false, urinary: true });
   });
 
   it("resetFit only resets fit fields", () => {

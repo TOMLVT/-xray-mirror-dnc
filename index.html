@@ -76,6 +76,7 @@
         <button type="button" data-preset="brain" data-i18n="preset.brain">Brain</button>
         <button type="button" data-preset="muscles" data-i18n="preset.muscles">Muscles</button>
         <button type="button" data-preset="body" data-i18n="preset.body">Full skeleton</button>
+        <button type="button" data-preset="organs" data-i18n="preset.organs">Organs</button>
         <button type="button" data-preset="all" data-i18n="preset.all">Everything</button>
       </div>
       <div class="checks">
@@ -90,6 +91,44 @@
       <div class="row separated">
         <label class="ck strong"><input type="checkbox" id="labels"><span data-i18n="layer.labels">Show labels</span></label>
       </div>
+    </div>
+
+    <div class="panel organs-panel">
+      <h3 data-i18n="panels.organs">Internal organs (reference)</h3>
+      <div class="checks">
+        <label class="ck"><input type="checkbox" id="L_respiratory"><i style="background:#7fe3ff"></i><span data-i18n="layer.respiratory">Respiratory system</span></label>
+        <label class="ck"><input type="checkbox" id="L_cardiovascular"><i style="background:#ff6b81"></i><span data-i18n="layer.cardiovascular">Cardiovascular system</span></label>
+        <label class="ck"><input type="checkbox" id="L_digestive"><i style="background:#ffb347"></i><span data-i18n="layer.digestive">Digestive system</span></label>
+        <label class="ck"><input type="checkbox" id="L_urinary"><i style="background:#c39bff"></i><span data-i18n="layer.urinary">Urinary system</span></label>
+      </div>
+      <div class="ref-box">
+        <p class="ref-badge" data-i18n="organs.badge">Reference anatomy — not patient-specific</p>
+        <p class="small" data-i18n="organs.status">Procedural reference model · no patient scan · posture tracked only · measurements not measured · educational only</p>
+      </div>
+      <p class="small tip" data-i18n="organs.note">Textbook-proportioned models placed inside the posed torso: they show where organs typically sit, not your own organ shapes or sizes. No CT/MRI scan is loaded; camera tracking only poses the body.</p>
+    </div>
+
+    <div class="panel patient-panel">
+      <h3 data-i18n="panels.patient">Patient-specific study (CT/MRI)</h3>
+      <div class="seg" id="organSource" role="group" aria-label="Organ source">
+        <button type="button" data-organ-source="reference" data-i18n="patient.reference">Reference</button>
+        <button type="button" data-organ-source="patient" data-i18n="patient.patient">Patient scan</button>
+      </div>
+      <div class="patient-actions">
+        <button type="button" class="ai-btn" id="patientDemo" data-i18n="patient.loadDemo">Load demo CT</button>
+        <label class="linkbtn upload-link">
+          <span data-i18n="patient.upload">Upload study…</span>
+          <input type="file" id="patientFiles" accept=".json,.glb,.gltf" multiple hidden>
+        </label>
+      </div>
+      <div id="patientState" class="patient-state small" aria-live="polite"></div>
+      <div id="patientInfo" class="patient-info" hidden></div>
+      <div class="ref-box patient-box" id="patientBox">
+        <p class="ref-badge" id="patientBadge"></p>
+        <p class="small" id="patientStatus"></p>
+      </div>
+      <p class="small tip" data-i18n="patient.uploadHint"></p>
+      <p class="small tip" data-i18n="patient.about"></p>
     </div>
 
     <div class="panel">

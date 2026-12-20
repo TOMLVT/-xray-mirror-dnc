@@ -121,9 +121,11 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
   ["Ribs", "chest", -1, [-13.6, -13, 1]],
   ["Costal cartilage", "cartilage", 1, [6.5, -21.5, 7.4]],
   ["Thoracic vertebrae", "chest", 0, [0, -6, -5.5]],
+  ["Intervertebral discs", "chest", 0, [0, -7.6, -4.1]],
   ["Cervical vertebrae", "cervical", 0, [0, 0, 0]],
   ["Lumbar vertebrae", "lumbar", 0, [0, 0, 0]],
   ["Sacrum", "pelvis", 0, [0, 2, -9.6]],
+  ["Coccyx", "pelvis", 0, [0, -6.8, -6.2]],
   ["Hip bone (pelvis)", "pelvis", -1, [-12.5, 10, 0]],
   ["Humerus", "humerus", 1, [15, 0, 0]],
   ["Radius", "radius", 1, [12, 1.35, 0]],
@@ -132,7 +134,23 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
   ["Patella", "patella", -1, [41.3, 0, 3.4]],
   ["Tibia", "tibia", -1, [18, -0.4, 0]],
   ["Fibula", "fibula", -1, [18, 2.6, -0.8]],
-  ["Foot bones (tarsals & metatarsals)", "foot", -1, [12, 3, 0]],
+  ["Tarsal bones", "foot", -1, [5.5, 4.2, 0.9]],
+  ["Metatarsal bones", "foot", -1, [14.5, 2.7, -0.6]],
+  ["Phalanges (toes)", "foot", -1, [20.2, 1.4, 0.4]],
+];
+
+/**
+ * Coarse pose-hand label anchors: [structure, preferred side, local cm].
+ * The pose hand uses the same five groups as the detailed 21-landmark hand
+ * tracker so a hand viewed from far away keeps the same anatomy vocabulary.
+ * Local frame: wrist origin, +x wrist→fingers, +y thumb side, +z palm front.
+ */
+const HAND_LABELS: readonly (readonly [string, -1 | 0 | 1, P3])[] = [
+  ["Carpal bones (wrist)", 1, [1.1, 0, 0.9]],
+  ["Metacarpal", 1, [5.4, 0, 1.05]],
+  ["Proximal phalanx", 1, [10.5, -0.61, 0.35]],
+  ["Middle phalanx", 1, [13.9, -0.63, 0.32]],
+  ["Distal phalanx", 1, [16.3, -0.64, 0.3]],
 ];
 
 /**
@@ -562,6 +580,7 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
     this.cartilage.matrix.copy(this.chest.matrix);
     this.cartilage.matrixWorldNeedsUpdate = true;
     this.cartilage.visible = true;
+    this.cartilage.userData.placed = true;
     const chestM = this.chest.matrix;
     this.placeShell(this.shellChest, chestM);
 
@@ -627,6 +646,7 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
         sd.ulna.matrix.copy(sd.radius.matrix);
         sd.ulna.matrixWorldNeedsUpdate = true;
         sd.ulna.visible = true;
+        sd.ulna.userData.placed = true;
         this.placeShell(sd.shellForearm, sd.radius.matrix);
       }
       // Coarse hand from the pose, only where the detailed hand tracker has nothing.
@@ -660,6 +680,7 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
         sd.patella.matrix.copy(sd.femur.matrix);
         sd.patella.matrixWorldNeedsUpdate = true;
         sd.patella.visible = true;
+        sd.patella.userData.placed = true;
         this.placeShell(sd.shellThigh, sd.femur.matrix);
       }
       if (v[sd.knee] && v[sd.ankle]) {
@@ -667,6 +688,7 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
         sd.fibula.matrix.copy(sd.tibia.matrix);
         sd.fibula.matrixWorldNeedsUpdate = true;
         sd.fibula.visible = true;
+        sd.fibula.userData.placed = true;
         this.placeShell(sd.shellShin, sd.tibia.matrix);
       }
       if (v[sd.ankle] && v[sd.heel] && v[sd.toe]) {
@@ -793,6 +815,11 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
     };
     for (const [id, key, side, local] of LABELS) {
       const m = pick(key, side);
+      if (!m) continue;
+      out.push({ id, layer: "body", p: new THREE.Vector3(local[0], local[1], local[2]).applyMatrix4(m.matrix) });
+    }
+    for (const [id, side, local] of HAND_LABELS) {
+      const m = pick("hand", side);
       if (!m) continue;
       out.push({ id, layer: "body", p: new THREE.Vector3(local[0], local[1], local[2]).applyMatrix4(m.matrix) });
     }

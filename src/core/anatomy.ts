@@ -275,11 +275,25 @@ export const STRUCTURES: Record<string, StructureInfo> = {
       vi: "Năm đốt sống lớn chịu lực (L1–L5) ở thắt lưng, cong ra trước.",
     },
   },
+  "Intervertebral discs": {
+    name: { en: "Intervertebral discs", vi: "Đĩa đệm" },
+    desc: {
+      en: "Fibrocartilage pads between adjacent vertebral bodies that absorb shock and let the spine bend.",
+      vi: "Đĩa sụn xơ nằm giữa hai thân đốt sống kề nhau, giảm chấn và cho phép cột sống uốn cong.",
+    },
+  },
   "Sacrum": {
     name: { en: "Sacrum", vi: "Xương cùng" },
     desc: {
       en: "Five fused vertebrae wedged between the hip bones; with the coccyx it closes the back of the pelvis.",
       vi: "Năm đốt sống dính liền nằm giữa hai xương chậu; cùng xương cụt khép kín phía sau khung chậu.",
+    },
+  },
+  "Coccyx": {
+    name: { en: "Coccyx", vi: "Xương cụt" },
+    desc: {
+      en: "Small tailbone below the sacrum; the lowest part of the vertebral column.",
+      vi: "Xương cụt nhỏ nằm dưới xương cùng, là phần thấp nhất của cột sống.",
     },
   },
   "Hip bone (pelvis)": {
@@ -338,11 +352,25 @@ export const STRUCTURES: Record<string, StructureInfo> = {
       vi: "Xương mảnh ở phía ngoài cẳng chân; đầu dưới tạo mắt cá ngoài.",
     },
   },
-  "Foot bones (tarsals & metatarsals)": {
-    name: { en: "Foot bones (tarsals & metatarsals)", vi: "Xương bàn chân" },
+  "Tarsal bones": {
+    name: { en: "Tarsal bones", vi: "Xương cổ chân" },
     desc: {
-      en: "Seven tarsals (heel, talus…), five metatarsals and the toe phalanges form the arches of the foot.",
-      vi: "Bảy xương cổ chân (gót, sên…), năm xương bàn chân và các đốt ngón tạo nên vòm bàn chân.",
+      en: "Seven short bones of the hindfoot and midfoot (calcaneus, talus, navicular, cuboid and cuneiforms).",
+      vi: "Bảy xương ngắn vùng gót và giữa bàn chân (xương gót, xương sên, xương thuyền, xương hộp và xương chêm).",
+    },
+  },
+  "Metatarsal bones": {
+    name: { en: "Metatarsal bones", vi: "Xương bàn chân" },
+    desc: {
+      en: "Five long bones from the midfoot to the toes that carry the arches and weight of the foot.",
+      vi: "Năm xương dài từ giữa bàn chân tới các ngón, nâng vòm bàn chân và truyền trọng lượng cơ thể.",
+    },
+  },
+  "Phalanges (toes)": {
+    name: { en: "Phalanges (toes)", vi: "Đốt ngón chân" },
+    desc: {
+      en: "Fourteen toe bones: two in the big toe and three in each of the other four toes.",
+      vi: "Mười bốn xương ngón chân: hai đốt ở ngón cái và ba đốt ở mỗi ngón còn lại.",
     },
   },
 };
@@ -387,7 +415,9 @@ export const BODY_LABELS: readonly string[] = [
   "Cervical vertebrae",
   "Thoracic vertebrae",
   "Lumbar vertebrae",
+  "Intervertebral discs",
   "Sacrum",
+  "Coccyx",
   "Hip bone (pelvis)",
   "Humerus",
   "Radius",
@@ -396,7 +426,9 @@ export const BODY_LABELS: readonly string[] = [
   "Patella",
   "Tibia",
   "Fibula",
-  "Foot bones (tarsals & metatarsals)",
+  "Tarsal bones",
+  "Metatarsal bones",
+  "Phalanges (toes)",
 ];
 
 export const ATLAS_GROUPS: { layer: LayerKey; labels: string[] }[] = [

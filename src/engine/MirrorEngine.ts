@@ -648,15 +648,15 @@ export class MirrorEngine {
       }
     }
     // Body-rig visibility is applied here too, so settings toggles take effect without a new pose frame.
-    // The whole-body skeleton/outline only appears once the full body (shoulders→feet) is in frame;
-    // reference organs appear once hips are visible. This keeps close-up head/hand views clean.
-    // Patient organs replace reference organs only after an independent check landmark passes the TRE gate.
+    // Each bone and shell is shown when its own joint segment is tracked, so the rib cage,
+    // spine and arms appear in an upper-body framing and pelvis/legs join as they enter view.
+    // Reference organs appear once hips are visible. Patient organs replace reference organs
+    // only after an independent check landmark passes the TRE gate.
     if (this.bodyRig?.group.visible) {
       const patientActive = S.organSource === "patient" && Boolean(this.patientStudy?.overlayAllowed);
       const referenceActive = S.organSource === "reference";
-      const fullBody = this.bodyRig.fullBody;
       const torsoVisible = this.bodyRig.torsoVisible;
-      for (const m of this.bodyRig.meshes) m.visible = Boolean(m.userData.placed) && S.body && fullBody;
+      for (const m of this.bodyRig.meshes) m.visible = Boolean(m.userData.placed) && S.body;
       for (const o of this.bodyRig.organMeshes) {
         o.mesh.visible = Boolean(o.mesh.userData.placed) && referenceActive && Boolean(S[o.system]) && torsoVisible;
       }
@@ -665,7 +665,7 @@ export class MirrorEngine {
       }
       // Unified body silhouette: dark veil + blue rim in the same pass as the head skin.
       for (const part of this.bodyRig.shellParts) {
-        const placed = Boolean(part.mesh.userData.placed) && fullBody;
+        const placed = Boolean(part.mesh.userData.placed);
         const visible = placed && (part.kind === "veil" || S.outline);
         part.mesh.visible = visible;
         const u = part.mesh.material.uniforms;
@@ -1177,17 +1177,14 @@ export class MirrorEngine {
     if (rigWanted && this.bodyRig.isFound) {
       const base = this.skullBase(this.vA);
       this.bodyRig.update(base, trackedWrists);
-      const fullBody = this.bodyRig.fullBody;
-      for (const m of this.bodyRig.meshes) m.visible = m.visible && S.body && fullBody;
+      for (const m of this.bodyRig.meshes) m.visible = m.visible && S.body;
       for (const o of this.bodyRig.organMeshes) o.mesh.visible = o.mesh.visible && Boolean(S[o.system]) && this.bodyRig.torsoVisible;
-      // The 3D soft-tissue shell carries the primary dark silhouette; a live
-      // segmentation mask only refines its real-world edge if the tracker has one.
-      // Only paint the body silhouette once the whole body is in frame.
-      const hasShell = fullBody && this.bodyRig.shellParts.some((part) => part.mesh.userData.placed);
-      if (fullBody) {
-        if (body?.mask) this.drawBodyVeil(sg, body.mask, (1 - S.real) * LIVE_MASK_EXTRA);
-        else if (!hasShell) this.drawBodyVeil(sg, null, (1 - S.real) * VEIL_ALPHA);
-      }
+      // The 3D soft-tissue shell carries the primary dark silhouette for whichever
+      // segments are tracked (upper body, torso or full body); a live segmentation
+      // mask refines its real-world edge if the tracker supplies one.
+      const hasShell = this.bodyRig.shellParts.some((part) => part.mesh.userData.placed);
+      if (body?.mask) this.drawBodyVeil(sg, body.mask, (1 - S.real) * LIVE_MASK_EXTRA);
+      else if (!hasShell) this.drawBodyVeil(sg, null, (1 - S.real) * VEIL_ALPHA);
       const solid = S.style === "solid";
       const solidGain = Math.min(1.25, 0.6 + 0.4 * S.bright);
       for (const m of this.bodyRig.meshes) {

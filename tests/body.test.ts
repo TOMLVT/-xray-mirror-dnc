@@ -263,6 +263,19 @@ describe("BodyRig", () => {
       expect(ids, id).toContain(id);
     }
     for (const id of ids) expect(STRUCTURES[id], id).toBeDefined();
+    expect(ids).toContain("Metacarpal");
+    // Cloned meshes (costal cartilage, ulna, patella, fibula) share another
+    // bone's matrix but must still count as placed for layer visibility.
+    const parts = rig as unknown as {
+      cartilage: THREE.Mesh;
+      sides: { ulna: THREE.Mesh; patella: THREE.Mesh; fibula: THREE.Mesh }[];
+    };
+    expect(parts.cartilage.userData.placed).toBe(true);
+    for (const sd of parts.sides) {
+      expect(sd.ulna.userData.placed).toBe(true);
+      expect(sd.patella.userData.placed).toBe(true);
+      expect(sd.fibula.userData.placed).toBe(true);
+    }
     const m = rig.metrics("none");
     expect(m.coverage).toBe("full");
     expect(rig.fullBody).toBe(true);
@@ -286,12 +299,25 @@ describe("BodyRig", () => {
 
   it("draws only the upper body when hips and legs are out of the picture", () => {
     const lms = standingCm().map((p, i) => toLandmark(p, i >= POSE.leftHip ? 0.05 : 0.99));
-    const rig = rigFor(lms);
+    const rig = new BodyRig(makeMat);
+    expect(rig.track(lms, 0, W, H)).toBe(true);
+    rig.update(new THREE.Vector3(500, 600, 0), []);
     const ids = rig.labelAnchors().map((a) => a.id);
     expect(ids).toContain("Ribs");
+    expect(ids).toContain("Sternum");
+    expect(ids).toContain("Intervertebral discs");
+    expect(ids).toContain("Cervical vertebrae");
     expect(ids).toContain("Humerus");
+    expect(ids).toContain("Radius");
+    expect(ids).toContain("Ulna");
+    // Coarse pose hands keep the same five label groups as detailed hand tracking.
+    expect(ids).toContain("Carpal bones (wrist)");
+    expect(ids).toContain("Metacarpal");
+    expect(ids).toContain("Proximal phalanx");
     expect(ids).not.toContain("Femur");
     expect(ids).not.toContain("Hip bone (pelvis)");
+    expect(ids).not.toContain("Tarsal bones");
+    expect(rig.shellParts.filter((part) => part.mesh.userData.placed && part.mesh.visible).length).toBeGreaterThan(6);
     expect(rig.metrics("face").coverage).toBe("upper");
     expect(rig.fullBody).toBe(false);
     expect(rig.torsoVisible).toBe(false);
@@ -303,8 +329,10 @@ describe("BodyRig", () => {
     const handsBefore = rig.meshes.filter((m) => m.visible).length;
     rig.update(null, []);
     const all = rig.meshes.filter((m) => m.visible).length;
+    expect(rig.labelAnchors().map((a) => a.id)).toContain("Metacarpal");
     rig.update(null, [rig.point(POSE.leftWrist)!.clone(), rig.point(POSE.rightWrist)!.clone()]);
     const covered = rig.meshes.filter((m) => m.visible).length;
+    expect(rig.labelAnchors().map((a) => a.id)).not.toContain("Metacarpal");
     expect(handsBefore).toBe(0);
     expect(all - covered).toBe(2);
   });

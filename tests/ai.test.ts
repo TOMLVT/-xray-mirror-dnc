@@ -33,6 +33,35 @@ describe("parseAiAnalysis", () => {
     expect(out.nextStep).toBe("Move fx up slightly.");
   });
 
+  it("parses and clamps the VLM calibration/visual-QA block", () => {
+    const out = parseAiAnalysis({
+      body_type: "FULL",
+      loose_clothing_detected: true,
+      torso_scale_adjustment: { scaleX: 2.4, scaleY: 0.5, scaleZ: 1.06 },
+      overlay_alignment_score: 0.876,
+      correction_hint: "organs slightly low",
+      user_feedback: "Shape looks good.",
+    });
+    expect(out.calibration).toEqual({
+      bodyType: "full",
+      looseClothingDetected: true,
+      torsoScaleAdjustment: { scaleX: 1.25, scaleY: 0.8, scaleZ: 1.06 },
+      overlayAlignmentScore: 0.88,
+      correctionHint: "organs slightly low",
+      userFeedback: "Shape looks good.",
+    });
+    const hostile = parseAiAnalysis({
+      body_type: "giant",
+      torso_scale_adjustment: { scaleX: "bad" },
+      overlay_alignment_score: 88,
+    });
+    expect(hostile.calibration.bodyType).toBe("unknown");
+    expect(hostile.calibration.looseClothingDetected).toBe(false);
+    expect(hostile.calibration.torsoScaleAdjustment).toEqual({ scaleX: 1, scaleY: 1, scaleZ: 1 });
+    expect(hostile.calibration.overlayAlignmentScore).toBeCloseTo(0.88, 2);
+    expect(parseAiAnalysis(null).calibration.overlayAlignmentScore).toBe(0);
+  });
+
   it("coerces missing / hostile input into a safe shape", () => {
     const out = parseAiAnalysis({ alignment_score: 999, issues: "bad", structures: null, settings: ["x"] });
     expect(out.alignmentScore).toBe(100);
@@ -154,6 +183,24 @@ describe("chat message builder", () => {
     expect(user).toContain('"mode": "demo"');
     expect(user).toContain('"style": "xray"');
     expect(user).toContain("no image attached");
+  });
+
+  it("includes calibration instructions and pointed-organ context", () => {
+    const messages = buildChatMessages({
+      ...payload,
+      task: "organ",
+      focusOrgan: "liver",
+    });
+    const system = messages[0].content as string;
+    expect(system).toContain("body_type");
+    expect(system).toContain("torso_scale_adjustment");
+    expect(system).toContain("overlay_alignment_score");
+    expect(system).toContain("focus_organ");
+    const user = messages[1].content as string;
+    expect(user).toContain('"task": "organ"');
+    expect(user).toContain('"id": "liver"');
+    expect(user).toContain("normalized_anchor");
+    expect(user).toContain("spine_blend");
   });
 
   it("attaches a valid image as an image_url content part", () => {

@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="vi" class="analytics-root" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f4f7fb">
+<meta name="description" content="X-Ray Cam Analytics — live tracking accuracy, anatomical containment, jitter and latency dashboard.">
+<title>X-Ray Cam Analytics</title>
+<link rel="icon" type="image/x-icon" href="./assets/logo/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="./assets/logo/dnc-favicon-32.png">
+<link rel="icon" type="image/png" sizes="64x64" href="./assets/logo/dnc-favicon.png">
+<link rel="apple-touch-icon" sizes="180x180" href="./assets/logo/dnc-logo-180.png">
+<script>
+try { document.documentElement.dataset.theme = localStorage.getItem("xr_theme") === "dark" ? "dark" : "light"; } catch (e) {}
+</script>
+</head>
+<body class="analytics-page">
+<header class="an-top">
+  <div class="an-brand">
+    <span class="an-logo"><img src="./assets/logo/dnc-logo.png" alt="DNC — Nam Can Tho University" width="955" height="1024"></span>
+    <div>
+      <h1 data-i18n="an.title">X-Ray Cam Analytics</h1>
+      <p class="tagline" data-i18n="an.subtitle">Thống kê &amp; đánh giá độ chính xác theo thời gian thực</p>
+    </div>
+  </div>
+  <div class="an-actions">
+    <a class="an-btn ghost" href="./index.html" data-i18n="an.back">← X-Ray Mirror</a>
+    <div class="lang" role="group" aria-label="Language">
+      <button type="button" data-lang="vi">VI</button>
+      <button type="button" data-lang="en">EN</button>
+    </div>
+    <button class="iconbtn theme-toggle" id="themeToggle" type="button" title="Switch to dark mode" aria-label="Switch to dark mode">
+      <svg class="icon-sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+      <svg class="icon-moon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.2 14.2A8.4 8.4 0 0 1 9.8 3.8a8.4 8.4 0 1 0 10.4 10.4z"/></svg>
+    </button>
+  </div>
+</header>
+
+<main class="an-main">
+  <section class="an-meta panel">
+    <div class="an-status-row">
+      <span class="an-pill" id="connectionPill" data-state="offline"><i></i><span id="connectionText">Offline</span></span>
+      <span class="an-meta-item"><b data-i18n="an.session">Session</b> <code id="sessionId">—</code></span>
+      <span class="an-meta-item"><b data-i18n="an.model">Model</b> <code id="modelVersion">—</code></span>
+      <span class="an-meta-item"><b data-i18n="an.frames">Frames</b> <span id="frameCount">0</span></span>
+      <span class="an-meta-item"><b data-i18n="an.duration">Duration</b> <span id="sessionDuration">0.0 s</span></span>
+    </div>
+    <p class="small tip" id="sourceHint" data-i18n="an.hint">Mở X-Ray Mirror ở tab khác rồi bấm Demo hoặc Start camera để truyền số liệu trực tiếp về trang này.</p>
+  </section>
+
+  <section class="an-charts">
+    <article class="panel an-chart-card">
+      <div class="an-chart-head">
+        <h3 data-i18n="chart.quality">Detection &amp; Containment over time</h3>
+        <div class="an-legend">
+          <span><i style="background:var(--accent)"></i><span data-i18n="chart.detection">Detection score</span></span>
+          <span><i style="background:var(--ok)"></i><span data-i18n="chart.containment">Containment</span></span>
+        </div>
+      </div>
+      <canvas id="qualityChart" height="230"></canvas>
+    </article>
+    <article class="panel an-chart-card">
+      <div class="an-chart-head">
+        <h3 data-i18n="chart.latency">Latency breakdown</h3>
+        <div class="an-legend">
+          <span><i style="background:var(--accent)"></i><span data-i18n="chart.inference">Inference</span></span>
+          <span><i style="background:var(--warn-ink)"></i><span data-i18n="chart.render">Render</span></span>
+        </div>
+      </div>
+      <canvas id="latencyChart" height="230"></canvas>
+    </article>
+  </section>
+
+  <section class="panel an-table-card">
+    <div class="an-chart-head">
+      <h3 data-i18n="table.title">Organ-by-organ breakdown</h3>
+      <span class="small" id="tableMeta"></span>
+    </div>
+    <div class="an-table-wrap">
+      <table class="an-table">
+        <thead>
+          <tr>
+            <th data-i18n="table.organ">Organ</th>
+            <th data-i18n="table.system">System</th>
+            <th data-i18n="table.confidence">Confidence</th>
+            <th data-i18n="table.occluded">Occluded</th>
+            <th data-i18n="table.inbounds">In bounds</th>
+            <th data-i18n="table.note">Note</th>
+          </tr>
+        </thead>
+        <tbody id="organBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel an-benchmark">
+    <div class="an-bench-head">
+      <div>
+        <h3 data-i18n="bench.title">Benchmark &amp; report export</h3>
+        <p class="small" data-i18n="bench.plan">30 s protocol: 10 s đứng yên · 10 s xoay nghiêng · 10 s giơ tay che ngực</p>
+      </div>
+      <div class="an-bench-actions">
+        <button class="ai-btn" id="benchBtn" type="button"><span data-i18n="bench.start">Start Recording Benchmark (30s)</span></button>
+        <label class="an-btn ghost upload">
+          <span data-i18n="bench.compare">Compare versions</span>
+          <input type="file" id="compareFile" accept=".json,application/json" hidden>
+        </label>
+        <button class="an-btn ghost" id="exportCsv" type="button" data-i18n="bench.csv">Export CSV</button>
+        <button class="an-btn ghost" id="exportJson" type="button" data-i18n="bench.json">Export JSON</button>
+        <button class="an-btn ghost" id="exportMd" type="button" data-i18n="bench.md">Export Markdown</button>
+      </div>
+    </div>
+    <div class="an-progress" id="benchProgress" hidden>
+      <div class="an-progress-track"><i id="benchBar"></i></div>
+      <span id="benchPhase" class="small"></span>
+    </div>
+    <div id="benchmarkResult" class="an-result" hidden></div>
+    <div id="compareResult" class="an-result" hidden></div>
+  </section>
+
+  <footer class="an-foot small">
+    <span data-i18n="an.footer">Analytics đo bằng dữ liệu theo dõi thực tế trên trình duyệt; là chỉ số chất lượng hiển thị, không phải chẩn đoán lâm sàng.</span>
+  </footer>
+</main>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<script type="module" src="/src/analytics.ts"></script>
+</body>
+</html>

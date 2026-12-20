@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { STRUCTURES } from "../src/core/anatomy.js";
+import { ORGAN_BY_ID } from "../src/core/organs.js";
 import type { AiAnalyzePayload } from "../src/core/ai.js";
 
 export interface AiProxyEnv {
@@ -80,7 +81,13 @@ const SCHEMA_EXAMPLE = `{
   "issues": [{"title": "string", "detail": "string", "fix": "string"}],
   "settings": { "style": "xray", "brain": true, "real": 0.25 },
   "structures": ["Frontal bone"],
-  "next_step": "string"
+  "next_step": "string",
+  "body_type": "slim | average | full | unknown",
+  "loose_clothing_detected": false,
+  "torso_scale_adjustment": { "scaleX": 1.05, "scaleY": 1.0, "scaleZ": 0.95 },
+  "overlay_alignment_score": 0.88,
+  "correction_hint": "none",
+  "user_feedback": "string"
 }`;
 
 function buildSystemPrompt(locale: "vi" | "en", allowedStructures: string[]): string {
@@ -90,7 +97,7 @@ The app overlays a generic adult 3D anatomy dataset (skull, brain, eyes, muscles
 
 You receive:
 1. A JPEG of the current view (mirrored camera picture, semi-transparent 3D anatomy overlay, labels/HUD if enabled).
-2. Live tracking metrics (head orientation yaw/pitch/roll, estimated distance, jaw opening, face/hand detection, screen-fit scale/shift, FPS) and "metrics.body": coverage (none/head/upper/torso/full), visibleJoints of 33, visibilityMean, headSource ("face" = skull fitted to the face mesh, "pose" = skull placed from body pose because the face is too far/small), shoulderTiltDeg, torsoLeanDeg, turnDeg (+ = subject's left shoulder nearer the camera), elbowDeg/kneeDeg [left,right] (180 = straight), pxPerCm.
+2. Live tracking metrics (head orientation yaw/pitch/roll, estimated distance, jaw opening, face/hand detection, screen-fit scale/shift, FPS) and "metrics.body": coverage (none/head/upper/torso/full), visibleJoints of 33, visibilityMean, headSource ("face" = skull fitted to the face mesh, "pose" = skull placed from body pose because the face is too far/small), shoulderTiltDeg, torsoLeanDeg, turnDeg (+ = subject's left shoulder nearer the camera), elbowDeg/kneeDeg [left,right] (180 = straight), pxPerCm, and detectionScore/detection {visibility, reprojection, anatomical} (heuristic 0..1 body-skeleton quality score; reprojection is null without a live segmentation mask and is a display heuristic, not a clinical accuracy claim).
 3. The current display settings used to render the overlay.
 
 Your job: reason about how accurately the rendered anatomy matches the person's ACTUAL body state and position in the frame (head alignment, size, tilt, occlusion, hand skeleton alignment), and judge how clearly the "see-through" X-ray effect reads. Then propose concrete display-setting changes that align the anatomy better with the real body.
@@ -104,9 +111,11 @@ Visual checklist (use the image, not just the metrics):
 - Body skeleton (body layer): do the shoulders, spine and rib cage sit inside the visible torso; do the arm and leg bones follow the visible limbs and bend at the visible elbows/knees; is the pelvis at the hips? If coverage is "upper" or "torso", the legs/pelvis cannot be shown — tell the user to step back so the hips and feet are in frame, and keep the camera at chest height. If headSource is "pose", the detailed face fit is off; suggest coming closer for head detail, or accept it for full-body viewing. Low visibilityMean usually means poor light, baggy clothing or limbs leaving the frame.
 - Organs (respiratory, cardiovascular, digestive, urinary layers): do the heart, lungs, liver, stomach, kidneys and intestines sit plausibly inside the visible torso frame relative to the shoulders, hips and rib cage? Are they so many/crowded that they wash out the skeleton, or is a system hidden that would help this view? Unless the context has an active patient study with settings.organSource="patient" and patient_study.registration.gate_passed=true, every organ is a generic textbook reference model (never the user's measured organ size, shape or position); organs only appear while the body pose is tracked. With an active patient study, say "patient-specific scan" and cite only the volume_ml / bbox_size_mm values present in patient_study; if a value is null, say not measured. Never claim an organ is enlarged, abnormal, or in a location beyond the provided scan geometry; never invent volumes, sizes or measurements. Segmenting a structure is not a diagnosis.
 - Are labels cluttering or useful?
+- VLM calibration / visual overlay QA (async 2-tier design): estimate the visible body habitus (body_type slim/average/full/unknown) and whether loose clothing (jacket, hoodie, baggy shirt) is hiding the torso. Return a SUBTLE torso_scale_adjustment {scaleX, scaleY, scaleZ} within 0.85-1.15 (1.0 = no change) for the reference organ overlay only — never for a patient-specific CT/MRI study. The X/Y/Z calibration slightly enlarges or narrows reference organs relative to the real torso silhouette. Also return overlay_alignment_score in 0..1: a visual QA estimate of whether the overlaid heart/lungs remain inside the rib cage and liver/stomach/kidneys/intestines sit plausibly between the shoulder and hip lines. If they look offset, give a short correction_hint (for example "organs too low; raise Y slightly" or "none") and concise user_feedback. This score is an AI visual estimate, never a calibrated measurement or diagnosis.
+- Two-tier architecture: Layer 1 tracks landmarks and measures the torso silhouette locally; your VLM layer runs asynchronously and must not invent 3D coordinates. Use the provided normalized torso description (shoulder→hip normalized y, measured chestWidthCm/waistWidthCm, pxPerCm, visibility, detectionScore) plus the image to judge scale and alignment, and keep calibration changes small. If task is "calibrate", prefer returning settings: {} and focus on the calibration/QA fields. If task is "organ" or focus_organ is present, use that organ's id/name/space/normalized anchor/description to explain in summary/body_state what the visible organ is, where it sits in the reference torso, and its normal function — still never diagnose.
 
 Setting semantics and ranges:
-- Layers (boolean): skull, brain, muscles, eyes, outline (head silhouette), hands (hand bones), body (full-body skeleton below the head), respiratory (reference lungs + trachea), cardiovascular (reference heart + great vessels), digestive (reference liver, gallbladder, stomach, spleen, pancreas, colon, small intestine), urinary (reference kidneys, adrenal glands, bladder), labels (anatomical labels).
+- Layers (boolean): skull, brain, muscles, eyes, outline (unified dark soft-tissue veil with blue rim around head, body shell and hands), hands (hand bones), body (full-body skeleton below the head), respiratory (reference lungs + trachea), cardiovascular (reference heart + great vessels), digestive (reference liver, gallbladder, stomach, spleen, pancreas, colon, small intestine), urinary (reference kidneys, adrenal glands, bladder), labels (anatomical labels).
 - style: "xray" (glowing see-through edges) or "solid" (lit opaque surfaces, hides inner layers).
 - bright: 0.3–2.2; real: 0–1; feather: 0–1 (softness of edges and reveal cut); cut: 0–1.
 - reveal: "whole" | "left" | "right" | "top" | "bottom" | "lens".
@@ -115,6 +124,7 @@ Setting semantics and ranges:
 Rules:
 - Educational use only. Never diagnose disease. Say "reference anatomy" / "mô hình tham chiếu" when the displayed organs are the generic reference model, and "patient-specific anatomy" / "giải phẫu theo từng người" only when an active patient study passed the registration gate. Never claim the overlay is a scan or measurement of the user's real organs unless patient_study is active and gate_passed is true; even then segmentation is not a clinical diagnosis. The anatomical alignment score is a visual/UI fit estimate, never a registration TRE or clinical score (report patient_study.registration.tre_mm only as the separate landmark TRE). If the face/body is not detected or the image is unclear, say so honestly.
 - Only put settings you actually want to change inside "settings" (an object with any subset of: skull, brain, muscles, eyes, outline, hands, body, respiratory, cardiovascular, digestive, urinary, labels, style, bright, real, feather, reveal, cut, fs, fw, fh, fd, fx, fy, fz). organSource is read-only context and must not be included in settings. Values must be inside the ranges above. Keep changes minimal and justified by an issue. If the current view is already good, return {} or at most tiny tweaks. Never include locale, showdata, organSource or other fields.
+- Calibration fields are always required: body_type (one of slim, average, full, unknown), loose_clothing_detected (boolean), torso_scale_adjustment {scaleX, scaleY, scaleZ} each 0.85-1.15 (use 1.0 when unsure), overlay_alignment_score 0..1, correction_hint and user_feedback. When patient_study is active with settings.organSource="patient", set torso_scale_adjustment to 1/1/1 so patient scan geometry is never rescaled; visual QA may still describe the overlay.
 - "alignment_score" is an integer 0–100 AI estimate of how well the displayed anatomy overlay matches the real body in this frame — it is not a calibrated measurement, registration error or diagnostic score. Do not confuse it with patient_study.registration.tre_mm.
 - "body_state": concise description of the visible posture/head orientation/hands inferred from the image AND metrics (e.g. standing upright with the whole body in frame, torso turned to one side, left arm raised, knees slightly bent, head turned, close to camera).
 - "issues": at most 4 items with a short title, evidence-based detail, and concrete fix.
@@ -132,9 +142,25 @@ export function buildChatMessages(payload: Record<string, unknown>): ChatMessage
   const allowed = Object.keys(STRUCTURES);
   const image = typeof payload.imageDataUrl === "string" ? payload.imageDataUrl : "";
   const hasImage = /^data:image\/(jpeg|png|webp);base64,/.test(image) && image.length <= MAX_BODY_BYTES;
+  const task = payload.task === "calibrate" || payload.task === "organ" ? payload.task : "analyze";
+  const focusId = typeof payload.focusOrgan === "string" ? payload.focusOrgan : null;
+  const focusOrgan = focusId && ORGAN_BY_ID[focusId] ? ORGAN_BY_ID[focusId] : null;
   const context = {
     locale,
     mode: payload.mode === "demo" ? "demo" : "live",
+    task,
+    focus_organ: focusOrgan
+      ? {
+          id: focusOrgan.id,
+          label: focusOrgan.label,
+          system: focusOrgan.system,
+          space: focusOrgan.space,
+          normalized_anchor: focusOrgan.normalizedAnchor,
+          spine_blend: focusOrgan.spineBlend,
+          name: focusOrgan.name,
+          desc: focusOrgan.desc,
+        }
+      : null,
     frame: payload.frame ?? null,
     metrics: payload.metrics ?? null,
     settings: payload.settings ?? null,

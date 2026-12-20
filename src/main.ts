@@ -10,8 +10,9 @@ import {
   saveSettings,
   type NumericSettingKey,
 } from "./core/settings";
-import type { Locale, PresetKey, Settings, TrackingMetrics } from "./core/types";
+import type { Locale, PresetKey, Settings, TrackingMetrics, VlmCalibration } from "./core/types";
 import { patientStudySummary } from "./core/patientStudy";
+import { ORGAN_BY_ID } from "./core/organs";
 import { ATLAS_GROUPS, HAND_STRUCTURE, LAYER_COLORS, STRUCTURES, structureName } from "./core/anatomy";
 import {
   applySettingsPatch,
@@ -27,15 +28,29 @@ import { t, type MessageKey } from "./i18n";
 import type { MirrorEngine } from "./engine/MirrorEngine";
 import type { LoadedPatientStudy } from "./engine/patientLoader";
 import { downsampleMask, type BodyInput, type BodyMask } from "./engine/mask";
-import type { FaceLandmarker, HandLandmarker, PoseLandmarker } from "@mediapipe/tasks-vision";
+import { applyCoverToLandmarks, coverCrop } from "./core/cover";
+import {
+  RING_BUFFER_FRAMES,
+  TELEMETRY_CHANNEL,
+  TELEMETRY_MODEL_VERSION,
+  TELEMETRY_STORE_KEY,
+  TelemetryBuffer,
+  makeSessionId,
+  type FrameMetrics,
+  type StoredTelemetry,
+  type TelemetryMessage,
+} from "./core/telemetry";
+import type { FaceLandmarker, HandLandmarker, ImageSegmenter, PoseLandmarker } from "@mediapipe/tasks-vision";
 
 type Mode = "idle" | "live" | "demo";
 type StatusClass = "" | "ok" | "bad";
+type Theme = "light" | "dark";
 
 interface Trackers {
   face: FaceLandmarker;
   hand: HandLandmarker | null;
   pose: PoseLandmarker | null;
+  segmenter: ImageSegmenter | null;
 }
 
 const $ = <T extends HTMLElement>(id: string): T => {
@@ -60,11 +75,19 @@ const atlasCount = $<HTMLSpanElement>("atlasCount");
 const stageBar = $<HTMLDivElement>("stageBar");
 const stageBadge = $<HTMLSpanElement>("stageBadge");
 const toastEl = $<HTMLDivElement>("toast");
+const sidebarToggle = $<HTMLButtonElement>("sidebarToggle");
+const sidebarClose = $<HTMLButtonElement>("sidebarClose");
+const sidebarBackdrop = $<HTMLDivElement>("sidebarBackdrop");
+const sidebarEl = $<HTMLElement>("controlsSidebar");
+const mobileQuery = window.matchMedia("(max-width: 980px)");
 const revealSelect = $<HTMLSelectElement>("reveal");
 const cutLabel = $<HTMLLabelElement>("cutlabel");
 const cutRow = $<HTMLDivElement>("cutrow");
 const aiAnalyzeBtn = $<HTMLButtonElement>("aiAnalyze");
 const aiApplyBtn = $<HTMLButtonElement>("aiApply");
+const aiAutoEl = $<HTMLInputElement>("aiAuto");
+const aiCalibrationEl = $<HTMLParagraphElement>("aiCalibration");
+const aiPointerEl = $<HTMLParagraphElement>("aiPointer");
 const aiModelEl = $<HTMLSpanElement>("aiModel");
 const aiStateEl = $<HTMLDivElement>("aiState");
 const aiResultEl = $<HTMLDivElement>("aiResult");
@@ -82,6 +105,8 @@ const aiStructuresEl = $<HTMLDivElement>("aiStructures");
 const aiChangesWrap = $<HTMLDivElement>("aiChangesWrap");
 const aiChangesEl = $<HTMLUListElement>("aiChanges");
 const aiNoChangesEl = $<HTMLParagraphElement>("aiNoChanges");
+const themeToggle = $<HTMLButtonElement>("themeToggle");
+const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
 const organSourceButtons = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-organ-source]"));
 const patientDemoBtn = $<HTMLButtonElement>("patientDemo");
 const patientFilesInput = $<HTMLInputElement>("patientFiles");
@@ -103,15 +128,37 @@ function safeStorage(): Storage | null {
   }
 }
 
+const AI_AUTO_KEY = "xr_ai_auto";
+const THEME_KEY = "xr_theme";
 const storage = safeStorage();
 let settings: Settings = loadSettings(storage);
 let locale: Locale = settings.locale;
+let theme: Theme = storage?.getItem(THEME_KEY) === "dark" ? "dark" : "light";
+let aiAuto = storage?.getItem(AI_AUTO_KEY) !== "0";
+let vlmCalibration: VlmCalibration | null = null;
+let autoTimer = 0;
+let autoAbort: AbortController | null = null;
+let calibrating = false;
+let explainingOrgan = false;
+let lastPointerOrgan: string | null = null;
+let pointerStableSince = 0;
+let explainedOrgan: string | null = null;
+let explainedAt = 0;
+let pointerExplanation = "";
 let engine: MirrorEngine | null = null;
 let enginePromise: Promise<MirrorEngine> | null = null;
 let trackersPromise: Promise<Trackers> | null = null;
 let rafId = 0;
 let mode: Mode = "idle";
 let lastMetrics: TrackingMetrics | null = null;
+const telemetryBuffer = new TelemetryBuffer<FrameMetrics>(RING_BUFFER_FRAMES);
+const telemetrySessionId = makeSessionId();
+const TELEMETRY_VERSION = TELEMETRY_MODEL_VERSION;
+let telemetryChannel: BroadcastChannel | null = null;
+let telemetryLastStore = 0;
+let telemetryLastMetrics: TrackingMetrics | null = null;
+let lastInferenceMs = 0;
+let lastRenderMs = 0;
 let toastTimer = 0;
 let aiBusy = false;
 let pendingAiPatch: Partial<Settings> | null = null;
@@ -121,6 +168,7 @@ let aiApplied = false;
 let patientStudy: LoadedPatientStudy | null = null;
 let patientLoading = false;
 let patientError: string | null = null;
+let sidebarOpen = false;
 let statusState: { key: MessageKey; cls: StatusClass; vars?: Record<string, string | number> } = {
   key: "status.initial",
   cls: "",
@@ -156,6 +204,7 @@ function syncUI(): void {
   $<HTMLInputElement>("labels").checked = settings.labels;
   revealSelect.value = settings.reveal;
   $<HTMLInputElement>("showdata").checked = settings.showdata;
+  aiAutoEl.checked = aiAuto;
   dataEl.hidden = !settings.showdata;
   if (!settings.showdata) dataEl.textContent = "";
   cutRow.hidden = settings.reveal === "whole";
@@ -522,9 +571,86 @@ function applyAiSuggestions(): void {
   showToast(t(locale, "ai.applied"));
 }
 
+async function buildAiPayload(
+  task: "analyze" | "calibrate" | "organ",
+  focusOrgan?: string,
+): Promise<AiAnalyzePayload> {
+  const eng = engine;
+  if (!eng) throw new Error("Engine is not ready");
+  let imageDataUrl: string | undefined;
+  try {
+    imageDataUrl = await eng.captureDataUrl(mode === "live" ? video : null);
+  } catch {
+    imageDataUrl = undefined;
+  }
+  return {
+    locale,
+    mode: mode === "demo" ? "demo" : "live",
+    task,
+    ...(focusOrgan ? { focusOrgan } : {}),
+    metrics: lastMetrics,
+    settings: settingsSnapshot(settings),
+    structures: Object.keys(STRUCTURES),
+    frame: { width: eng.width, height: eng.height },
+    ...(imageDataUrl ? { imageDataUrl } : {}),
+    ...(patientStudy
+      ? { patientStudy: patientStudySummary(patientStudy.manifest, patientStudy.registration) }
+      : {}),
+  };
+}
+
+function stopAutoCalibration(): void {
+  window.clearTimeout(autoTimer);
+  autoTimer = 0;
+  autoAbort?.abort();
+  autoAbort = null;
+}
+
+function scheduleAutoCalibration(delay = 2_000): void {
+  window.clearTimeout(autoTimer);
+  autoTimer = 0;
+  if (!aiAuto || mode === "idle") return;
+  autoTimer = window.setTimeout(() => void runAutoCalibration(), delay);
+}
+
+/** Layer-2 VLM background loop: async calibration + visual overlay QA, never inside the 60 FPS render. */
+async function runAutoCalibration(): Promise<void> {
+  if (!aiAuto) return;
+  if (mode === "idle" || !engine || aiBusy || calibrating) {
+    scheduleAutoCalibration(2_000);
+    return;
+  }
+  calibrating = true;
+  const controller = new AbortController();
+  autoAbort = controller;
+  const timeout = window.setTimeout(() => controller.abort(), 30_000);
+  if (!vlmCalibration) {
+    aiCalibrationEl.hidden = false;
+    aiCalibrationEl.textContent = t(locale, "ai.calibrating");
+  }
+  try {
+    const payload = await buildAiPayload("calibrate");
+    if (!aiAuto) return;
+    const response = await requestAiAnalysis(payload, controller.signal);
+    if (!aiAuto) return;
+    applyVlmCalibration(response.analysis.calibration);
+  } catch (error) {
+    if (aiAuto) {
+      aiCalibrationEl.hidden = false;
+      aiCalibrationEl.textContent = t(locale, "ai.calibrationError", {
+        msg: error instanceof Error ? error.message : String(error),
+      });
+    }
+  } finally {
+    window.clearTimeout(timeout);
+    if (autoAbort === controller) autoAbort = null;
+    calibrating = false;
+    if (aiAuto) scheduleAutoCalibration(2_000);
+  }
+}
+
 async function analyzeWithAi(): Promise<void> {
   if (aiBusy || mode === "idle" || !engine) return;
-  const eng = engine;
   aiBusy = true;
   syncAiControls();
   aiResultEl.hidden = true;
@@ -535,27 +661,11 @@ async function analyzeWithAi(): Promise<void> {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 65_000);
   try {
-    let imageDataUrl: string | undefined;
-    try {
-      imageDataUrl = await eng.captureDataUrl(mode === "live" ? video : null);
-    } catch {
-      imageDataUrl = undefined;
-    }
+    const payload = await buildAiPayload("analyze", lastMetrics?.pointerOrgan ?? undefined);
     setAiState({ key: "ai.thinking", error: false });
-    const payload: AiAnalyzePayload = {
-      locale,
-      mode: mode === "demo" ? "demo" : "live",
-      metrics: lastMetrics,
-      settings: settingsSnapshot(settings),
-      structures: Object.keys(STRUCTURES),
-      frame: { width: eng.width, height: eng.height },
-      ...(imageDataUrl ? { imageDataUrl } : {}),
-      ...(patientStudy
-        ? { patientStudy: patientStudySummary(patientStudy.manifest, patientStudy.registration) }
-        : {}),
-    };
     const response = await requestAiAnalysis(payload, controller.signal);
     aiModelEl.textContent = response.model ? t(locale, "ai.model", { model: response.model }) : "";
+    applyVlmCalibration(response.analysis.calibration);
     setAiState(null);
     renderAiResult(response.analysis);
   } catch (error) {
@@ -577,14 +687,37 @@ async function analyzeWithAi(): Promise<void> {
 
 function setMode(next: Mode): void {
   mode = next;
-  stageBar.hidden = next === "idle";
-  stageBadge.textContent = t(locale, next === "demo" ? "stage.demo" : "stage.live");
+  stageBar.dataset.mode = next;
+  stageBadge.textContent = next === "idle" ? "" : t(locale, next === "demo" ? "stage.demo" : "stage.live");
   stageBadge.classList.toggle("live", next === "live");
   syncAiControls();
+  if (next === "idle") stopAutoCalibration();
+  else scheduleAutoCalibration(800);
+}
+
+function renderThemeControl(): void {
+  document.documentElement.dataset.theme = theme;
+  if (themeMeta) themeMeta.content = theme === "dark" ? "#090c13" : "#f4f7fb";
+  const label = t(locale, theme === "dark" ? "theme.toLight" : "theme.toDark");
+  themeToggle.title = label;
+  themeToggle.setAttribute("aria-label", label);
+}
+
+function applyTheme(next: Theme, persist = true): void {
+  theme = next;
+  renderThemeControl();
+  if (persist) {
+    try {
+      storage?.setItem(THEME_KEY, theme);
+    } catch {
+      /* storage unavailable: preference stays in memory */
+    }
+  }
 }
 
 function applyLanguage(): void {
   document.documentElement.lang = locale;
+  renderThemeControl();
   for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-i18n]"))) {
     el.textContent = t(locale, el.dataset.i18n as MessageKey);
   }
@@ -592,6 +725,9 @@ function applyLanguage(): void {
     const text = t(locale, el.dataset.i18nTitle as MessageKey);
     el.title = text;
     el.setAttribute("aria-label", text);
+  }
+  for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-i18n-aria]"))) {
+    el.setAttribute("aria-label", t(locale, el.dataset.i18nAria as MessageKey));
   }
   for (const button of Array.from(document.querySelectorAll<HTMLButtonElement>("[data-lang]"))) {
     button.classList.toggle("on", button.dataset.lang === locale);
@@ -605,6 +741,8 @@ function applyLanguage(): void {
   renderAiState();
   if (lastAiAnalysis) renderAiResult(lastAiAnalysis);
   else if (aiApplied && !aiResultEl.hidden) aiNoChangesEl.textContent = t(locale, "ai.applied");
+  if (vlmCalibration) aiCalibrationEl.textContent = describeCalibration(vlmCalibration);
+  renderPointerLabel();
   renderPatientPanel();
   engine?.setLocale(locale);
 }
@@ -646,8 +784,179 @@ function renderAtlas(): void {
 
 // ------------------------------ tracking readout ------------------------------
 
+function organDisplayName(id: string): string {
+  const organ = ORGAN_BY_ID[id];
+  return organ ? organ.name[locale] : id;
+}
+
+function describeCalibration(c: VlmCalibration): string {
+  const loose = t(locale, c.looseClothingDetected ? "ai.looseYes" : "ai.looseNo");
+  return t(locale, "ai.calibration", {
+    type: t(locale, `ai.habitus.${c.bodyType}` as MessageKey),
+    loose,
+    x: c.torsoScaleAdjustment.scaleX.toFixed(2),
+    y: c.torsoScaleAdjustment.scaleY.toFixed(2),
+    z: c.torsoScaleAdjustment.scaleZ.toFixed(2),
+    score: Math.round(c.overlayAlignmentScore * 100),
+    feedback: c.userFeedback ? ` · ${c.userFeedback}` : "",
+  });
+}
+
+function renderPointerLabel(): void {
+  if (!lastPointerOrgan) {
+    aiPointerEl.hidden = true;
+    return;
+  }
+  const name = organDisplayName(lastPointerOrgan);
+  aiPointerEl.hidden = false;
+  aiPointerEl.textContent = pointerExplanation
+    ? t(locale, "ai.pointerExplanation", { organ: name, text: pointerExplanation })
+    : t(locale, "ai.pointing", { organ: name });
+}
+
+/** Layer-2 interactive helper: explain the pointed organ; organ picking itself is local (Layer 1). */
+async function explainPointerOrgan(id: string): Promise<void> {
+  if (explainingOrgan || calibrating || aiBusy || !engine || mode === "idle") return;
+  explainingOrgan = true;
+  explainedOrgan = id;
+  explainedAt = performance.now();
+  try {
+    const payload = await buildAiPayload("organ", id);
+    const response = await requestAiAnalysis(payload);
+    if (lastPointerOrgan === id) {
+      const text = response.analysis.summary || response.analysis.bodyState || response.analysis.calibration.userFeedback;
+      pointerExplanation = text;
+      renderPointerLabel();
+    }
+  } catch {
+    /* pointer explanation is best-effort; leave the local organ pick visible */
+  } finally {
+    explainingOrgan = false;
+  }
+}
+
+function updatePointerState(m: TrackingMetrics): void {
+  const id = m.pointerOrgan;
+  if (id !== lastPointerOrgan) {
+    lastPointerOrgan = id;
+    pointerStableSince = performance.now();
+    pointerExplanation = "";
+  }
+  renderPointerLabel();
+  const now = performance.now();
+  if (
+    id &&
+    aiAuto &&
+    !explainingOrgan &&
+    !calibrating &&
+    !aiBusy &&
+    now - pointerStableSince > 650 &&
+    (explainedOrgan !== id || now - explainedAt > 12_000)
+  ) {
+    void explainPointerOrgan(id);
+  }
+}
+
+function applyVlmCalibration(calibration: VlmCalibration): void {
+  vlmCalibration = calibration;
+  engine?.setVlmCalibration(calibration);
+  aiCalibrationEl.hidden = false;
+  aiCalibrationEl.textContent = describeCalibration(calibration);
+  if (settings.showdata && lastMetrics) renderReadout(lastMetrics);
+}
+
+function recordTelemetry(m: TrackingMetrics): void {
+  if (m === telemetryLastMetrics) return;
+  telemetryLastMetrics = m;
+  const inference = Math.max(0, lastInferenceMs);
+  const render = Math.max(0, lastRenderMs);
+  const r2 = (v: number) => Number(v.toFixed(2));
+  const frame: FrameMetrics = {
+    timestamp: Date.now(),
+    fps: m.fps,
+    latencyMs: { inference: r2(inference), render: r2(render), total: r2(inference + render) },
+    pose: {
+      detectionScore: m.body.found ? m.body.detectionScore : 0,
+      avgVisibility: m.body.found ? m.body.detection.visibility : 0,
+      reprojectionErrorPx: m.reprojectionErrorPx,
+      jitterPx: m.body.found ? m.body.jitterPx : 0,
+    },
+    anatomy: {
+      torsoContainmentRate: m.torsoContainmentRate,
+      torsoIoU: m.torsoIoU,
+      vlmAlignmentScore: vlmCalibration ? vlmCalibration.overlayAlignmentScore : null,
+    },
+    organScores: Object.fromEntries(
+      Object.entries(m.organScores).map(([id, score]) => [
+        id,
+        {
+          confidence: score.confidence,
+          isOccluded: score.isOccluded,
+          inBounds: score.inBounds,
+          containment: score.containment,
+          system: score.system,
+        },
+      ]),
+    ),
+  };
+  telemetryBuffer.push(frame);
+  telemetryChannel?.postMessage({
+    type: "frame",
+    frame,
+    sessionId: telemetrySessionId,
+    modelVersion: TELEMETRY_VERSION,
+    source: mode === "demo" ? "demo" : "live",
+  } satisfies TelemetryMessage);
+  const nowPerf = performance.now();
+  if (nowPerf - telemetryLastStore > 1000) {
+    telemetryLastStore = nowPerf;
+    persistTelemetry();
+  }
+}
+
+function persistTelemetry(): void {
+  if (!telemetryBuffer.length) return;
+  const payload: StoredTelemetry = {
+    frames: telemetryBuffer.toArray(),
+    sessionId: telemetrySessionId,
+    modelVersion: TELEMETRY_VERSION,
+    source: mode === "demo" ? "demo" : "live",
+    savedAt: Date.now(),
+  };
+  try {
+    storage?.setItem(TELEMETRY_STORE_KEY, JSON.stringify(payload));
+  } catch {
+    /* storage quota/unavailable: analytics still gets frames via BroadcastChannel */
+  }
+}
+
+function sendTelemetrySnapshot(): void {
+  telemetryChannel?.postMessage({
+    type: "snapshot",
+    frames: telemetryBuffer.toArray(),
+    sessionId: telemetrySessionId,
+    modelVersion: TELEMETRY_VERSION,
+    source: mode === "demo" ? "demo" : mode === "live" ? "live" : undefined,
+  } satisfies TelemetryMessage);
+}
+
+function setupTelemetryBridge(): void {
+  if (!("BroadcastChannel" in window)) return;
+  telemetryChannel = new BroadcastChannel(TELEMETRY_CHANNEL);
+  telemetryChannel.onmessage = (event) => {
+    const msg = event.data as TelemetryMessage;
+    if (msg?.type === "hello") sendTelemetrySnapshot();
+  };
+  window.addEventListener("pagehide", () => {
+    persistTelemetry();
+    telemetryChannel?.close();
+  });
+}
+
 function renderReadout(m: TrackingMetrics): void {
   lastMetrics = m;
+  recordTelemetry(m);
+  updatePointerState(m);
   if (!settings.showdata) return;
   const pad = (key: string) => (key + "                  ").slice(0, 18);
   const rows: [string, string][] = [];
@@ -693,7 +1002,39 @@ function renderReadout(m: TrackingMetrics): void {
     const deg = (v: number | null) => (v === null ? "—" : `${v}°`);
     rows.push([t(locale, "readout.posture"), `${deg(b.shoulderTiltDeg)} / ${deg(b.torsoLeanDeg)} / ${deg(b.turnDeg)}`]);
     rows.push([t(locale, "readout.joints"), [...b.elbowDeg, ...b.kneeDeg].map(deg).join("  ")]);
+    rows.push([
+      t(locale, "readout.detection"),
+      t(locale, "readout.detectionValue", {
+        score: Math.round(b.detectionScore * 100),
+        vis: b.detection.visibility.toFixed(2),
+        reproj: b.detection.reprojection === null ? "—" : b.detection.reprojection.toFixed(2),
+        anat: b.detection.anatomical.toFixed(2),
+      }),
+    ]);
+    if (b.torsoWidthCm !== null || b.waistWidthCm !== null) {
+      rows.push([
+        t(locale, "readout.torsoWidth"),
+        t(locale, "readout.torsoWidthValue", {
+          chest: b.torsoWidthCm === null ? "—" : b.torsoWidthCm.toFixed(1),
+          waist: b.waistWidthCm === null ? "—" : b.waistWidthCm.toFixed(1),
+          source: b.torsoWidthSource,
+        }),
+      ]);
+    }
   }
+  if (vlmCalibration) {
+    rows.push([
+      t(locale, "readout.vlm"),
+      t(locale, "readout.vlmValue", {
+        score: Math.round(vlmCalibration.overlayAlignmentScore * 100),
+        type: t(locale, `ai.habitus.${vlmCalibration.bodyType}` as MessageKey),
+        x: vlmCalibration.torsoScaleAdjustment.scaleX.toFixed(2),
+        y: vlmCalibration.torsoScaleAdjustment.scaleY.toFixed(2),
+        z: vlmCalibration.torsoScaleAdjustment.scaleZ.toFixed(2),
+      }),
+    ]);
+  }
+  if (m.pointerOrgan) rows.push([t(locale, "readout.pointer"), organDisplayName(m.pointerOrgan)]);
   rows.push([t(locale, "readout.skullFrom"), t(locale, `readout.skull.${b.headSource}` as MessageKey)]);
   if (m.indexTip) {
     rows.push([t(locale, "readout.indexTip"), `${m.indexTip[0].toFixed(2)}, ${m.indexTip[1].toFixed(2)}`]);
@@ -762,6 +1103,7 @@ async function ensureTrackers(): Promise<Trackers> {
       const faceModel = new URL("models/face_landmarker.task", root).href;
       const handModel = new URL("models/hand_landmarker.task", root).href;
       const poseModel = new URL("models/pose_landmarker_full.task", root).href;
+      const segmenterModel = new URL("models/selfie_segmenter.tflite", root).href;
 
       const mkFace = (delegate: "GPU" | "CPU") =>
         vision.FaceLandmarker.createFromOptions(fileset, {
@@ -787,6 +1129,13 @@ async function ensureTrackers(): Promise<Trackers> {
           minPosePresenceConfidence: 0.5,
           minTrackingConfidence: 0.5,
           outputSegmentationMasks: true,
+        });
+      const mkSegmenter = (delegate: "GPU" | "CPU") =>
+        vision.ImageSegmenter.createFromOptions(fileset, {
+          baseOptions: { modelAssetPath: segmenterModel, delegate },
+          runningMode: "VIDEO",
+          outputCategoryMask: false,
+          outputConfidenceMasks: true,
         });
 
       let face: FaceLandmarker;
@@ -815,7 +1164,17 @@ async function ensureTrackers(): Promise<Trackers> {
       } catch {
         pose = null; // head and hands still work without the body skeleton
       }
-      return { face, hand, pose };
+      let segmenter: ImageSegmenter | null = null;
+      try {
+        try {
+          segmenter = await mkSegmenter("GPU");
+        } catch {
+          segmenter = await mkSegmenter("CPU");
+        }
+      } catch {
+        segmenter = null; // pose segmentation remains the fallback torso mask
+      }
+      return { face, hand, pose, segmenter };
     })().catch((error) => {
       trackersPromise = null;
       throw error;
@@ -837,13 +1196,102 @@ function stopCameraStream(): void {
   video.srcObject = null;
 }
 
+// ------------------------------ mobile viewport & slide-in sidebar ------------------------------
+
+/** Expose the real visible viewport height so 100dvh-like layouts also work with mobile browser bars. */
+function syncAppHeight(): void {
+  const height = window.visualViewport?.height ?? window.innerHeight;
+  if (height > 0) document.documentElement.style.setProperty("--app-h", `${Math.round(height)}px`);
+}
+
+function setSidebarOpen(open: boolean, restoreFocus = false): void {
+  const mobile = mobileQuery.matches;
+  const next = mobile && open;
+  const changed = next !== sidebarOpen;
+  sidebarOpen = next;
+  document.body.classList.toggle("sidebar-open", next);
+  sidebarToggle.setAttribute("aria-expanded", String(next));
+  sidebarBackdrop.setAttribute("aria-hidden", String(!next));
+  if (!mobile) {
+    sidebarEl.removeAttribute("inert");
+    return;
+  }
+  if (next) {
+    sidebarEl.removeAttribute("inert");
+    if (changed) {
+      requestAnimationFrame(() => {
+        if (sidebarOpen) sidebarClose.focus({ preventScroll: true });
+      });
+    }
+  } else {
+    sidebarEl.setAttribute("inert", "");
+    if (restoreFocus) sidebarToggle.focus({ preventScroll: true });
+  }
+}
+
+function bindSidebar(): void {
+  sidebarToggle.addEventListener("click", () => {
+    setSidebarOpen(!sidebarOpen);
+  });
+  sidebarClose.addEventListener("click", () => {
+    setSidebarOpen(false, true);
+  });
+  sidebarBackdrop.addEventListener("click", () => {
+    setSidebarOpen(false, true);
+  });
+  document.addEventListener("keydown", (event) => {
+    if (!sidebarOpen) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      setSidebarOpen(false, true);
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const focusable = Array.from(
+      sidebarEl.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), input:not([disabled]), select:not([disabled]), summary, [href], [tabindex]:not([tabindex="-1"])',
+      ),
+    ).filter((el) => !el.hidden && el.offsetParent !== null);
+    if (!focusable.length) return;
+    const first = focusable[0]!;
+    const last = focusable[focusable.length - 1]!;
+    const active = document.activeElement;
+    if (event.shiftKey) {
+      if (active === first || !sidebarEl.contains(active)) {
+        event.preventDefault();
+        last.focus();
+      }
+    } else if (active === last || !sidebarEl.contains(active)) {
+      event.preventDefault();
+      first.focus();
+    }
+  });
+  const onLayoutChange = () => {
+    syncAppHeight();
+    setSidebarOpen(sidebarOpen);
+  };
+  if (typeof mobileQuery.addEventListener === "function") mobileQuery.addEventListener("change", onLayoutChange);
+  else mobileQuery.addListener(onLayoutChange);
+  window.addEventListener("resize", onLayoutChange);
+  window.addEventListener("orientationchange", () => window.setTimeout(onLayoutChange, 120));
+  window.visualViewport?.addEventListener("resize", syncAppHeight);
+  syncAppHeight();
+  setSidebarOpen(false);
+}
+
 // ------------------------------ live camera mode ------------------------------
+
+/** Visible source region for the cover-fitted camera video, in normalized source coordinates. */
+function currentVideoCrop(eng: MirrorEngine) {
+  return coverCrop(video.videoWidth, video.videoHeight, eng.width, eng.height);
+}
 
 function startLiveLoop(eng: MirrorEngine, trackers: Trackers): void {
   stopLoop();
   let lastTime = -1;
   let lostAt = 0;
   let maskBuf: BodyMask | undefined;
+  let segBuf: BodyMask | undefined;
 
   const tick = () => {
     rafId = requestAnimationFrame(tick);
@@ -855,9 +1303,14 @@ function startLiveLoop(eng: MirrorEngine, trackers: Trackers): void {
     let hands: readonly { x: number; y: number; z?: number }[][] = [];
     let sides: boolean[] = [];
     let body: BodyInput | null = null;
+    const inferenceStart = performance.now();
+    // On phones the stage fills the viewport while the camera stays 16:9; map
+    // every normalized landmark into the portion CSS object-fit: cover shows.
+    const crop = currentVideoCrop(eng);
     try {
       const faceResult = trackers.face.detectForVideo(video, now);
       faceLms = faceResult.faceLandmarks?.[0] ?? null;
+      if (faceLms) applyCoverToLandmarks(faceLms, crop);
       const matrix = faceResult.facialTransformationMatrixes?.[0];
       if (faceLms && matrix) {
         let jaw = 0;
@@ -880,7 +1333,21 @@ function startLiveLoop(eng: MirrorEngine, trackers: Trackers): void {
         const handedness = handResult.handedness ?? handResult.handednesses ?? [];
         // The tracker names hands as if the picture were mirrored; ours is not, so the names are swapped.
         sides = detected.map((_, i) => handedness[i]?.[0]?.categoryName === "Left");
+        for (const hand of detected) applyCoverToLandmarks(hand, crop);
         hands = detected;
+      }
+      let torsoMask: BodyMask | null = null;
+      if (trackers.segmenter && bodyRigWanted(settings)) {
+        // Image Segmenter runs alongside the pose model and gives a person mask
+        // used to measure the actual torso silhouette width (Layer 1 geometry).
+        trackers.segmenter.segmentForVideo(video, now, (segResult) => {
+          const masks = segResult.confidenceMasks;
+          const person = masks && masks.length > 1 ? masks[masks.length - 1] : masks?.[0];
+          if (person) {
+            segBuf = downsampleMask(person.getAsFloat32Array(), person.width, person.height, 192, segBuf, crop);
+            torsoMask = segBuf;
+          }
+        });
       }
       if (trackers.pose && bodyRigWanted(settings)) {
         // Masks only live inside the callback, so the veil copy is made here (downsampled, reused buffer).
@@ -890,10 +1357,11 @@ function startLiveLoop(eng: MirrorEngine, trackers: Trackers): void {
           let mask: BodyMask | null = null;
           const m = poseResult.segmentationMasks?.[0];
           if (lms && m && wantMask) {
-            maskBuf = downsampleMask(m.getAsFloat32Array(), m.width, m.height, 192, maskBuf);
+            maskBuf = downsampleMask(m.getAsFloat32Array(), m.width, m.height, 192, maskBuf, crop);
             mask = maskBuf;
           }
-          body = { lms, mask };
+          if (lms) applyCoverToLandmarks(lms, crop);
+          body = { lms, mask: mask ?? torsoMask, torsoMask: torsoMask ?? mask };
         });
       }
     } catch (error) {
@@ -901,10 +1369,15 @@ function startLiveLoop(eng: MirrorEngine, trackers: Trackers): void {
       return;
     }
 
+    lastInferenceMs = performance.now() - inferenceStart;
+    const renderStart = performance.now();
     eng.renderFrame(now, faceLms, hands, sides, body);
+    lastRenderMs = performance.now() - renderStart;
     const coverage = eng.bodyCoverage;
-    if (coverage === "full" || coverage === "torso") {
+    if (coverage === "full") {
       setStatus(eng.headMode === "pose" ? "status.bodyFar" : "status.bodyFull", "ok");
+    } else if (coverage === "torso") {
+      setStatus("status.bodyTorso", "ok");
     } else if (coverage === "upper") {
       setStatus("status.bodyUpper", "ok");
     } else if (eng.headFound) {
@@ -944,6 +1417,7 @@ async function startCamera(): Promise<void> {
     stageKey = "trackers";
     setStatus("status.loadingTrackers", "");
     const trackers = await ensureTrackers();
+    stage.dataset.segmenter = trackers.segmenter ? "on" : "off";
     if (!trackers.hand) $<HTMLInputElement>("L_hands").disabled = true;
     if (!trackers.pose) {
       for (const key of BODY_RIG_LAYERS) $<HTMLInputElement>("L_" + key).disabled = true;
@@ -990,7 +1464,10 @@ async function startDemo(): Promise<void> {
     const far = params.has("far");
     const tick = () => {
       if (!still) rafId = requestAnimationFrame(tick);
+      const t0 = performance.now();
       eng.demoFrame(still ? 1.2 : performance.now() / 1000, far);
+      lastInferenceMs = 0;
+      lastRenderMs = performance.now() - t0;
     };
     tick();
   } catch (error) {
@@ -1096,6 +1573,24 @@ function bindControls(): void {
     persist();
     syncUI();
   });
+  themeToggle.addEventListener("click", () => {
+    applyTheme(theme === "dark" ? "light" : "dark");
+  });
+  aiAutoEl.addEventListener("change", () => {
+    aiAuto = aiAutoEl.checked;
+    try {
+      storage?.setItem(AI_AUTO_KEY, aiAuto ? "1" : "0");
+    } catch {
+      /* storage unavailable: preference stays in memory */
+    }
+    if (aiAuto) {
+      aiCalibrationEl.hidden = Boolean(vlmCalibration);
+      if (vlmCalibration) aiCalibrationEl.textContent = describeCalibration(vlmCalibration);
+      scheduleAutoCalibration(500);
+    } else {
+      stopAutoCalibration();
+    }
+  });
   $<HTMLButtonElement>("fitreset").addEventListener("click", () => {
     settings = resetFit(settings);
     persist();
@@ -1147,7 +1642,10 @@ function bindControls(): void {
 
 // ------------------------------ boot ------------------------------
 
+applyTheme(theme, false);
 applyLanguage();
+setupTelemetryBridge();
 syncUI();
 bindControls();
+bindSidebar();
 if (location.hash === "#demo") void startDemo();

@@ -265,6 +265,9 @@ describe("BodyRig", () => {
     for (const id of ids) expect(STRUCTURES[id], id).toBeDefined();
     const m = rig.metrics("none");
     expect(m.coverage).toBe("full");
+    expect(rig.fullBody).toBe(true);
+    expect(rig.torsoVisible).toBe(true);
+    expect(m.jitterPx).toBeGreaterThanOrEqual(0);
     expect(m.visibleJoints).toBe(33);
     expect(m.kneeDeg[0]!).toBeGreaterThan(170);
     expect(Math.abs(m.shoulderTiltDeg!)).toBeLessThan(1);
@@ -290,6 +293,8 @@ describe("BodyRig", () => {
     expect(ids).not.toContain("Femur");
     expect(ids).not.toContain("Hip bone (pelvis)");
     expect(rig.metrics("face").coverage).toBe("upper");
+    expect(rig.fullBody).toBe(false);
+    expect(rig.torsoVisible).toBe(false);
   });
 
   it("skips the coarse pose hand where the detailed hand tracker already has one", () => {
@@ -302,5 +307,44 @@ describe("BodyRig", () => {
     const covered = rig.meshes.filter((m) => m.visible).length;
     expect(handsBefore).toBe(0);
     expect(all - covered).toBe(2);
+  });
+});
+
+describe("soft-tissue body shell and detection score", () => {
+  it("builds organic body envelopes that stay symmetric and finite", async () => {
+    const { buildBodyShellGeometries } = await import("../src/engine/bodyGeometry");
+    const shells = buildBodyShellGeometries();
+    for (const [name, geo] of Object.entries(shells)) {
+      const pos = geo.getAttribute("position");
+      expect(pos.count, name).toBeGreaterThan(100);
+      for (let i = 0; i < pos.array.length; i++) expect(Number.isFinite(pos.array[i]), name).toBe(true);
+      geo.computeBoundingBox();
+      const box = geo.boundingBox!;
+      if (name === "torso") expect(box.min.x).toBeCloseTo(-box.max.x, 3);
+    }
+    shells.torso.computeBoundingBox();
+    shells.upperArm.computeBoundingBox();
+    expect(shells.torso.boundingBox!.max.y - shells.torso.boundingBox!.min.y).toBeGreaterThan(40);
+    expect(shells.upperArm.boundingBox!.max.x - shells.upperArm.boundingBox!.min.x).toBeGreaterThan(30);
+  });
+
+  it("poses dark veil and blue rim shells for every tracked body segment", async () => {
+    const { BodyRig } = await import("../src/engine/BodyRig");
+    const makeMat = () =>
+      new THREE.ShaderMaterial({ uniforms: { uOrtho: { value: 0 }, uMode: { value: 0 }, uOpacity: { value: 1 }, uGain: { value: 1 }, uFeather: { value: 0 }, uClipOn: { value: 0 }, uCore: { value: 0.035 } } });
+    const rig = new BodyRig(makeMat);
+    rig.track(standingCm().map((p) => toLandmark(p)), 0, W, H);
+    const skullBase = new THREE.Vector3(0, 800, 0);
+    rig.update(skullBase, []);
+    const placed = rig.shellParts.filter((part) => part.mesh.userData.placed && part.mesh.visible);
+    expect(placed.length).toBeGreaterThan(10);
+    expect(new Set(rig.shellParts.map((p) => p.kind))).toEqual(new Set(["veil", "outline"]));
+    for (const part of placed) {
+      expect(part.mesh.matrix.determinant(), part.kind).not.toBeCloseTo(0, 5);
+    }
+    const metrics = rig.metrics("face");
+    expect(metrics.detectionScore).toBeGreaterThan(0.5);
+    expect(metrics.detection.visibility).toBeGreaterThan(0.9);
+    expect(metrics.detection.anatomical).toBeGreaterThan(0.75);
   });
 });

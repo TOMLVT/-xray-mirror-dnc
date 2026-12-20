@@ -1,10 +1,13 @@
 import * as THREE from "three";
-import { ORGAN_SYSTEMS, ORGANS, type OrganSystemKey } from "../core/organs";
+import { ORGAN_SYSTEMS, ORGANS, TORSO_REF_NORM, type OrganSpace, type OrganSystemKey } from "../core/organs";
 import type { BodyMetrics } from "../core/types";
+import type { MaskLike } from "../core/detection";
+import { measureTorsoWidth } from "../core/silhouette";
 import {
   angleDeg,
   bodyCoverage,
   bodyUnit,
+  type Coverage,
   DepthFromLength,
   POSE,
   PoseSmoother,
@@ -14,17 +17,34 @@ import {
 } from "./bodyMath";
 import {
   buildBodyGeometries,
+  buildBodyShellGeometries,
   CHEST_NECK_BASE,
   CHEST_SPINE_BOTTOM,
   LIMB_REF,
   PELVIS_SPINE_TOP,
   type BodyGeometries,
+  type BodyShellGeometries,
 } from "./bodyGeometry";
 import { buildOrganGeometries } from "./organGeometry";
+import { detectionScore, jointPlausibility } from "../core/detection";
 
 type Mat = THREE.ShaderMaterial;
 type BoneMesh = THREE.Mesh<THREE.BufferGeometry, Mat>;
-export type MaterialFactory = (xray: THREE.ColorRepresentation, solid: THREE.ColorRepresentation) => Mat;
+export type MaterialFactory = (
+  xray: THREE.ColorRepresentation,
+  solid: THREE.ColorRepresentation,
+  mode?: number,
+) => Mat;
+
+export interface BodyShellPart {
+  kind: "veil" | "outline";
+  mesh: BoneMesh;
+}
+
+interface ShellPair {
+  veil: BoneMesh;
+  outline: BoneMesh;
+}
 
 interface Side {
   sign: 1 | -1;
@@ -48,10 +68,18 @@ interface Side {
   tibia: BoneMesh;
   fibula: BoneMesh;
   foot: BoneMesh;
+  shellUpperArm: ShellPair;
+  shellForearm: ShellPair;
+  shellThigh: ShellPair;
+  shellShin: ShellPair;
+  shellFoot: ShellPair;
+  shellHand: ShellPair;
 }
 
 export interface BodyLabelAnchor {
   id: string;
+  /** OrganDef id for organ anchors; absent for bone labels. */
+  organId?: string;
   /** Unmirrored stage pixels, y up. */
   p: THREE.Vector3;
   /** Layer/system whose visibility controls this label ("body" for bones, organ system for organs). */
@@ -63,8 +91,12 @@ export interface OrganPart {
   id: string;
   label: string;
   system: OrganSystemKey;
-  space: "chest" | "pelvis";
-  /** Label anchor in the organ's torso-local centimetres. */
+  space: OrganSpace;
+  /** Normalized torso-space centre [x, y, z] used by reference organs. */
+  normalizedAnchor: [number, number, number];
+  /** 0 = chest orientation, 1 = pelvis orientation (slerped for abdomen). */
+  spineBlend: number;
+  /** Label anchor in the mesh's local centimetres (reference meshes are origin-centred). */
   anchor: [number, number, number];
   mesh: BoneMesh;
 }
@@ -118,13 +150,19 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
   readonly organMeshes: OrganPart[] = [];
   /** CT/MRI-segmented patient organs; shown only when the study's registration gate passes. */
   readonly patientOrganMeshes: OrganPart[] = [];
+  /** Dark soft-tissue silhouette + blue rim, matching the head's skin veil/outline. */
+  readonly shellParts: BodyShellPart[] = [];
 
   private readonly chest: BoneMesh;
   private readonly cartilage: BoneMesh;
   private readonly pelvis: BoneMesh;
   private readonly lumbar: BoneMesh[] = [];
   private readonly cervical: BoneMesh[] = [];
+  private readonly shellChest: ShellPair;
+  private readonly shellPelvis: ShellPair;
+  private readonly shellNeck: ShellPair;
   private readonly sides: Side[];
+  private readonly shellGeos: BodyShellGeometries;
 
   private readonly smoother = new PoseSmoother();
   private readonly depth = new DepthFromLength();
@@ -134,6 +172,30 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
   private unit = 0;
   private found = false;
   private lastT = 0;
+  private jitterPx = 0;
+  private hasPrevJoints = false;
+  private readonly prevJoints = Array.from({ length: 33 }, () => new THREE.Vector3());
+  private prevVisible: boolean[] = [];
+
+  // Live torso frame + silhouette measurements used by the normalized organ space.
+  private readonly shoulderMid = new THREE.Vector3();
+  private readonly hipMid = new THREE.Vector3();
+  private torsoLenPx = 0;
+  private pelvisReady = false;
+  private readonly chestQ = new THREE.Quaternion();
+  private readonly pelvisQ = new THREE.Quaternion();
+  private readonly organQ = new THREE.Quaternion();
+  private readonly basisMat = new THREE.Matrix4();
+  private readonly organOrigin = new THREE.Vector3();
+  private readonly organX = new THREE.Vector3();
+  private readonly organY = new THREE.Vector3();
+  private readonly organZ = new THREE.Vector3();
+  private silhouetteChestPx: number | null = null;
+  private silhouetteWaistPx: number | null = null;
+  private silhouetteSource: "mask" | "pose" = "pose";
+  private habitusX = 1;
+  private habitusY = 1;
+  private habitusZ = 1;
 
   private readonly X = new THREE.Vector3(1, 0, 0);
   private readonly Y = new THREE.Vector3(0, 1, 0);
@@ -152,6 +214,10 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
     const mk = (geo: THREE.BufferGeometry, xray = BONE_XRAY, solid = BONE_SOLID): BoneMesh => {
       const mesh = new THREE.Mesh(geo, makeMat(xray, solid));
       mesh.material.uniforms.uOrtho!.value = 1;
+      // A small cortical fill makes procedural bones read as solid organic structures
+      // like the dense head/hand meshes instead of hollow low-poly outlines.
+      if (mesh.material.uniforms.uCore) mesh.material.uniforms.uCore.value = 0.085;
+      mesh.renderOrder = 1;
       mesh.matrixAutoUpdate = false;
       mesh.frustumCulled = false;
       mesh.visible = false;
@@ -159,6 +225,26 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
       this.meshes.push(mesh);
       return mesh;
     };
+    this.shellGeos = buildBodyShellGeometries();
+    const mkShell = (geo: THREE.BufferGeometry, kind: "veil" | "outline"): BoneMesh => {
+      const color = kind === "veil" ? 0x04070d : 0x6fb6ff;
+      const mesh = new THREE.Mesh(geo, kind === "veil" ? makeMat(color, color, 2) : makeMat(color, color, 0));
+      mesh.material.uniforms.uOrtho!.value = 1;
+      mesh.renderOrder = kind === "veil" ? -10 : 0;
+      mesh.matrixAutoUpdate = false;
+      mesh.frustumCulled = false;
+      mesh.visible = false;
+      this.group.add(mesh);
+      this.shellParts.push({ kind, mesh });
+      return mesh;
+    };
+    const shellPair = (geo: THREE.BufferGeometry, withOutline = true): ShellPair => {
+      const veil = mkShell(geo, "veil");
+      return { veil, outline: withOutline ? mkShell(geo, "outline") : veil };
+    };
+    this.shellChest = shellPair(this.shellGeos.torso);
+    this.shellPelvis = shellPair(this.shellGeos.pelvis);
+    this.shellNeck = shellPair(this.shellGeos.neck);
     this.pelvis = mk(geos.pelvis);
     this.chest = mk(geos.chest);
     this.cartilage = mk(geos.cartilage, 0x8fd3ff, 0xc9dde3);
@@ -189,6 +275,14 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
         tibia: mk(geos.tibia),
         fibula: mk(geos.fibula),
         foot: mk(geos.foot),
+        shellUpperArm: shellPair(this.shellGeos.upperArm),
+        shellForearm: shellPair(this.shellGeos.forearm),
+        shellThigh: shellPair(this.shellGeos.thigh),
+        shellShin: shellPair(this.shellGeos.shin),
+        shellFoot: shellPair(this.shellGeos.foot),
+        // The coarse hand keeps the dark hand-shaped veil but no extra blue glove rim;
+        // its bone glow plus the hand veil outline match the detailed hand style.
+        shellHand: shellPair(this.shellGeos.hand, false),
       };
     };
     this.sides = [side(1), side(-1)];
@@ -200,6 +294,7 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
       const system = ORGAN_SYSTEMS[def.system];
       const mesh: BoneMesh = new THREE.Mesh(geo, makeMat(system.color, system.solidColor));
       mesh.material.uniforms.uOrtho!.value = 1;
+      mesh.renderOrder = 2;
       mesh.matrixAutoUpdate = false;
       mesh.frustumCulled = false;
       mesh.visible = false;
@@ -209,7 +304,9 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
         label: def.label,
         system: def.system,
         space: def.space,
-        anchor: def.anchor,
+        normalizedAnchor: def.normalizedAnchor,
+        spineBlend: def.spineBlend,
+        anchor: [0, 0, 0],
         mesh,
       });
     }
@@ -227,6 +324,7 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
       const system = ORGAN_SYSTEMS[input.system];
       const mesh: BoneMesh = new THREE.Mesh(input.geometry, this.makeMat(system.color, system.solidColor));
       mesh.material.uniforms.uOrtho!.value = 1;
+      mesh.renderOrder = 2;
       mesh.matrixAutoUpdate = false;
       mesh.frustumCulled = false;
       mesh.visible = false;
@@ -236,6 +334,8 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
         label: input.label,
         system: input.system,
         space: "chest",
+        normalizedAnchor: [0, 0, 0],
+        spineBlend: 0,
         anchor: input.anchor,
         mesh,
       });
@@ -244,6 +344,22 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
 
   get isFound(): boolean {
     return this.found;
+  }
+
+  /** How much of the body is currently in the picture (head / upper / torso / full). */
+  get coverage(): Coverage {
+    return this.found ? bodyCoverage(this.vis) : "none";
+  }
+
+  /** True only when shoulders, hips and at least one ankle/foot are all in view. */
+  get fullBody(): boolean {
+    return this.coverage === "full";
+  }
+
+  /** True when the torso and hips are visible enough to place reference organs. */
+  get torsoVisible(): boolean {
+    const c = this.coverage;
+    return c === "torso" || c === "full";
   }
 
   /** Pixels per centimetre of the tracked body (0 when not tracked). */
@@ -260,14 +376,29 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
     return this.vis;
   }
 
+  /** VLM body-habitus calibration for the reference organ layout (1 = nominal). */
+  setHabitusScale(x: number, y: number, z: number): void {
+    const clean = (value: number) => (Number.isFinite(value) ? Math.min(1.25, Math.max(0.8, value)) : 1);
+    this.habitusX = clean(x);
+    this.habitusY = clean(y);
+    this.habitusZ = clean(z);
+  }
+
   reset(): void {
     this.smoother.reset();
     this.found = false;
     this.group.visible = false;
+    this.silhouetteChestPx = null;
+    this.silhouetteWaistPx = null;
+    this.silhouetteSource = "pose";
+    this.pelvisReady = false;
+    this.jitterPx = 0;
+    this.hasPrevJoints = false;
+    this.prevVisible = [];
   }
 
   /** Smooth and repair the raw landmarks; returns false when no usable body is in view. */
-  track(lms: readonly RawLandmark[] | null, tSec: number, W: number, H: number): boolean {
+  track(lms: readonly RawLandmark[] | null, tSec: number, W: number, H: number, mask?: MaskLike | null): boolean {
     if (!lms || lms.length < 33) {
       if (tSec - this.lastT > 0.3) this.reset();
       return this.found;
@@ -285,6 +416,51 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
     this.depth.apply(sm.pts, sm.visible, unit);
     sm.pts.forEach((q, i) => this.p[i].set(q[0], q[1], q[2]));
     this.found = true;
+    // Static jitter: mean frame-to-frame displacement of stable pose anchors (px/frame).
+    if (this.hasPrevJoints) {
+      const anchors = [
+        POSE.leftShoulder, POSE.rightShoulder, POSE.leftHip, POSE.rightHip,
+        POSE.leftKnee, POSE.rightKnee, POSE.leftAnkle, POSE.rightAnkle,
+      ];
+      let sum = 0;
+      let n = 0;
+      for (const id of anchors) {
+        if (!sm.visible[id] || !this.prevVisible[id]) continue;
+        sum += Math.hypot(
+          this.p[id].x - this.prevJoints[id].x,
+          this.p[id].y - this.prevJoints[id].y,
+        );
+        n++;
+      }
+      this.jitterPx = n ? sum / n : 0;
+    } else {
+      this.jitterPx = 0;
+    }
+    for (let i = 0; i < 33; i++) this.prevJoints[i].copy(this.p[i]);
+    this.prevVisible = sm.visible.slice();
+    this.hasPrevJoints = true;
+    // Measure the real torso silhouette when a person mask accompanies the pose.
+    if (mask) {
+      const norm = (i: number) => ({ x: sm.pts[i][0] / W, y: 1 - sm.pts[i][1] / H });
+      const hipsVisible = sm.visible[POSE.leftHip] && sm.visible[POSE.rightHip];
+      const measured = measureTorsoWidth(
+        mask,
+        {
+          shoulderLeft: norm(POSE.leftShoulder),
+          shoulderRight: norm(POSE.rightShoulder),
+          hipLeft: hipsVisible ? norm(POSE.leftHip) : null,
+          hipRight: hipsVisible ? norm(POSE.rightHip) : null,
+        },
+        W / H,
+      );
+      this.silhouetteChestPx = measured.chest === null || measured.chest <= 0 ? null : measured.chest * W;
+      this.silhouetteWaistPx = measured.waist === null || measured.waist <= 0 ? null : measured.waist * W;
+      this.silhouetteSource = this.silhouetteChestPx === null ? "pose" : "mask";
+    } else {
+      this.silhouetteChestPx = null;
+      this.silhouetteWaistPx = null;
+      this.silhouetteSource = "pose";
+    }
     return true;
   }
 
@@ -293,6 +469,15 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
     mesh.matrixWorldNeedsUpdate = true;
     mesh.visible = true;
     mesh.userData.placed = true;
+  }
+
+  private placeShell(pair: ShellPair, matrix: THREE.Matrix4): void {
+    for (const mesh of [pair.veil, pair.outline]) {
+      mesh.matrix.copy(matrix);
+      mesh.matrixWorldNeedsUpdate = true;
+      mesh.visible = true;
+      mesh.userData.placed = true;
+    }
   }
 
   /** a − (a·u)u, normalised; falls back to `fallback` when a is (nearly) parallel to u. */
@@ -337,6 +522,10 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
       o.mesh.visible = false;
       o.mesh.userData.placed = false;
     }
+    for (const part of this.shellParts) {
+      part.mesh.visible = false;
+      part.mesh.userData.placed = false;
+    }
     this.group.visible = this.found;
     if (!this.found) return;
     const v = this.vis;
@@ -366,14 +555,18 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
     this.e2.copy(this.Y).multiplyScalar(sy);
     this.e3.copy(this.Z).multiplyScalar(s);
     this.place(this.chest, SM);
+    this.shoulderMid.copy(SM);
+    this.chestQ.setFromRotationMatrix(this.basisMat.makeBasis(this.X, this.Y, this.Z));
+    this.pelvisReady = false;
+    this.torsoLenPx = REF.torso * s;
     this.cartilage.matrix.copy(this.chest.matrix);
     this.cartilage.matrixWorldNeedsUpdate = true;
     this.cartilage.visible = true;
     const chestM = this.chest.matrix;
+    this.placeShell(this.shellChest, chestM);
 
     // Pelvis frame from the hips.
     let lateralLeg = this.X;
-    let pelvisReady = false;
     if (hips) {
       const HM = new THREE.Vector3().addVectors(P[LH], P[RH]).multiplyScalar(0.5);
       const Xp = new THREE.Vector3().subVectors(P[LH], P[RH]);
@@ -386,7 +579,11 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
       this.e2.copy(Yp).multiplyScalar(sy);
       this.e3.copy(Zp).multiplyScalar(sp);
       this.place(this.pelvis, HM);
-      pelvisReady = true;
+      this.placeShell(this.shellPelvis, this.pelvis.matrix);
+      this.pelvisReady = true;
+      this.hipMid.copy(HM);
+      this.torsoLenPx = Math.max(0.5 * this.unit, this.shoulderMid.distanceTo(HM));
+      this.pelvisQ.setFromRotationMatrix(this.basisMat.makeBasis(Xp, Yp, Zp));
       lateralLeg = Xp;
 
       // Lumbar spine: a lordotic curve from below T12 to the top of the sacrum.
@@ -400,7 +597,10 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
     if (skullBase) {
       const b = new THREE.Vector3().fromArray(CHEST_NECK_BASE).applyMatrix4(chestM);
       const c = new THREE.Vector3().addVectors(skullBase, b).multiplyScalar(0.5).addScaledVector(this.Z, 1.0 * s);
-      this.spine(this.cervical, skullBase, c, b, 0.62 * s);
+      this.spine(this.cervical, skullBase, c, b, 0.72 * s);
+      // Soft neck envelope bridges the head skin down to the shoulder shell.
+      this.limb(this.shellNeck.veil, b, skullBase, 14, this.X, 1, 1);
+      this.placeShell(this.shellNeck, this.shellNeck.veil.matrix);
     }
 
     for (const sd of this.sides) {
@@ -416,6 +616,7 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
           if (sin > 0.25) across.copy(n.normalize()).lerp(lateral, Math.max(0, 0.6 - sin)).normalize();
         }
         this.limb(sd.humerus, P[sd.shoulder], P[sd.elbow], LIMB_REF.humerus, across, sd.sign, 1);
+        this.placeShell(sd.shellUpperArm, sd.humerus.matrix);
       }
       // Forearm: the radius sits on the thumb side.
       if (v[sd.elbow] && v[sd.wrist]) {
@@ -426,11 +627,20 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
         sd.ulna.matrix.copy(sd.radius.matrix);
         sd.ulna.matrixWorldNeedsUpdate = true;
         sd.ulna.visible = true;
+        this.placeShell(sd.shellForearm, sd.radius.matrix);
       }
       // Coarse hand from the pose, only where the detailed hand tracker has nothing.
+      // Match the nearest tracked wrist (so a detailed hand on one side never leaves
+      // a duplicate pose hand drawn over it when the pose wrist is slightly off).
       if (v[sd.wrist] && v[sd.index] && v[sd.pinky]) {
         const w = P[sd.wrist];
-        const covered = trackedWrists.some((q) => q.distanceTo(w) < 0.45 * this.unit);
+        const otherWristId = sd.sign === 1 ? POSE.rightWrist : POSE.leftWrist;
+        const otherWrist = v[otherWristId] ? P[otherWristId] : null;
+        const covered = trackedWrists.some((q) => {
+          const ownDist = q.distanceTo(w);
+          if (ownDist > Math.max(0.75 * this.unit, 12)) return false;
+          return !otherWrist || ownDist <= q.distanceTo(otherWrist) + 0.08 * this.unit;
+        });
         if (!covered) {
           const knuckles = new THREE.Vector3().addVectors(P[sd.index], P[sd.pinky]).multiplyScalar(0.5);
           const across = v[sd.thumb]
@@ -440,6 +650,7 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
           const len = Math.min(1.3, Math.max(0.6, knuckles.distanceTo(w) / (LIMB_REF.hand * s)));
           const tip = knuckles.sub(w).normalize().multiplyScalar(len * LIMB_REF.hand * s).add(w);
           this.limb(sd.hand, w, tip, LIMB_REF.hand, across, sd.sign, 1);
+          this.placeShell(sd.shellHand, sd.hand.matrix);
         }
       }
       // Legs: fibula on the lateral side, patella in front.
@@ -449,12 +660,14 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
         sd.patella.matrix.copy(sd.femur.matrix);
         sd.patella.matrixWorldNeedsUpdate = true;
         sd.patella.visible = true;
+        this.placeShell(sd.shellThigh, sd.femur.matrix);
       }
       if (v[sd.knee] && v[sd.ankle]) {
         this.limb(sd.tibia, P[sd.knee], P[sd.ankle], LIMB_REF.shin, legLateral, sd.sign, 1);
         sd.fibula.matrix.copy(sd.tibia.matrix);
         sd.fibula.matrixWorldNeedsUpdate = true;
         sd.fibula.visible = true;
+        this.placeShell(sd.shellShin, sd.tibia.matrix);
       }
       if (v[sd.ankle] && v[sd.heel] && v[sd.toe]) {
         const fx = new THREE.Vector3().subVectors(P[sd.toe], P[sd.heel]);
@@ -468,21 +681,59 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
         this.e2.copy(fy).multiplyScalar(s);
         this.e3.copy(fz).multiplyScalar(s);
         this.place(sd.foot, P[sd.heel]);
+        this.placeShell(sd.shellFoot, sd.foot.matrix);
       }
     }
 
-    // Reference organs ride the same torso frames as the skeleton; the bladder needs the pelvis.
-    for (const o of this.organMeshes) {
-      const parent = o.space === "pelvis" ? (pelvisReady ? this.pelvis.matrix : null) : this.chest.matrix;
-      if (!parent) continue;
-      o.mesh.matrix.copy(parent);
+    // Reference organs live in normalized torso space: shoulder→hip Y, measured
+    // silhouette width X, estimated depth Z, with chest↔pelvis orientation slerp.
+    this.placeReferenceOrgans();
+    // Patient organs live in chest-local coordinates (already registered from DICOM LPS).
+    for (const o of this.patientOrganMeshes) {
+      o.mesh.matrix.copy(chestM);
       o.mesh.matrixWorldNeedsUpdate = true;
       o.mesh.visible = true;
       o.mesh.userData.placed = true;
     }
-    // Patient organs live in chest-local coordinates (already registered from DICOM LPS).
-    for (const o of this.patientOrganMeshes) {
-      o.mesh.matrix.copy(chestM);
+  }
+
+  /** Place reference organs in the live normalized torso space (no fixed cm anchors). */
+  private placeReferenceOrgans(): void {
+    const chestSilhouetteRatio =
+      this.silhouetteChestPx !== null && this.unit > 0 ? this.silhouetteChestPx / (0.8 * this.unit) : 1;
+    // Clamp outlier masks (arms merged with the torso, loose outerwear) to a sane body range.
+    const maskRatio = Math.min(1.3, Math.max(0.7, chestSilhouetteRatio));
+    const halfWidthPx = 0.5 * this.unit * maskRatio * this.habitusX;
+    const torsoLenPx = Math.max(0.5 * this.unit, this.torsoLenPx * this.habitusY);
+    const depthHalfPx =
+      halfWidthPx * (TORSO_REF_NORM.halfDepthCm / TORSO_REF_NORM.halfWidthCm) * this.habitusZ;
+    const scaleXZ = halfWidthPx / TORSO_REF_NORM.halfWidthCm;
+    const scaleY = torsoLenPx / TORSO_REF_NORM.lengthCm;
+
+    for (const o of this.organMeshes) {
+      if (o.space === "pelvis" && !this.pelvisReady) continue;
+      const [ax, ay, az] = o.normalizedAnchor;
+      const blend = Math.min(1, Math.max(0, o.spineBlend));
+      this.organQ.copy(this.chestQ);
+      if (this.pelvisReady && blend > 0) this.organQ.slerp(this.pelvisQ, blend);
+      this.organX.set(1, 0, 0).applyQuaternion(this.organQ);
+      this.organY.set(0, 1, 0).applyQuaternion(this.organQ);
+      this.organZ.set(0, 0, 1).applyQuaternion(this.organQ);
+
+      // Spine position: interpolate shoulder→hip at normalized y (extrapolate gently outside 0..1).
+      const y = Math.min(1.1, Math.max(-0.1, ay));
+      if (this.pelvisReady) {
+        this.organOrigin.copy(this.hipMid).sub(this.shoulderMid).multiplyScalar(y).add(this.shoulderMid);
+      } else {
+        this.organOrigin.copy(this.shoulderMid).addScaledVector(this.organY, -y * torsoLenPx);
+      }
+      this.organOrigin.addScaledVector(this.organX, ax * halfWidthPx);
+      this.organOrigin.addScaledVector(this.organZ, az * depthHalfPx);
+
+      this.e1.copy(this.organX).multiplyScalar(scaleXZ);
+      this.e2.copy(this.organY).multiplyScalar(scaleY);
+      this.e3.copy(this.organZ).multiplyScalar(scaleXZ);
+      o.mesh.matrix.makeBasis(this.e1, this.e2, this.e3).setPosition(this.organOrigin);
       o.mesh.matrixWorldNeedsUpdate = true;
       o.mesh.visible = true;
       o.mesh.userData.placed = true;
@@ -548,7 +799,7 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
     for (const o of [...this.organMeshes, ...this.patientOrganMeshes]) {
       if (!o.mesh.visible) continue;
       const p = new THREE.Vector3(o.anchor[0], o.anchor[1], o.anchor[2]).applyMatrix4(o.mesh.matrix);
-      out.push({ id: o.label, layer: o.system, p });
+      out.push({ id: o.label, organId: o.id, layer: o.system, p });
     }
     return out;
   }
@@ -571,6 +822,22 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
       const dy = (P[LS].y + P[RS].y - P[23].y - P[24].y) / 2;
       lean = deg(Math.atan2(dx, dy));
     }
+    const elbow = [joint(LS, POSE.leftElbow, POSE.leftWrist), joint(RS, POSE.rightElbow, POSE.rightWrist)] as [number | null, number | null];
+    const knee = [joint(POSE.leftHip, POSE.leftKnee, POSE.leftAnkle), joint(POSE.rightHip, POSE.rightKnee, POSE.rightAnkle)] as [number | null, number | null];
+    const coreIds = [
+      POSE.leftShoulder, POSE.rightShoulder, POSE.leftElbow, POSE.rightElbow,
+      POSE.leftWrist, POSE.rightWrist, POSE.leftHip, POSE.rightHip,
+      POSE.leftKnee, POSE.rightKnee, POSE.leftAnkle, POSE.rightAnkle,
+    ];
+    const coreVis = coreIds.map((i) => (this.found ? this.visRaw[i] ?? 0 : 0));
+    const visibility = coreVis.length ? coreVis.reduce((a, b) => a + b, 0) / coreVis.length : 0;
+    const anatomical = this.found ? jointPlausibility([...elbow, ...knee]) : 0;
+    const detection = {
+      visibility: Number(visibility.toFixed(3)),
+      reprojection: null as number | null,
+      anatomical: Number(anatomical.toFixed(3)),
+      score: detectionScore({ visibility, reprojection: null, anatomical }),
+    };
     return {
       found: this.found,
       visibleJoints,
@@ -579,10 +846,22 @@ const LABELS: readonly (readonly [string, string, -1 | 0 | 1, P3])[] = [
       shoulderTiltDeg: both ? deg(Math.atan2(P[LS].y - P[RS].y, P[LS].x - P[RS].x)) : null,
       torsoLeanDeg: lean,
       turnDeg: both ? deg(Math.atan2(P[LS].z - P[RS].z, Math.abs(P[LS].x - P[RS].x) + 1e-6)) : null,
-      elbowDeg: [joint(LS, POSE.leftElbow, POSE.leftWrist), joint(RS, POSE.rightElbow, POSE.rightWrist)],
-      kneeDeg: [joint(POSE.leftHip, POSE.leftKnee, POSE.leftAnkle), joint(POSE.rightHip, POSE.rightKnee, POSE.rightAnkle)],
+      elbowDeg: elbow,
+      kneeDeg: knee,
       pxPerCm: this.found ? Number(this.pxPerCm.toFixed(2)) : null,
+      jitterPx: this.found ? Number(this.jitterPx.toFixed(3)) : 0,
+      torsoWidthCm:
+        this.found && this.silhouetteChestPx !== null && this.pxPerCm > 0
+          ? Number((this.silhouetteChestPx / this.pxPerCm).toFixed(1))
+          : null,
+      waistWidthCm:
+        this.found && this.silhouetteWaistPx !== null && this.pxPerCm > 0
+          ? Number((this.silhouetteWaistPx / this.pxPerCm).toFixed(1))
+          : null,
+      torsoWidthSource: this.silhouetteSource,
       visibilityMean: this.found && this.visRaw.length ? Number((this.visRaw.reduce((a, b) => a + b, 0) / this.visRaw.length).toFixed(2)) : 0,
+      detectionScore: detection.score,
+      detection,
     };
   }
 

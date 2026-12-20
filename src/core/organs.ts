@@ -51,8 +51,23 @@ export const ORGAN_SYSTEMS: Record<OrganSystemKey, OrganSystemInfo> = {
   },
 };
 
-/** Torso frame an organ is modelled in. "chest" also spans the abdomen below the shoulders. */
-export type OrganSpace = "chest" | "pelvis";
+/** Torso region that determines an organ's primary frame and default visibility. */
+export type OrganSpace = "chest" | "abdomen" | "pelvis";
+export const ORGAN_SPACE_KEYS: readonly OrganSpace[] = ["chest", "abdomen", "pelvis"];
+
+/**
+ * Canonical torso dimensions (cm) used only to convert between the procedural
+ * geometry's centimetre authoring space and the normalized torso space.
+ * Normalized anchors are independent of the person's actual height/width:
+ *   x: [-1, 1] over torso half-width, + = subject's left
+ *   y: [0, 1]  from shoulder line (0) down to hip line (1)
+ *   z: [-1, 1] over torso half-depth, + = anterior
+ */
+export const TORSO_REF_NORM = {
+  halfWidthCm: 19,
+  lengthCm: 50,
+  halfDepthCm: 12,
+} as const;
 
 export interface OrganDef {
   /** Stable slug used for geometry and UI keys. */
@@ -61,8 +76,16 @@ export interface OrganDef {
   label: string;
   system: OrganSystemKey;
   space: OrganSpace;
-  /** Label anchor in local space coordinates (cm), matching organGeometry.ts. */
-  anchor: [number, number, number];
+  /**
+   * Organ centre in normalized torso space measured from live body landmarks
+   * (shoulder midpoint -> hip midpoint), not fixed centimetres.
+   */
+  normalizedAnchor: [number, number, number];
+  /**
+   * 0 = follows chest orientation, 1 = follows pelvis orientation. Values
+   * between (abdomen) are slerped so abdominal organs adapt to waist bending.
+   */
+  spineBlend: number;
   name: { en: string; vi: string };
   desc: { en: string; vi: string };
 }
@@ -73,7 +96,8 @@ export const ORGANS: readonly OrganDef[] = [
     label: "Lung (left)",
     system: "respiratory",
     space: "chest",
-    anchor: [8.2, -11.5, 0.2],
+    normalizedAnchor: [0.43, 0.24, 0.02],
+    spineBlend: 0,
     name: { en: "Lung (left)", vi: "Phổi trái" },
     desc: {
       en: "Left lung: two lobes (superior and inferior) with a notch for the heart.",
@@ -85,7 +109,8 @@ export const ORGANS: readonly OrganDef[] = [
     label: "Lung (right)",
     system: "respiratory",
     space: "chest",
-    anchor: [-8.2, -11.5, 0.2],
+    normalizedAnchor: [-0.43, 0.24, 0.02],
+    spineBlend: 0,
     name: { en: "Lung (right)", vi: "Phổi phải" },
     desc: {
       en: "Right lung: three lobes (superior, middle, inferior), slightly wider than the left.",
@@ -97,7 +122,8 @@ export const ORGANS: readonly OrganDef[] = [
     label: "Trachea and bronchi",
     system: "respiratory",
     space: "chest",
-    anchor: [0, 1.6, 0.4],
+    normalizedAnchor: [0, 0.06, 0.04],
+    spineBlend: 0,
     name: { en: "Trachea and bronchi", vi: "Khí quản và phế quản" },
     desc: {
       en: "Windpipe descending from the larynx, splitting into the right and left main bronchi.",
@@ -109,7 +135,8 @@ export const ORGANS: readonly OrganDef[] = [
     label: "Heart",
     system: "cardiovascular",
     space: "chest",
-    anchor: [3.0, -11.2, 3.8],
+    normalizedAnchor: [0.18, 0.28, 0.25],
+    spineBlend: 0.1,
     name: { en: "Heart", vi: "Tim" },
     desc: {
       en: "Four-chambered muscular pump sitting between the lungs, slightly left of midline.",
@@ -121,7 +148,8 @@ export const ORGANS: readonly OrganDef[] = [
     label: "Aorta",
     system: "cardiovascular",
     space: "chest",
-    anchor: [1.6, -5.2, 2.6],
+    normalizedAnchor: [0.05, 0.36, -0.08],
+    spineBlend: 0.2,
     name: { en: "Aorta", vi: "Động mạch chủ" },
     desc: {
       en: "Largest artery: leaves the heart, arches over it and descends along the spine.",
@@ -133,7 +161,8 @@ export const ORGANS: readonly OrganDef[] = [
     label: "Vena cava",
     system: "cardiovascular",
     space: "chest",
-    anchor: [-2.5, -13.5, -2.1],
+    normalizedAnchor: [-0.13, 0.36, -0.1],
+    spineBlend: 0.2,
     name: { en: "Vena cava", vi: "Tĩnh mạch chủ" },
     desc: {
       en: "Large veins returning blood from the upper and lower body to the right atrium.",
@@ -144,8 +173,9 @@ export const ORGANS: readonly OrganDef[] = [
     id: "liver",
     label: "Liver",
     system: "digestive",
-    space: "chest",
-    anchor: [-6.0, -25.4, 1.4],
+    space: "abdomen",
+    normalizedAnchor: [-0.35, 0.52, 0.12],
+    spineBlend: 0.45,
     name: { en: "Liver", vi: "Gan" },
     desc: {
       en: "Largest internal organ; fills the right upper abdomen under the diaphragm.",
@@ -156,8 +186,9 @@ export const ORGANS: readonly OrganDef[] = [
     id: "gallbladder",
     label: "Gallbladder",
     system: "digestive",
-    space: "chest",
-    anchor: [-5.2, -29.2, 1.4],
+    space: "abdomen",
+    normalizedAnchor: [-0.27, 0.56, 0.1],
+    spineBlend: 0.45,
     name: { en: "Gallbladder", vi: "Túi mật" },
     desc: {
       en: "Small pear-shaped sac under the liver that stores and concentrates bile.",
@@ -168,8 +199,9 @@ export const ORGANS: readonly OrganDef[] = [
     id: "stomach",
     label: "Stomach",
     system: "digestive",
-    space: "chest",
-    anchor: [4.6, -26.2, 1.8],
+    space: "abdomen",
+    normalizedAnchor: [0.28, 0.54, 0.15],
+    spineBlend: 0.5,
     name: { en: "Stomach", vi: "Dạ dày" },
     desc: {
       en: "J-shaped muscular pouch on the left that mixes food with gastric juices.",
@@ -180,8 +212,9 @@ export const ORGANS: readonly OrganDef[] = [
     id: "spleen",
     label: "Spleen",
     system: "digestive",
-    space: "chest",
-    anchor: [10.4, -24.0, -2.0],
+    space: "abdomen",
+    normalizedAnchor: [0.52, 0.48, -0.12],
+    spineBlend: 0.55,
     name: { en: "Spleen", vi: "Lách" },
     desc: {
       en: "Lymphoid organ tucked under the left ribs, behind the stomach.",
@@ -192,8 +225,9 @@ export const ORGANS: readonly OrganDef[] = [
     id: "pancreas",
     label: "Pancreas",
     system: "digestive",
-    space: "chest",
-    anchor: [2.0, -26.6, -2.9],
+    space: "abdomen",
+    normalizedAnchor: [0.08, 0.53, -0.2],
+    spineBlend: 0.5,
     name: { en: "Pancreas", vi: "Tụy" },
     desc: {
       en: "Elongated gland behind the stomach that secretes insulin and digestive enzymes.",
@@ -204,8 +238,9 @@ export const ORGANS: readonly OrganDef[] = [
     id: "colon",
     label: "Large intestine (colon)",
     system: "digestive",
-    space: "chest",
-    anchor: [8.7, -36.0, 0.8],
+    space: "abdomen",
+    normalizedAnchor: [0.05, 0.74, 0.06],
+    spineBlend: 0.75,
     name: { en: "Large intestine (colon)", vi: "Đại tràng" },
     desc: {
       en: "Frames the abdomen (ascending, transverse, descending and sigmoid colon) and reabsorbs water.",
@@ -216,8 +251,9 @@ export const ORGANS: readonly OrganDef[] = [
     id: "small_intestine",
     label: "Small intestine",
     system: "digestive",
-    space: "chest",
-    anchor: [0, -36.5, 2.4],
+    space: "abdomen",
+    normalizedAnchor: [0, 0.75, 0.18],
+    spineBlend: 0.8,
     name: { en: "Small intestine", vi: "Ruột non" },
     desc: {
       en: "Long coiled tube where most digestion and nutrient absorption take place.",
@@ -228,8 +264,9 @@ export const ORGANS: readonly OrganDef[] = [
     id: "kidney_left",
     label: "Kidney (left)",
     system: "urinary",
-    space: "chest",
-    anchor: [6.8, -31.2, -3.4],
+    space: "abdomen",
+    normalizedAnchor: [0.38, 0.62, -0.25],
+    spineBlend: 0.65,
     name: { en: "Kidney (left)", vi: "Thận trái" },
     desc: {
       en: "Bean-shaped organ behind the abdominal contents that filters blood and forms urine.",
@@ -240,8 +277,10 @@ export const ORGANS: readonly OrganDef[] = [
     id: "kidney_right",
     label: "Kidney (right)",
     system: "urinary",
-    space: "chest",
-    anchor: [-6.8, -31.2, -3.4],
+    space: "abdomen",
+    // Anatomically lower than the left kidney because the liver occupies the right upper abdomen.
+    normalizedAnchor: [-0.38, 0.66, -0.25],
+    spineBlend: 0.65,
     name: { en: "Kidney (right)", vi: "Thận phải" },
     desc: {
       en: "Paired retroperitoneal filter organ, slightly lower than the left kidney.",
@@ -252,8 +291,9 @@ export const ORGANS: readonly OrganDef[] = [
     id: "adrenals",
     label: "Adrenal glands",
     system: "urinary",
-    space: "chest",
-    anchor: [6.6, -27.1, -3.3],
+    space: "abdomen",
+    normalizedAnchor: [0.35, 0.54, -0.25],
+    spineBlend: 0.6,
     name: { en: "Adrenal glands", vi: "Tuyến thượng thận" },
     desc: {
       en: "Small hormone-producing glands sitting on the upper pole of each kidney.",
@@ -265,7 +305,8 @@ export const ORGANS: readonly OrganDef[] = [
     label: "Urinary bladder",
     system: "urinary",
     space: "pelvis",
-    anchor: [0, 2.5, 3.0],
+    normalizedAnchor: [0, 0.96, 0.25],
+    spineBlend: 1,
     name: { en: "Urinary bladder", vi: "Bàng quang" },
     desc: {
       en: "Muscular reservoir in the pelvis that stores urine before voiding.",
@@ -289,7 +330,7 @@ export function organSystemName(system: OrganSystemKey, locale: Locale): string 
 /** Provenance/status shown in the UI — reference mode keeps every status explicit. */
 export const ORGAN_PROVENANCE = {
   mode: "reference_anatomy" as const,
-  model: "X-Mirror procedural reference organs v1",
+  model: "X-Mirror procedural reference organs v2 (normalized torso + spine blend)",
   measurementStatus: "not_measured" as const,
   registrationStatus: "not_registered" as const,
   reviewStatus: "educational_unreviewed" as const,

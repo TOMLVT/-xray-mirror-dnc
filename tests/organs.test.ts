@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ATLAS_GROUPS, LAYER_COLORS, STRUCTURES } from "../src/core/anatomy";
 import {
   ORGAN_PROVENANCE,
+  ORGAN_SPACE_KEYS,
   ORGAN_SYSTEMS,
   ORGAN_SYSTEM_KEYS,
   ORGANS,
@@ -25,12 +26,25 @@ describe("organ registry", () => {
       ids.add(organ.id);
       labels.add(organ.label);
       expect(ORGAN_SYSTEM_KEYS).toContain(organ.system);
-      expect(["chest", "pelvis"]).toContain(organ.space);
+      expect(ORGAN_SPACE_KEYS).toContain(organ.space);
       for (const locale of ["en", "vi"] as const) {
         expect(organ.name[locale].length, organ.id).toBeGreaterThan(0);
         expect(organ.desc[locale].length, organ.id).toBeGreaterThan(10);
       }
-      for (const value of organ.anchor) expect(Number.isFinite(value)).toBe(true);
+      for (const value of organ.normalizedAnchor) expect(Number.isFinite(value)).toBe(true);
+      expect(organ.normalizedAnchor[0], organ.id).toBeGreaterThanOrEqual(-1);
+      expect(organ.normalizedAnchor[0], organ.id).toBeLessThanOrEqual(1);
+      expect(organ.normalizedAnchor[1], organ.id).toBeGreaterThanOrEqual(0);
+      expect(organ.normalizedAnchor[1], organ.id).toBeLessThanOrEqual(1);
+      expect(organ.normalizedAnchor[2], organ.id).toBeGreaterThanOrEqual(-1);
+      expect(organ.normalizedAnchor[2], organ.id).toBeLessThanOrEqual(1);
+      expect(organ.spineBlend, organ.id).toBeGreaterThanOrEqual(0);
+      expect(organ.spineBlend, organ.id).toBeLessThanOrEqual(1);
+      if (organ.space === "pelvis") expect(organ.spineBlend, organ.id).toBe(1);
+      if (organ.space === "abdomen") {
+        expect(organ.spineBlend, organ.id).toBeGreaterThan(0);
+        expect(organ.spineBlend, organ.id).toBeLessThan(1);
+      }
       const info = STRUCTURES[organ.label];
       expect(info, organ.label).toBeDefined();
       expect(info.name.vi).toBe(organ.name.vi);
@@ -92,47 +106,36 @@ describe("reference organ geometry", () => {
     expect(() => buildOrganGeometry("not_an_organ")).toThrow();
   });
 
-  it("keeps chest organs inside the torso frame and the bladder in the pelvis", () => {
+  it("centres every organ geometry on its local origin with realistic extents", () => {
     for (const organ of ORGANS) {
       const geo = geos[organ.id]!;
       geo.computeBoundingBox();
       const box = geo.boundingBox!;
       expect(box, organ.id).toBeTruthy();
-      if (organ.space === "chest") {
-        expect(box.min.x, organ.id).toBeGreaterThan(-14);
-        expect(box.max.x, organ.id).toBeLessThan(14);
-        expect(box.min.y, organ.id).toBeGreaterThan(-48);
-        expect(box.max.y, organ.id).toBeLessThan(8);
-        expect(box.min.z, organ.id).toBeGreaterThan(-10);
-        expect(box.max.z, organ.id).toBeLessThan(9);
-      } else {
-        expect(box.min.x, organ.id).toBeGreaterThan(-12);
-        expect(box.max.x, organ.id).toBeLessThan(12);
-        expect(box.min.y, organ.id).toBeGreaterThan(-9);
-        expect(box.max.y, organ.id).toBeLessThan(14);
-        expect(box.min.z, organ.id).toBeGreaterThan(-11);
-        expect(box.max.z, organ.id).toBeLessThan(7);
-      }
+      const centre = box.getCenter(new THREE.Vector3());
+      expect(Math.abs(centre.x), organ.id).toBeLessThan(0.02);
+      expect(Math.abs(centre.y), organ.id).toBeLessThan(0.02);
+      expect(Math.abs(centre.z), organ.id).toBeLessThan(0.02);
+      expect(box.max.x - box.min.x, organ.id).toBeLessThan(28);
+      expect(box.max.y - box.min.y, organ.id).toBeLessThan(32);
+      expect(box.max.z - box.min.z, organ.id).toBeLessThan(12);
     }
   });
 
-  it("mirrors the lungs and kidneys and keeps the heart on the subject's left, liver on the right", () => {
-    const center = (id: string) => {
-      const geo = geos[id]!;
-      geo.computeBoundingBox();
-      return geo.boundingBox!.getCenter(new THREE.Vector3());
-    };
-    const lx = center("lung_left").x;
-    const rx = center("lung_right").x;
-    expect(lx).toBeGreaterThan(0);
-    expect(rx).toBeLessThan(0);
-    expect(Math.abs(lx + rx)).toBeLessThan(0.6);
-    expect(center("kidney_left").x).toBeGreaterThan(0);
-    expect(center("kidney_right").x).toBeLessThan(0);
-    expect(center("heart").x).toBeGreaterThan(0);
-    expect(center("liver").x).toBeLessThan(0);
-    expect(center("stomach").x).toBeGreaterThan(0);
-    expect(center("spleen").x).toBeGreaterThan(0);
+  it("mirrors the lungs and kidneys, keeps heart/stomach on the left and places the right kidney lower", () => {
+    const anchor = (id: string) => ORGANS.find((o) => o.id === id)!.normalizedAnchor;
+    expect(anchor("lung_left")[0]).toBeGreaterThan(0);
+    expect(anchor("lung_right")[0]).toBeLessThan(0);
+    expect(anchor("lung_left")[0] + anchor("lung_right")[0]).toBeCloseTo(0, 3);
+    expect(anchor("kidney_left")[0]).toBeGreaterThan(0);
+    expect(anchor("kidney_right")[0]).toBeLessThan(0);
+    expect(anchor("heart")[0]).toBeGreaterThan(0);
+    expect(anchor("liver")[0]).toBeLessThan(0);
+    expect(anchor("stomach")[0]).toBeGreaterThan(0);
+    expect(anchor("spleen")[0]).toBeGreaterThan(0);
+    // Right kidney is 1.5–2 cm lower than the left at the canonical 50 cm torso.
+    expect(anchor("kidney_right")[1] - anchor("kidney_left")[1]).toBeGreaterThanOrEqual(0.03);
+    expect(anchor("kidney_right")[1] - anchor("kidney_left")[1]).toBeLessThanOrEqual(0.045);
   });
 });
 
@@ -202,6 +205,38 @@ describe("BodyRig reference organs", () => {
       expect(Number.isFinite(anchor!.p.x)).toBe(true);
     }
     for (const bone of anchors.filter((a) => a.layer === "body")) expect(bone.id).toBeTruthy();
+  });
+
+  it("places organs in normalized torso space, measures torso width from the mask and applies habitus scale", () => {
+    const rig = new BodyRig(makeMat);
+    const lms = standingCm().map(toLandmark);
+    const mask = { width: 100, height: 100, data: new Float32Array(10000) };
+    for (let y = 35; y <= 70; y++) for (let x = 47; x <= 53; x++) mask.data[y * 100 + x] = 1;
+    expect(rig.track(lms, 0, W, H, mask)).toBe(true);
+    rig.update(null, []);
+    const metrics = rig.metrics("face");
+    expect(metrics.torsoWidthSource).toBe("mask");
+    expect(metrics.torsoWidthCm).toBeGreaterThan(30);
+    expect(metrics.torsoWidthCm).toBeLessThan(40);
+    expect(metrics.waistWidthCm).toBeGreaterThan(30);
+
+    const anchors = rig.labelAnchors();
+    const organ = (id: string) => anchors.find((a) => a.organId === id)!.p;
+    expect(organ("heart").y).toBeGreaterThan(organ("liver").y);
+    expect(organ("liver").y).toBeGreaterThan(organ("colon").y);
+    expect(organ("colon").y).toBeGreaterThan(organ("bladder").y);
+    expect(organ("kidney_left").y).toBeGreaterThan(organ("kidney_right").y);
+
+    const shoulderMid = rig.point(POSE.leftShoulder)!.clone().add(rig.point(POSE.rightShoulder)!).multiplyScalar(0.5);
+    const hipMid = rig.point(POSE.leftHip)!.clone().add(rig.point(POSE.rightHip)!).multiplyScalar(0.5);
+    const heartNorm = (shoulderMid.y - organ("heart").y) / (shoulderMid.y - hipMid.y);
+    expect(heartNorm).toBeCloseTo(0.28, 1);
+
+    const beforeX = organ("kidney_left").x - shoulderMid.x;
+    rig.setHabitusScale(1.12, 1, 1);
+    rig.update(null, []);
+    const afterX = rig.labelAnchors().find((a) => a.organId === "kidney_left")!.p.x - shoulderMid.x;
+    expect(afterX).toBeGreaterThan(beforeX * 1.08);
   });
 
   it("hides the bladder when the hips are out of frame but keeps chest organs", () => {

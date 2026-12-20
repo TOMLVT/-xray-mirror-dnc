@@ -8,6 +8,23 @@ export type RevealKey = "whole" | "left" | "right" | "top" | "bottom" | "lens";
 export type PresetKey = "skull" | "brain" | "muscles" | "body" | "organs" | "all";
 export type OrganSource = "reference" | "patient";
 export type Locale = "en" | "vi";
+export type BodyHabitus = "slim" | "average" | "full" | "unknown";
+
+export interface TorsoScaleAdjustment {
+  scaleX: number;
+  scaleY: number;
+  scaleZ: number;
+}
+
+/** Validated JSON returned by the asynchronous VLM calibration/QA layer. */
+export interface VlmCalibration {
+  bodyType: BodyHabitus;
+  looseClothingDetected: boolean;
+  torsoScaleAdjustment: TorsoScaleAdjustment;
+  overlayAlignmentScore: number;
+  correctionHint: string;
+  userFeedback: string;
+}
 
 export interface Settings {
   skull: boolean;
@@ -85,6 +102,24 @@ export interface TrackingMetrics {
   layers: LayerKey[];
   fps: number;
   body: BodyMetrics;
+  /** OrganDef id nearest the raised hand's index fingertip, if any (Layer-1 pointer picking). */
+  pointerOrgan: string | null;
+  /** Face-model reprojection residual in stage pixels (null when no face model is fitted). */
+  reprojectionErrorPx: number | null;
+  /** Percentage of projected organ samples inside the live person mask (null without a mask). */
+  torsoContainmentRate: number | null;
+  /** IoU between the projected torso polygon and the live person mask (null without a mask). */
+  torsoIoU: number | null;
+  /** Per-organ confidence / occlusion / in-bounds status for the analytics dashboard. */
+  organScores: Record<string, OrganTelemetry>;
+}
+
+export interface OrganTelemetry {
+  confidence: number;
+  isOccluded: boolean;
+  inBounds: boolean;
+  containment: number | null;
+  system: OrganSystemKey;
 }
 
 export interface BodyMetrics {
@@ -103,5 +138,18 @@ export interface BodyMetrics {
   elbowDeg: [number | null, number | null];
   kneeDeg: [number | null, number | null];
   pxPerCm: number | null;
+  /** Mean frame-to-frame landmark displacement of stable joints, px/frame. */
+  jitterPx: number;
+  /** Measured chest/waist silhouette width in cm when a person mask was available. */
+  torsoWidthCm: number | null;
+  waistWidthCm: number | null;
+  torsoWidthSource: "mask" | "pose";
   visibilityMean: number;
+  /** Heuristic 0..1 body detection score (visibility, silhouette reprojection, joint plausibility). */
+  detectionScore: number;
+  detection: {
+    visibility: number;
+    reprojection: number | null;
+    anatomical: number;
+  };
 }

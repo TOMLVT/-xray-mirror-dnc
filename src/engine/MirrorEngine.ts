@@ -1,14 +1,22 @@
 import * as THREE from "three";
-import type { AnatomyMeta, LayerKey, Locale, Settings, TrackingMetrics, Vec2 } from "../core/types";
+import type { AnatomyMeta, LayerKey, Locale, Settings, TrackingMetrics, Vec2, VlmCalibration } from "../core/types";
 import { bodyRigWanted, LAYER_KEYS } from "../core/settings";
 import { structureName } from "../core/anatomy";
 import { ORGAN_SYSTEMS, ORGAN_SYSTEM_KEYS } from "../core/organs";
 import { BONES, FRAG, HAND_CONNECTIONS, VERT } from "./shaders";
+import { bodyDetection } from "../core/detection";
+import { pickOrganAtTip } from "../core/pointer";
 import { initialScreenFit, needsTranspose, updateScreenFit, type ScreenFitState } from "./fit";
 import type { AnatomyGeometries } from "./anatomyLoader";
 import { BodyRig } from "./BodyRig";
 import { fitSimilarity, HEAD_POSE_POINTS, POSE, POSE_CONNECTIONS, type P3, type RawLandmark } from "./bodyMath";
-import type { BodyMetrics } from "../core/types";
+import type { BodyMetrics, OrganTelemetry } from "../core/types";
+import {
+  containmentRate,
+  organConfidence,
+  torsoMaskIoU,
+  type NormPoint,
+} from "../core/telemetry";
 import type { BodyInput, BodyMask } from "./mask";
 import {
   loadPatientStudyFromFiles,
@@ -51,6 +59,8 @@ interface HandRig {
   palm: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   bones: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[];
   pts: THREE.Vector3[] | null;
+  /** Timestamp (seconds) of the last hand update, for frame-rate-independent smoothing. */
+  lastT: number;
 }
 
 interface LabelState {
@@ -98,6 +108,12 @@ for (const key of ORGAN_SYSTEM_KEYS) LABEL_COLOR[key] = ORGAN_SYSTEMS[key].color
 
 /** Additive gain for the larger organ surfaces so they don't wash out the bones. */
 const ORGAN_XRAY_GAIN = 0.9;
+/** Shared dark soft-tissue veil color/opacity and blue rim used by head, body shell and hands. */
+const VEIL_COLOR = 0x04070d;
+const OUTLINE_COLOR = 0x6fb6ff;
+const VEIL_ALPHA = 0.92;
+const BODY_SHELL_ALPHA = 0.91;
+const LIVE_MASK_EXTRA = 0.25;
 
 const XRAY_GAIN: Record<string, number> = {
   outline: 0.55,
@@ -169,7 +185,9 @@ export class MirrorEngine {
     scl: new THREE.Vector3(1, 1, 1),
     jaw: 0,
     fit: initialScreenFit() as ScreenFitState,
+    fitErrorPx: null as number | null,
   };
+  private readonly organBoxes = new WeakMap<THREE.BufferGeometry, THREE.Box3>();
 
   private readonly tmpM = new THREE.Matrix4();
   private readonly tmpP = new THREE.Vector3();
@@ -202,6 +220,8 @@ export class MirrorEngine {
   private dataAt = 0;
   private lastLens: LensInfo | null = null;
   private veilScratch: HTMLCanvasElement | null = null;
+  private lastBodyMask: BodyMask | null = null;
+  private vlmCalibration: VlmCalibration | null = null;
 
   constructor(options: EngineOptions) {
     this.meta = options.meta;
@@ -247,8 +267,8 @@ export class MirrorEngine {
     this.jawPivot.position.fromArray(this.meta.jawPivot);
     this.headGroup.add(this.jawPivot);
 
-    this.addMesh("veil", geos.skin!, "veil", 0x04070d, 0x04070d, -10, undefined, 2).material.uniforms.uFade!.value = 1;
-    this.addMesh("outline", geos.skin!, "outline", 0x6fb6ff, 0x6fb6ff, 1, undefined, 0).material.uniforms.uFade!.value = 1;
+    this.addMesh("veil", geos.skin!, "veil", VEIL_COLOR, VEIL_COLOR, -10, undefined, 2).material.uniforms.uFade!.value = 1;
+    this.addMesh("outline", geos.skin!, "outline", OUTLINE_COLOR, OUTLINE_COLOR, 1, undefined, 0).material.uniforms.uFade!.value = 1;
     this.addMesh("muscles", geos.muscles!, "muscles", 0xff6b5e, 0xb5453c, 2);
     this.addMesh("cranium", geos.cranium!, "skull", 0xbfe3ff, 0xe9e2cf, 3);
     const jaw = this.addMesh("jaw", geos.jaw!, "skull", 0xbfe3ff, 0xe9e2cf, 3, this.jawPivot);
@@ -278,6 +298,7 @@ export class MirrorEngine {
         palm: mk(geos.hand_palm!),
         bones: BONES.map(([a, b]) => mk(geos[`hand_b_${a}_${b}`]!)),
         pts: null,
+        lastT: -1,
       });
     }
 
@@ -314,7 +335,7 @@ export class MirrorEngine {
       dst.visible = src.visible;
       const su = src.material.uniforms;
       const du = dst.material.uniforms;
-      for (const name of ["uGain", "uOpacity", "uClipOn", "uFeather", "uCutSoft", "uMode", "uFade"]) du[name]!.value = su[name]!.value;
+      for (const name of ["uGain", "uOpacity", "uClipOn", "uFeather", "uCutSoft", "uMode", "uFade", "uCore"]) du[name]!.value = su[name]!.value;
       (du.uClip!.value as THREE.Vector4).copy(su.uClip!.value as THREE.Vector4);
       (du.uToHead!.value as THREE.Matrix4).copy(su.uToHead!.value as THREE.Matrix4);
       const sm = src.material;
@@ -356,6 +377,7 @@ export class MirrorEngine {
         uMode: { value: mode },
         uOrtho: { value: 0 },
         uFade: { value: 0 },
+        uCore: { value: 0.035 },
         uFeather: { value: 0 },
         uCutSoft: { value: 0 },
         uClipOn: { value: 0 },
@@ -403,6 +425,18 @@ export class MirrorEngine {
   refresh(): void {
     this.applyStyle();
     this.applyLayers();
+  }
+
+  /** Apply validated VLM habitus calibration to the reference organ layout (null resets to 1:1). */
+  setVlmCalibration(calibration: VlmCalibration | null): void {
+    this.vlmCalibration = calibration;
+    const scale = calibration?.torsoScaleAdjustment;
+    if (scale) this.bodyRig.setHabitusScale(scale.scaleX, scale.scaleY, scale.scaleZ);
+    else this.bodyRig.setHabitusScale(1, 1, 1);
+  }
+
+  get currentVlmCalibration(): VlmCalibration | null {
+    return this.vlmCalibration;
   }
 
   setLocale(locale: Locale): void {
@@ -523,6 +557,17 @@ export class MirrorEngine {
     }
     this.head.fit = updateScreenFit(this.head.fit, P, Q);
     const { scale, x, y } = this.head.fit;
+    // Reprojection error: residual (stage px) between the model fit points projected
+    // through the smoothed screen fit and the measured 2D face landmarks.
+    let fitErr = 0;
+    let fitN = 0;
+    for (let i = 0; i < P.length; i++) {
+      const dx = (scale * P[i][0] + x - Q[i][0]) * (this.W / 2);
+      const dy = (scale * P[i][1] + y - Q[i][1]) * (this.H / 2);
+      fitErr += dx * dx + dy * dy;
+      fitN++;
+    }
+    this.head.fitErrorPx = fitN ? Math.sqrt(fitErr / fitN) : null;
     this.corr.set(scale, 0, 0, x, 0, scale, 0, y, 0, 0, 1, 0, 0, 0, 0, 1);
     this.cam.projectionMatrix.copy(this.baseProj).premultiply(this.corr);
     this.cam.projectionMatrixInverse.copy(this.cam.projectionMatrix).invert();
@@ -537,6 +582,7 @@ export class MirrorEngine {
 
   clearHead(): void {
     this.head.found = false;
+    this.head.fitErrorPx = null;
   }
 
   private applyLayers(): void {
@@ -590,7 +636,7 @@ export class MirrorEngine {
         S.style === "solid" && key !== "outline"
           ? Math.min(1.25, 0.6 + 0.4 * S.bright)
           : S.bright * (XRAY_GAIN[key] || 1) * (layer === "outline" ? 1 : share);
-      u.uOpacity!.value = layer === "veil" ? 1 - S.real : 1;
+      u.uOpacity!.value = layer === "veil" ? (1 - S.real) * VEIL_ALPHA : 1;
       u.uClipOn!.value = clipOn;
       u.uClip!.value.set(cx, cy, cz, cw);
       u.uFeather!.value = S.feather * 0.75;
@@ -602,30 +648,56 @@ export class MirrorEngine {
       }
     }
     // Body-rig visibility is applied here too, so settings toggles take effect without a new pose frame.
+    // The whole-body skeleton/outline only appears once the full body (shoulders→feet) is in frame;
+    // reference organs appear once hips are visible. This keeps close-up head/hand views clean.
     // Patient organs replace reference organs only after an independent check landmark passes the TRE gate.
     if (this.bodyRig?.group.visible) {
       const patientActive = S.organSource === "patient" && Boolean(this.patientStudy?.overlayAllowed);
       const referenceActive = S.organSource === "reference";
-      for (const m of this.bodyRig.meshes) m.visible = Boolean(m.userData.placed) && S.body;
+      const fullBody = this.bodyRig.fullBody;
+      const torsoVisible = this.bodyRig.torsoVisible;
+      for (const m of this.bodyRig.meshes) m.visible = Boolean(m.userData.placed) && S.body && fullBody;
       for (const o of this.bodyRig.organMeshes) {
-        o.mesh.visible = Boolean(o.mesh.userData.placed) && referenceActive && Boolean(S[o.system]);
+        o.mesh.visible = Boolean(o.mesh.userData.placed) && referenceActive && Boolean(S[o.system]) && torsoVisible;
       }
       for (const o of this.bodyRig.patientOrganMeshes) {
-        o.mesh.visible = Boolean(o.mesh.userData.placed) && patientActive && Boolean(S[o.system]);
+        o.mesh.visible = Boolean(o.mesh.userData.placed) && patientActive && Boolean(S[o.system]) && torsoVisible;
+      }
+      // Unified body silhouette: dark veil + blue rim in the same pass as the head skin.
+      for (const part of this.bodyRig.shellParts) {
+        const placed = Boolean(part.mesh.userData.placed) && fullBody;
+        const visible = placed && (part.kind === "veil" || S.outline);
+        part.mesh.visible = visible;
+        const u = part.mesh.material.uniforms;
+        u.uOrtho!.value = 1;
+        u.uClipOn!.value = 0;
+        u.uFeather!.value = part.kind === "outline" ? S.feather * 0.75 : 0;
+        if (part.kind === "veil") {
+          u.uGain!.value = 1;
+          u.uOpacity!.value = (1 - S.real) * BODY_SHELL_ALPHA;
+        } else {
+          u.uGain!.value = S.bright * (XRAY_GAIN.outline || 0.55);
+          u.uOpacity!.value = 1;
+        }
       }
     }
   }
 
   // ------------------------------ hands ------------------------------
 
-  private updateHand(rig: HandRig, lms: readonly Landmark[], isRight: boolean): void {
+  private updateHand(rig: HandRig, lms: readonly Landmark[], isRight: boolean, nowSec: number): void {
     // Tracker coordinates -> stage pixels, with depth scaled like x (closer to the camera = larger z).
     if (!rig.pts) rig.pts = lms.map(() => new THREE.Vector3());
-    const fresh = !rig.group.visible;
+    const fresh = !rig.group.visible || rig.lastT < 0;
+    // Time-based smoothing: 0.65 per frame at 60 Hz, but converges on slow frames so the
+    // rig stays glued to the wrist, veil and tracking points instead of lagging behind.
+    const dt = Math.min(0.5, Math.max(0, nowSec - rig.lastT));
+    const alpha = fresh ? 1 : 1 - Math.exp(-dt * 63);
+    rig.lastT = nowSec;
     lms.forEach((p, i) => {
       this.tmpV.set(p.x * this.W, (1 - p.y) * this.H, -(p.z ?? 0) * this.W);
       if (fresh) rig.pts![i].copy(this.tmpV);
-      else rig.pts![i].lerp(this.tmpV, 0.65);
+      else rig.pts![i].lerp(this.tmpV, alpha);
     });
     const P = rig.pts!;
     const sign = isRight ? 1 : -1;
@@ -661,9 +733,9 @@ export class MirrorEngine {
   }
 
   /** The dark "veil" that hides the real hand so the bones read clearly. */
-  private drawHandVeil(g: CanvasRenderingContext2D, lms: readonly Landmark[], alpha: number): void {
-    const px = (i: number) => lms[i].x * this.W;
-    const py = (i: number) => lms[i].y * this.H;
+  private drawHandVeil(g: CanvasRenderingContext2D, pts: readonly THREE.Vector3[], alpha: number): void {
+    const px = (i: number) => pts[i].x;
+    const py = (i: number) => this.H - pts[i].y;
     const d = Math.hypot(px(5) - px(17), py(5) - py(17)) || 1;
     const path = new Path2D();
     [0, 1, 2, 5, 9, 13, 17].forEach((i, k) => (k ? path.lineTo(px(i), py(i)) : path.moveTo(px(i), py(i))));
@@ -689,11 +761,20 @@ export class MirrorEngine {
     s.stroke(fingers);
 
     const blur = this.getSettings().feather * d * 0.22; // soften the hand's dark outline by the same setting
+    // Blue rim outside the dark silhouette, matching the head and body shell outline.
+    g.save();
+    g.strokeStyle = "#6fb6ff";
+    g.lineJoin = "round";
+    g.lineCap = "round";
+    g.globalAlpha = alpha * 0.42;
     g.filter = blur > 0.5 ? `blur(${blur.toFixed(1)}px)` : "none";
+    g.lineWidth = d * 0.44;
+    g.stroke(path);
+    g.stroke(fingers);
+    g.filter = "none";
     g.globalAlpha = alpha;
     g.drawImage(sc, 0, 0);
-    g.globalAlpha = 1;
-    g.filter = "none";
+    g.restore();
   }
 
   // ------------------------------ labels ------------------------------
@@ -1075,7 +1156,7 @@ export class MirrorEngine {
 
     // Body first: the head fallback and the neck depend on it, and its veil goes under the hand veil.
     const rigWanted = bodyRigWanted(S);
-    if (rigWanted && body) this.bodyRig.track(body.lms, now / 1000, this.W, this.H);
+    if (rigWanted && body) this.bodyRig.track(body.lms, now / 1000, this.W, this.H, body.torsoMask ?? body.mask ?? null);
     else this.bodyRig.reset();
     if (!this.head.found) this.headGroup.visible = false;
     this.updatePoseHead();
@@ -1085,19 +1166,28 @@ export class MirrorEngine {
     this.handRigs.forEach((rig, i) => {
       const lms = hands[i];
       if (lms && S.hands) {
-        this.updateHand(rig, lms, Boolean(sides[i]));
+        this.updateHand(rig, lms, Boolean(sides[i]), now / 1000);
         trackedWrists.push(rig.pts![0]);
       } else {
         rig.group.visible = false;
+        rig.lastT = -1;
       }
     });
 
     if (rigWanted && this.bodyRig.isFound) {
       const base = this.skullBase(this.vA);
       this.bodyRig.update(base, trackedWrists);
-      for (const m of this.bodyRig.meshes) m.visible = m.visible && S.body;
-      for (const o of this.bodyRig.organMeshes) o.mesh.visible = o.mesh.visible && Boolean(S[o.system]);
-      this.drawBodyVeil(sg, body?.mask, (1 - S.real) * 0.92);
+      const fullBody = this.bodyRig.fullBody;
+      for (const m of this.bodyRig.meshes) m.visible = m.visible && S.body && fullBody;
+      for (const o of this.bodyRig.organMeshes) o.mesh.visible = o.mesh.visible && Boolean(S[o.system]) && this.bodyRig.torsoVisible;
+      // The 3D soft-tissue shell carries the primary dark silhouette; a live
+      // segmentation mask only refines its real-world edge if the tracker has one.
+      // Only paint the body silhouette once the whole body is in frame.
+      const hasShell = fullBody && this.bodyRig.shellParts.some((part) => part.mesh.userData.placed);
+      if (fullBody) {
+        if (body?.mask) this.drawBodyVeil(sg, body.mask, (1 - S.real) * LIVE_MASK_EXTRA);
+        else if (!hasShell) this.drawBodyVeil(sg, null, (1 - S.real) * VEIL_ALPHA);
+      }
       const solid = S.style === "solid";
       const solidGain = Math.min(1.25, 0.6 + 0.4 * S.bright);
       for (const m of this.bodyRig.meshes) {
@@ -1116,15 +1206,26 @@ export class MirrorEngine {
     } else {
       this.bodyRig.update(null, trackedWrists);
     }
+    this.lastBodyMask = body?.mask ?? null;
 
     this.handRigs.forEach((rig, i) => {
       const lms = hands[i];
-      if (!lms || !S.hands) return;
-      this.drawHandVeil(sg, lms, (1 - S.real) * 0.92);
-      for (const m of [rig.palm, ...rig.bones]) {
-        m.material.uniforms.uGain!.value = S.style === "solid" ? Math.min(1.25, 0.6 + 0.4 * S.bright) : S.bright * 1.15;
+      if (!lms || !S.hands || !rig.pts) return;
+      this.drawHandVeil(sg, rig.pts, (1 - S.real) * VEIL_ALPHA);
+      const handGain = S.style === "solid" ? Math.min(1.25, 0.6 + 0.4 * S.bright) : S.bright * 1.15;
+      for (const m of rig.bones) {
+        m.material.uniforms.uGain!.value = handGain;
         m.material.uniforms.uFeather!.value = S.feather * 0.75;
+        m.material.uniforms.uCore!.value = 0.035;
       }
+      // The palm is one dense mesh containing all carpal/metacarpal surfaces. Under
+      // additive X-ray blending those surfaces stack on the same pixels, so the
+      // usual cortical fill turns the palm into an opaque white blade. Keep the
+      // palm translucent and rim-lit with a much lower gain so individual bones stay legible.
+      rig.palm.material.uniforms.uGain!.value = S.style === "solid" ? handGain : S.bright * 0.42;
+      rig.palm.material.uniforms.uOpacity!.value = S.style === "solid" ? 1 : 0.55;
+      rig.palm.material.uniforms.uFeather!.value = S.feather * 0.75;
+      rig.palm.material.uniforms.uCore!.value = 0.003;
     });
     this.applyLayers();
     this.syncPoseHead();
@@ -1213,23 +1314,33 @@ export class MirrorEngine {
       g.strokeStyle = "rgba(255,183,3,.9)";
       g.fillStyle = "#ffb703";
       g.lineWidth = 1.5;
-      for (const lms of hands) {
+      hands.forEach((lms, i) => {
+        const rig = this.handRigs[i];
+        const pts = rig?.group.visible && rig.pts ? rig.pts : null;
         for (const c of HAND_CONNECTIONS) {
           g.beginPath();
-          c.forEach((i, k) => {
-            const x = (1 - lms[i].x) * this.W;
-            const y = lms[i].y * this.H;
+          c.forEach((idx, k) => {
+            const x = pts ? this.W - pts[idx].x : (1 - lms[idx].x) * this.W;
+            const y = pts ? this.H - pts[idx].y : lms[idx].y * this.H;
             if (k) g.lineTo(x, y);
             else g.moveTo(x, y);
           });
           g.stroke();
         }
-        for (const p of lms) {
-          g.beginPath();
-          g.arc((1 - p.x) * this.W, p.y * this.H, 3, 0, 6.3);
-          g.fill();
+        if (pts) {
+          for (const p of pts) {
+            g.beginPath();
+            g.arc(this.W - p.x, this.H - p.y, 3, 0, 6.3);
+            g.fill();
+          }
+        } else {
+          for (const p of lms) {
+            g.beginPath();
+            g.arc((1 - p.x) * this.W, p.y * this.H, 3, 0, 6.3);
+            g.fill();
+          }
         }
-      }
+      });
     }
 
     this.frames++;
@@ -1253,6 +1364,48 @@ export class MirrorEngine {
     const euler = new THREE.Euler().setFromQuaternion(this.head.quat, "YXZ");
     const toDeg = (rad: number) => Math.round(rad * 57.2958);
     const tip = hands[0]?.[8];
+    const body = this.bodyRig.metrics(this.headSource);
+    if (body.found) {
+      // Reprojection consistency: projected joints and limb midpoints should sit inside the live person mask.
+      const coreIds = [
+        POSE.leftShoulder, POSE.rightShoulder, POSE.leftElbow, POSE.rightElbow,
+        POSE.leftWrist, POSE.rightWrist, POSE.leftHip, POSE.rightHip,
+        POSE.leftKnee, POSE.rightKnee, POSE.leftAnkle, POSE.rightAnkle,
+      ];
+      const chains: readonly (readonly [number, number])[] = [
+        [POSE.leftShoulder, POSE.leftElbow], [POSE.leftElbow, POSE.leftWrist],
+        [POSE.rightShoulder, POSE.rightElbow], [POSE.rightElbow, POSE.rightWrist],
+        [POSE.leftShoulder, POSE.leftHip], [POSE.rightShoulder, POSE.rightHip],
+        [POSE.leftHip, POSE.leftKnee], [POSE.leftKnee, POSE.leftAnkle],
+        [POSE.rightHip, POSE.rightKnee], [POSE.rightKnee, POSE.rightAnkle],
+      ];
+      const points: { x: number; y: number }[] = [];
+      for (const id of coreIds) {
+        const p = this.bodyRig.point(id);
+        if (p) points.push({ x: p.x / this.W, y: 1 - p.y / this.H });
+      }
+      for (const [a, b] of chains) {
+        const pa = this.bodyRig.point(a);
+        const pb = this.bodyRig.point(b);
+        if (pa && pb) {
+          points.push({ x: (pa.x + pb.x) / (2 * this.W), y: 1 - (pa.y + pb.y) / (2 * this.H) });
+        }
+      }
+      const detection = bodyDetection({
+        visibility: body.detection.visibility,
+        points,
+        mask: this.lastBodyMask,
+        angles: [...body.elbowDeg, ...body.kneeDeg],
+      });
+      body.detection = {
+        visibility: detection.visibility,
+        reprojection: detection.reprojection,
+        anatomical: detection.anatomical,
+      };
+      body.detectionScore = detection.score;
+    }
+    const pointerOrgan = this.pointerOrganAt(hands);
+    const organMetrics = body.found ? this.collectOrganTelemetry(body) : { organScores: {}, containment: null, iou: null };
     return {
       faceFound: this.head.found,
       facePointCount: faceLms?.length ?? 0,
@@ -1268,8 +1421,103 @@ export class MirrorEngine {
       indexTip: tip ? [1 - tip.x, tip.y] : null,
       layers: LAYER_KEYS.filter((key) => S[key]),
       fps: this.fps,
-      body: this.bodyRig.metrics(this.headSource),
+      body,
+      pointerOrgan,
+      reprojectionErrorPx: this.head.fitErrorPx === null ? null : Number(this.head.fitErrorPx.toFixed(2)),
+      torsoContainmentRate: organMetrics.containment,
+      torsoIoU: organMetrics.iou,
+      organScores: organMetrics.organScores,
     };
+  }
+
+  /** Per-organ confidence, mask containment and torso-mask IoU for analytics telemetry. */
+  private collectOrganTelemetry(body: BodyMetrics): {
+    organScores: Record<string, OrganTelemetry>;
+    containment: number | null;
+    iou: number | null;
+  } {
+    const mask = this.lastBodyMask;
+    const W = this.W;
+    const H = this.H;
+    const toNorm = (v: THREE.Vector3): NormPoint => ({ x: v.x / W, y: 1 - v.y / H });
+    const organScores: Record<string, OrganTelemetry> = {};
+    const containedValues: number[] = [];
+    const parts = [...this.bodyRig.organMeshes, ...this.bodyRig.patientOrganMeshes];
+    for (const part of parts) {
+      const geo = part.mesh.geometry;
+      let box = this.organBoxes.get(geo);
+      if (!box) {
+        if (!geo.boundingBox) geo.computeBoundingBox();
+        box = geo.boundingBox?.clone() ?? new THREE.Box3(new THREE.Vector3(-1, -1, -1), new THREE.Vector3(1, 1, 1));
+        this.organBoxes.set(geo, box);
+      }
+      const centre = box.getCenter(new THREE.Vector3());
+      const size = box.getSize(new THREE.Vector3());
+      const samples: NormPoint[] = [];
+      for (const sx of [-0.42, 0, 0.42]) {
+        for (const sy of [-0.42, 0, 0.42]) {
+          for (const sz of [-0.42, 0, 0.42]) {
+            const p = new THREE.Vector3(
+              centre.x + sx * size.x,
+              centre.y + sy * size.y,
+              centre.z + sz * size.z,
+            ).applyMatrix4(part.mesh.matrix);
+            samples.push(toNorm(p));
+          }
+        }
+      }
+      const contained = containmentRate(samples, mask ?? null);
+      const anchorPoint = toNorm(new THREE.Vector3(part.anchor[0], part.anchor[1], part.anchor[2]).applyMatrix4(part.mesh.matrix));
+      const inBounds =
+        Number.isFinite(anchorPoint.x) &&
+        Number.isFinite(anchorPoint.y) &&
+        anchorPoint.x >= 0 &&
+        anchorPoint.x <= 1 &&
+        anchorPoint.y >= 0 &&
+        anchorPoint.y <= 1;
+      const isOccluded = mask ? contained !== null && contained < 50 : false;
+      const confidence = organConfidence(
+        body.detection.visibility,
+        body.detection.reprojection,
+        contained === null ? null : contained / 100,
+      );
+      if (contained !== null) containedValues.push(contained);
+      organScores[part.id] = {
+        confidence: Number(confidence.toFixed(3)),
+        isOccluded,
+        inBounds,
+        containment: contained === null ? null : Number(contained.toFixed(1)),
+        system: part.system,
+      };
+    }
+    const containment = containedValues.length
+      ? Number((containedValues.reduce((a, b) => a + b, 0) / containedValues.length).toFixed(1))
+      : null;
+    const torso = this.bodyRig.torsoPolygon();
+    const poly = torso ? torso.map((p) => ({ x: p.x / W, y: 1 - p.y / H })) : null;
+    const iouRaw = poly ? torsoMaskIoU(poly, mask ?? null) : null;
+    return {
+      organScores,
+      containment,
+      iou: iouRaw === null ? null : Number(iouRaw.toFixed(3)),
+    };
+  }
+
+  /** Layer-1 organ picking: OrganDef id whose visible anchor is nearest a hand's index fingertip. */
+  private pointerOrganAt(hands: readonly (readonly Landmark[])[]): string | null {
+    if (!hands.length || !this.bodyRig.isFound) return null;
+    const S = this.getSettings();
+    const anchors = this.bodyRig
+      .labelAnchors()
+      .filter((a) => Boolean(a.organId))
+      .map((a) => ({ organId: a.organId, x: a.p.x, y: a.p.y, layer: a.layer }));
+    return pickOrganAtTip(
+      hands,
+      anchors,
+      this.W,
+      this.H,
+      (layer) => Boolean(S[layer as keyof Settings]),
+    );
   }
 
   // ------------------------------ demo & capture ------------------------------

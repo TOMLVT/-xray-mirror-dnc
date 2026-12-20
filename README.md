@@ -13,19 +13,22 @@ Dự án được xây dựng lại chuyên nghiệp từ mẫu một file `X-Ra
 ## Tính năng
 
 - **Theo dõi trực tiếp**: MediaPipe Face Landmarker (478 điểm, ma trận biến đổi khuôn mặt, độ mở hàm) + Hand Landmarker (21 điểm/bàn tay, tối đa 2 tay) + **Pose Landmarker full** (33 điểm toàn thân + mặt nạ phân đoạn cơ thể), chạy hoàn toàn trong trình duyệt.
-- **Xương toàn thân** (`src/engine/BodyRig.ts`, `bodyGeometry.ts`): bộ xương dựng theo tỉ lệ nhân trắc người trưởng thành (cm), từng xương đặt theo khung toạ độ riêng — khung ngực từ hai vai, khung chậu từ hai hông, xương dài nối hai khớp (lồi cầu xương cánh tay theo trục gập khuỷu, xương quay phía ngón cái, xương mác phía ngoài, xương bánh chè phía trước), đốt sống cổ/thắt lưng dọc đường cong sinh lý, bàn chân từ gót–mắt cá–mũi chân; bàn tay thô từ pose khi Hand Landmarker không bắt được tay. Chỉ vẽ phần cơ thể thật sự nằm trong khung hình (chỉ thân trên khi ngồi trước webcam).
+- **Xương toàn thân** (`src/engine/BodyRig.ts`, `bodyGeometry.ts`): bộ xương dựng theo tỉ lệ nhân trắc người trưởng thành (cm), từng xương đặt theo khung toạ độ riêng — khung ngực từ hai vai, khung chậu từ hai hông, xương dài nối hai khớp (lồi cầu xương cánh tay theo trục gập khuỷu, xương quay phía ngón cái, xương mác phía ngoài, xương bánh chè phía trước), đốt sống cổ/thắt lưng dọc đường cong sinh lý, bàn chân từ gót–mắt cá–mũi chân; bàn tay thô từ pose chỉ hiện khi Hand Landmarker không bắt được tay (không vẽ chồng lên xương bàn tay chi tiết). Khung xương và viền thân chỉ hiển thị khi **toàn thân** đã vào khung (vai→bàn chân); nội tạng tham chiếu hiện khi đã thấy thân và hông — ở khung hình cận cảnh đầu/bàn tay sẽ không còn khung xương thân trên lơ lửng hay đè lên tay.
 - **Nhìn nhận chính xác hơn** (`src/engine/bodyMath.ts`): lọc **One-Euro** theo kích thước cơ thể (khử rung khi đứng yên, ít trễ khi chuyển động nhanh); ngưỡng hiển thị có **trễ (hysteresis)** chống nhấp nháy; **sửa độ sâu theo chiều dài xương** (z = ±√(L² − d²), L học dần và kẹp trong biên nhân trắc); **đơn vị cơ thể** bền khi xoay nghiêng/cúi; **đầu dự phòng từ pose** (khớp tương tự Horn 9 điểm mặt) khi đứng xa và Face Landmarker mất mặt; lớp phủ tối theo **mặt nạ phân đoạn** cơ thể.
-- **Lớp giải phẫu**: Xương sọ, Não, Cơ, Mắt, Viền đầu, Xương bàn tay, Xương toàn thân; preset một chạm (Xương sọ / Não / Cơ / Toàn thân / Nội tạng / Tất cả); nhãn chú thích theo giải phẫu, màu theo hệ cơ quan (bật/tắt).
-- **Nội tạng tham chiếu** (`src/core/organs.ts`, `src/engine/organGeometry.ts`): 4 hệ — Hô hấp (phổi trái/phải, khí quản–phế quản), Tuần hoàn (tim, động mạch chủ, tĩnh mạch chủ), Tiêu hóa (gan, túi mật, dạ dày, lách, tụy, đại tràng, ruột non), Tiết niệu (thận trái/phải, tuyến thượng thận, bàng quang) — bật/tắt theo hệ, gắn vào khung thân (chest) hoặc khung chậu (pelvis), ẩn cùng khung chân khi cần. Có **bảng xuất xứ** rõ ràng: *Reference anatomy — not patient-specific · procedural reference model · no patient scan · posture tracked only · measurements not measured*; mọi số đo còn để `null`, không bịa số.
+- **Lớp giải phẫu**: Xương sọ, Não, Cơ, Mắt, Viền cơ thể (đen-xanh đồng nhất cho đầu–thân–tay), Xương bàn tay, Xương toàn thân; preset một chạm (Xương sọ / Não / Cơ / Toàn thân / Nội tạng / Tất cả); nhãn chú thích theo giải phẫu, màu theo hệ cơ quan (bật/tắt). Điểm nhận diện thân theo công thức S_vis/S_reproj/S_anat hiển thị trong Dữ liệu theo dõi.
+- **Nội tạng tham chiếu** (`src/core/organs.ts`, `src/engine/organGeometry.ts`, `src/engine/BodyRig.ts`): 4 hệ — Hô hấp (phổi trái/phải, khí quản–phế quản), Tuần hoàn (tim, động mạch chủ, tĩnh mạch chủ), Tiêu hóa (gan, túi mật, dạ dày, lách, tụy, đại tràng, ruột non), Tiết niệu (thận trái/phải, tuyến thượng thận, bàng quang) — bật/tắt theo hệ, định vị trong **hệ tọa độ thân chuẩn hóa** giữa vai và hông (vùng bụng trộn góc ngực–chậu bằng SLERP), ẩn cùng khung chân khi cần. Có **bảng xuất xứ** rõ ràng: *Reference anatomy — not patient-specific · procedural reference model · no patient scan · posture tracked only · measurements not measured*; mọi số đo còn để `null`, không bịa số.
 - **Nghiên cứu theo từng người (CT/MRI, Level C)** (`src/core/patientStudy.ts`, `src/core/registration.ts`, `src/engine/patientLoader.ts`, `pipeline/`): nạp manifest + GLB của CT/MRI đã phân đoạn (CT demo tổng hợp đi kèm hoặc tệp tự tải lên); chuyển nguồn **Tham chiếu / Ảnh CT/MRI**; mesh bệnh nhân được đặt vào khung thân, nhãn và màu theo hệ cơ quan; hiển thị **thể tích (mL), kích thước bbox (mm) đo từ labelmap**, model/task/version, trạng thái duyệt, **trạng thái đăng ký, TRE trên landmark kiểm tra độc lập, ngưỡng cổng chất lượng**; chỉ hiển thị cơ quan bệnh nhân khi cổng chất lượng đạt (nếu chưa đăng ký hoặc TRE vượt ngưỡng → ẩn lớp phủ và giải thích). Pipeline Python chạy TotalSegmentator CT (`total`) / MR (`total_mr`), kiểm tra affine/spacing NIfTI, đổi voxel→DICOM LPS mm, xuất GLB + manifest, tính đăng ký bằng Kabsch/SVD và TRE.
-- **Chế độ hiển thị**: X-quang (cộng sáng theo góc nhìn) và Đặc (có chiếu sáng + chiều sâu); độ sáng điều chỉnh mượt.
+- **Chế độ hiển thị**: X-quang (cộng sáng theo góc nhìn) và Đặc (có chiếu sáng + chiều sâu); độ sáng điều chỉnh mượt. Lòng bàn tay X-quang được giảm gain/opacity riêng để các xương cổ tay–bàn tay không bị cộng sáng thành mảng trắng đè lên nhau.
+- **Bảng Analytics & độ chính xác** (`analytics.html`, `src/analytics.ts`, `src/core/telemetry.ts`, `docs/ANALYTICS_DASHBOARD_SPEC.md`): trang `/analytics.html` nhận dữ liệu trực tiếp từ X-Ray Mirror qua `BroadcastChannel` (và lưu bản chụp gần nhất vào `localStorage`): 2 biểu đồ đường (Detection/Containment và Inference/Render latency), bảng confidence/occlusion/in-bounds theo từng cơ quan, ghi **Benchmark 30 s** (10 s đứng yên · 10 s xoay nghiêng · 10 s giơ tay che ngực), so sánh phiên bản qua JSON cũ và xuất **CSV / JSON / Markdown**. Ngưỡng đánh giá đúng bảng tài liệu (Pass/Warn/Fail). Khi chưa có mặt nạ phân đoạn (chế độ demo), các chỉ số phụ thuộc mask hiển thị “—”, không bịa giá trị. Trang cuộn dọc bình thường trên mobile (kể cả khi xoay ngang) và giữ bố cục một cột biểu đồ / bảng cuộn ngang.
+- **Thương hiệu & giao diện sáng/tối**: logo DNC **nền trong suốt** (nguồn `logo_truong_mimi.webp`, sinh lại trong `public/assets/logo/` kể cả favicon tab trình duyệt), hiển thị ở màn hình mở đầu, header sidebar và icon tab; nút chuyển **Light/Dark** mặc định sáng, lưu `xr_theme`; trang Analytics dùng cùng hệ thống theme/ngôn ngữ.
 - **Thực tế hỗn hợp**: độ trong suốt ảnh thật, làm mềm viền, cắt theo nửa trái/phải/trên/dưới hoặc **thấu kính X-quang** bám theo đầu ngón tay / con trỏ / khuôn mặt.
 - **Khớp với đầu**: tự động bám theo khuôn mặt trên màn hình, cộng chỉnh tay tổng thể, rộng/cao/sâu và dịch chuyển 3 trục.
-- **Dữ liệu theo dõi**: điểm mốc, khoảng cách ước tính, góc quay/nghiêng, độ mở hàm, bàn tay, FPS.
+- **Dữ liệu theo dõi**: điểm mốc, khoảng cách ước tính, góc quay/nghiêng, độ mở hàm, bàn tay, FPS; xuất telemetry 300 khung gần nhất cho trang Analytics.
 - **Tập bản đồ giải phẫu**: 62 cấu trúc (đầu, bàn tay, xương toàn thân và 17 cơ quan tham chiếu) kèm mô tả ngắn song ngữ.
 - **Trợ lý AI suy luận + thị giác**: gửi khung hình JPEG hiện tại kèm dữ liệu theo dõi (góc đầu, khoảng cách, độ mở hàm, bàn tay, thân/tư thế, FIT màn hình, FPS) và cài đặt hiển thị tới mô hình `dnc-llm` (DeepSeek-V4.1-Flash, OpenAI-compatible) để đánh giá độ khớp giải phẫu với thực trạng cơ thể, nêu vấn đề và đề xuất tinh chỉnh (lớp, hệ nội tạng, style, độ sáng, độ trong suốt, feather, reveal, fit). Prompt nêu rõ nội tạng là **tham chiếu**, cấm AI bịa kích thước/vị trí bệnh nhân; điểm khớp ghi là *AI estimate*. Có thể **áp dụng gợi ý** một chạm; khung hình được gửi qua proxy cùng origin, API key không lộ ra trình duyệt.
 - **Chụp ảnh**: xuất PNG đã ghép ảnh camera + mô hình 3D + nhãn (đã xử lý mask thấu kính), tên tệp theo thời gian.
-- **Toàn màn hình** sân khấu; bố cục responsive cho desktop và di động.
+- **Giao diện di động (dọc & ngang)**: trên màn hình ≤ 980px, sân khấu camera chiếm toàn bộ viewport thực (`100dvh` / `--app-h` theo `visualViewport`, hỗ trợ tai thỏ bằng `viewport-fit=cover` + `env(safe-area-inset-*)`), không cuộn trang; mọi bảng thông số nằm trong **sidebar trượt từ bên phải**, mở bằng icon điều khiển ở góc trên bên phải (cả ở màn hình bắt đầu), đóng bằng nút X / bấm nền / phím Esc; có bẫy focus, nền tối và khóa cuộn. Luồng camera tự map landmark và mask cơ thể theo vùng crop `object-fit: cover` nên mô hình 3D vẫn khớp ảnh camera ở cả chiều dọc lẫn chiều ngang.
+- **Toàn màn hình** sân khấu (nút toàn màn hình vẫn khả dụng trên desktop/Android).
 - **Chế độ Demo** không cần camera (`#demo`): người đứng toàn thân cách ~2 m, vẫy tay, xoay người, hiện bộ xương + nội tạng tham chiếu; có thể chuyển sang **CT demo tổng hợp** (`public/patient-studies/demo`) để thử toàn bộ luồng Level C; `?still` xuất một khung cố định, `?far` giả lập mất khuôn mặt để thử đầu dự phòng từ pose.
 - **Mẹo toàn thân**: đặt camera ngang ngực, lùi xa ~2–2,5 m để thấy cả hông và bàn chân; trạng thái và mục "cơ thể" trong Dữ liệu theo dõi cho biết đang thấy thân trên / thân + hông / toàn thân.
 - **Song ngữ Việt/Anh**, tự nhận theo trình duyệt, chuyển nhanh trên giao diện.
@@ -43,11 +46,12 @@ Dự án được xây dựng lại chuyên nghiệp từ mẫu một file `X-Ra
 | AI | Mô hình `dnc-llm` (DeepSeek-V4.1-Flash, 400K ctx, thị giác) qua proxy OpenAI-compatible `/v1/chat/completions`; middleware Vite giữ API key phía server |
 | Pipeline CT/MRI | Python 3 (`numpy`, `nibabel`, khuyến nghị `scikit-image`; `TotalSegmentator` cho CT `total` / MR `total_mr`), GLB + manifest JSON |
 | Kiểm thử | Vitest 3 (TS) + `pipeline/tests` (Python) |
+| Giao diện | CSS thuần responsive; `src/core/cover.ts` cho cover-crop camera; sidebar di động + focus trap trong `src/main.ts` |
 
 Tài nguyên tĩnh đều nằm trong `public/`, không gọi CDN khi chạy:
 
 - `public/assets/anatomy/meta.json`, `meshes.bin` — mô hình 3D BodyParts3D đã giản lược (uint16 lượng tử hoá).
-- `public/models/face_landmarker.task`, `hand_landmarker.task`, `pose_landmarker_full.task` (Google MediaPipe, Apache-2.0).
+- `public/models/face_landmarker.task`, `hand_landmarker.task`, `pose_landmarker_full.task`, `selfie_segmenter.tflite` (Google MediaPipe, Apache-2.0).
 - `public/mediapipe/wasm/*` — WASM của MediaPipe.
 - `public/patient-studies/demo/` — manifest + GLB của **CT demo tổng hợp** (đánh dấu `synthetic: true`, không phải bệnh nhân thật) để thử luồng Level C.
 
@@ -147,7 +151,7 @@ xray-mirror/
 │  ├─ requirements.txt
 │  └─ xmirro_patient/          # geometry, segmentation, meshes, glb, registration, manifest
 ├─ public/patient-studies/demo/ # CT demo tổng hợp (manifest.json + meshes/*.glb)
-├─ tests/                      # Vitest: settings, fit, anatomy, body, organs, patientStudy, AI
+├─ tests/                      # Vitest: settings, fit, anatomy, body, organs, patientStudy, responsive, AI
 ├─ vercel.json                 # Cấu hình build + maxDuration của function
 ├─ .vercelignore               # File không upload lên Vercel (.env.local, docs, tests, pipeline)
 ├─ vite.config.ts              # Vite + plugin proxy AI
@@ -167,6 +171,7 @@ npm test
 - `tests/organs.test.ts` — registry cơ quan (id/nhãn duy nhất, hệ hợp lệ, song ngữ, atlas, xuất xứ), hình học hữu hạn/đúng phía giải phẫu và nằm trong khung thân, BodyRig gắn cơ quan theo khung ngực/chậu (bàng quang ẩn khi mất hông), `bodyRigWanted` khi chỉ bật hệ cơ quan.
 - `tests/patientStudy.test.ts` — khôi phục rigid transform từ landmark (không phản chiếu), TRE trên landmark kiểm tra độc lập, cổng chất lượng (chưa đăng ký / thiếu kiểm tra / TRE vượt ngưỡng / đạt), kiểm tra manifest độc hại, `organSource`, và ngữ cảnh `patient_study` gửi tới AI.
 - `tests/ai.test.ts` — parse kết quả JSON của mô hình, clamp/validate patch cài đặt của AI (gồm 4 hệ cơ quan), bóc JSON khỏi code fence, dựng prompt có ngôn ngữ + danh sách cấu trúc (có cơ quan) + ghi rõ reference anatomy + ảnh.
+- `tests/responsive.test.ts` — crop `object-fit: cover` cho camera dọc/ngang (tỉ lệ khớp, crop cạnh, crop trên/dưới), map landmark giữ nguyên trường tracker và scale chiều sâu, lấy mẫu mask cơ thể đúng vùng nhìn thấy.
 
 ## Giải phẫu tham chiếu vs theo từng người (blueprint X-MIRRO)
 
@@ -185,6 +190,38 @@ Nguyên tắc đang áp dụng theo blueprint:
 - **Phân biệt rõ reference vs patient-specific** trong panel nội tạng, panel nghiên cứu, About và prompt AI; “Độ khớp” là **Độ khớp (AI ước lượng)**, tách hẳn với TRE đăng ký.
 - **Cổng chất lượng**: cơ quan bệnh nhân chỉ hiển thị khi `registration.status = registered`, có landmark kiểm tra độc lập (tên/tọa độ không trùng landmark fit), TRE ≤ `threshold_mm` (mặc định 15 mm). Thiếu kiểm tra độc lập hoặc TRE vượt ngưỡng → ẩn lớp phủ và ghi rõ lý do; manifest cũng lưu `display.overlay_allowed`.
 - **Việc còn lại của nghiên cứu Level C**: registration bề mặt/ICP hoặc depth-camera trực tiếp trong trình duyệt, đánh giá TRE đa dataset (AMOS / AbdomenCT-1K / MSD / BTCV / KiTS), xem xét biến dạng mô mềm/hô hấp và duyệt lâm sàng độc lập.
+
+## Giao diện di động
+
+![Di động dọc: camera toàn màn hình và sidebar trượt từ bên phải](docs/mobile-drawer.png)
+
+- Từ 980px trở xuống: camera/demo lấp đầy chiều cao thực của trình duyệt, xoay dọc ↔ ngang tự cập nhật kích thước canvas 3D.
+- Thông số & điều khiển nằm trong sidebar bên phải; mở từ icon thanh trượt ở góc trên, đóng bằng **X**, chạm nền hoặc **Esc**. Desktop giữ bố cục hai cột như cũ.
+
+## Nâng cấp mô hình từ lộ trình huấn luyện X-ray Cam
+
+![Bộ xương toàn thân chi tiết với lớp mô mềm thống nhất](docs/body-skeleton.png)
+
+Đã đối chiếu tài liệu [`docs/XRAY_CAM_TRAINING_ROADMAP.md`](docs/XRAY_CAM_TRAINING_ROADMAP.md) và triển khai các phần phù hợp với web realtime:
+
+- **Giải phẫu liền mạch**: tái cấu trúc `bodyGeometry.ts` (đốt sống + đĩa đệm, sườn/ức/đòn/bả vai/ổ chậu vai, khung chậu, xương dài, khớp gối, bàn chân, bàn tay thô) để cùng độ chi tiết/phong cách mesh BodyParts3D của đầu và tay.
+- **Xử lý che khuất & lớp phủ đồng bộ**: vỏ mô mềm 3D cho thân/cổ/chi + viền xanh đồng nhất; bàn tay/đầu dùng cùng màu nền `#04070d`, cùng alpha và viền `#6fb6ff`; mask MediaPipe chỉ tinh chỉnh mép (không còn lớp đen bị chia mảng giữa đầu–tay–thân). Nhãn vẫn dùng hai cột + sắp xếp chống chồng nhãn (label collision avoidance) có sẵn.
+- **One-Euro filter + sửa độ sâu**: đã có trong `bodyMath.ts`, giữ nguyên và kiểm thử.
+- **Bàn tay bám khớp ở mọi FPS**: `updateHand` dùng làm mượt theo thời gian thực (`1 - e^(-63·dt)`, tương đương 0.65/frame ở 60 Hz) thay vì hệ số cố định theo frame; veil bàn tay, điểm landmark và bộ xương tay lấy cùng hệ điểm đã làm mượt, nên khi FPS thấp hoặc vung tay nhanh không còn bàn tay 3D trôi khỏi cổ tay/veil hay bàn tay thô bị vẽ thừa.
+- **Detection Score**: thêm `src/core/detection.ts` theo công thức trong tài liệu; tích hợp readout, prompt AI và test.
+- **Dữ liệu tham chiếu**: tài liệu nguồn lưu tại `docs/XRAY_CAM_TRAINING_ROADMAP.md` (OSSO, SKEL, SMPL-X, TotalSegmentator, BodyParts3D). Các hướng học máy sâu (SMPL-X/OSSO, DensePose, MLP surface→organ, đánh giá MPJPE/IoU trên ground truth) là lộ trình tiếp theo vì cần dataset/weights ngoài phạm vi web hiện tại.
+
+### Kiến trúc nội tạng chuẩn hóa + VLM hai tầng
+
+![Nội tạng trong hệ tọa độ thân chuẩn hóa](docs/organs-normalized.png)
+
+Đối chiếu [`docs/VLM_ARCHITECTURE_GUIDE.md`](docs/VLM_ARCHITECTURE_GUIDE.md) và đã triển khai:
+
+- **Không gian thân chuẩn hóa (`normalizedAnchor`)**: `OrganDef` dùng `x ∈ [-1, 1]` theo nửa bề rộng thân, `y ∈ [0, 1]` từ vai (0) xuống hông (1), `z ∈ [-1, 1]` theo nửa độ sâu; geometry được đưa về tâm cục bộ rồi scale theo kích thước thân thực đo, không còn neo cm cứng.
+- **Vùng bụng + trộn trục cột sống**: thêm `space: "abdomen"` và `spineBlend`; hướng cơ quan được nội suy `Quaternion.slerp(chestQ, pelvisQ, spineBlend)` trong `BodyRig` (ngực bám ngực, bụng uốn theo eo/chậu, bàng quang bám chậu). Thận phải `normalizedAnchor.y = 0.66` thấp hơn thận trái `0.62` (~2 cm theo thân chuẩn).
+- **Đo bề rộng thân thật từ silhouette**: thêm MediaPipe **Image Segmenter** (`public/models/selfie_segmenter.tflite`) chạy song song Pose; `src/core/silhouette.ts` đo khoảng rộng liên tục tại ngực/eo từ mặt nạ để hiệu chỉnh layout nội tạng (fallback về pose mask / khoảng cách vai). Readout hiển thị `torso width` cm và nguồn đo.
+- **VLM hai tầng**: Tầng 1 tracking/hình học 30–60 FPS; Tầng 2 gọi VLM bất đồng bộ (mặc định tự động mỗi 2 giây, tắt/bật trong panel AI) trả JSON đã kiểm tra biên `body_type`, `loose_clothing_detected`, `torsoScaleAdjustment {scaleX, scaleY, scaleZ}`, `overlay_alignment_score`, `correction_hint`, `user_feedback`. Hệ số tay/người từ VLM được áp vào layout nội tạng tham chiếu (`BodyRig.setHabitusScale`), điểm QA hiển thị trong readout/panel AI; không áp scale lên CT/MRI bệnh nhân.
+- **Chỉ cơ quan bằng đầu ngón tay**: Layer 1 chọn `OrganDef.id` gần đầu ngón trỏ nhất (`pointerOrganAt`), hiển thị tên cơ quan; khi bật tự động VLM hoặc bấm **Analyze with AI**, VLM nhận `task: "organ"` + `focusOrgan` để thuyết minh cơ quan đó bằng lời (không chẩn đoán). Prompt server có ngữ cảnh `normalized_anchor`/`spine_blend`.
 
 ## Pipeline CT/MRI theo từng người (Level C)
 

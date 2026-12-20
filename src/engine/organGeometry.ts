@@ -191,6 +191,12 @@ export function buildOrganGeometry(id: string): THREE.BufferGeometry {
     case "bladder": geo = bladder(); break;
     default: throw new Error(`Unknown organ id: ${id}`);
   }
+  // Centre every organ on its own bounding-box centre. OrganDef.normalizedAnchor
+  // then places that centre in the live normalized torso space, so the same
+  // procedural shape adapts to different heights, widths and waist bends.
+  geo.computeBoundingBox();
+  const centre = geo.boundingBox!.getCenter(new THREE.Vector3());
+  geo.translate(-centre.x, -centre.y, -centre.z);
   // Swept tubes do not carry normals; the X-ray/solid shader needs them.
   geo.computeVertexNormals();
   geo.computeBoundingSphere();

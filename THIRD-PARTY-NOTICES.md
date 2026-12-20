@@ -17,6 +17,9 @@ Creative Commons Attribution-Share Alike 2.1 Japan.
 - `public/models/face_landmarker.task`, `hand_landmarker.task`, `pose_landmarker_full.task` —
   Google MediaPipe models, Apache License 2.0 —
   https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker
+- `public/models/selfie_segmenter.tflite` — Google MediaPipe Image Segmenter model,
+  Apache License 2.0 —
+  https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter
 
 ## Software libraries
 

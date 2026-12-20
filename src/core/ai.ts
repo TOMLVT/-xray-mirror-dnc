@@ -1,6 +1,13 @@
 import { NUMERIC_RANGES, sanitizeSettings } from "./settings";
 import { t, type MessageKey } from "../i18n";
-import type { Locale, Settings, TrackingMetrics } from "./types";
+import type {
+  BodyHabitus,
+  Locale,
+  Settings,
+  TorsoScaleAdjustment,
+  TrackingMetrics,
+  VlmCalibration,
+} from "./types";
 import type { PatientStudySummary } from "./patientStudy.js";
 
 export type AiPatchKey =
@@ -47,9 +54,15 @@ export interface AiSettingsSnapshot {
   fz: number;
 }
 
+export type AiTask = "analyze" | "calibrate" | "organ";
+
 export interface AiAnalyzePayload {
   locale: Locale;
   mode: "live" | "demo";
+  /** Purpose of this request: full analysis, background calibration, or pointed-organ explanation. */
+  task?: AiTask;
+  /** OrganDef id picked by Layer-1 fingertip proximity. */
+  focusOrgan?: string;
   metrics: TrackingMetrics | null;
   settings: AiSettingsSnapshot;
   structures: string[];
@@ -74,6 +87,8 @@ export interface AiAnalysis {
   settings: Partial<Record<AiPatchKey, unknown>>;
   structures: string[];
   nextStep: string;
+  /** Validated VLM calibration/visual-QA block (1:1 when absent). */
+  calibration: VlmCalibration;
 }
 
 export interface AiAnalyzeResponse {
@@ -118,6 +133,46 @@ const BOOLEAN_KEYS: readonly AiPatchKey[] = [
 ];
 const STYLE_VALUES = ["xray", "solid"] as const;
 const REVEAL_VALUES = ["whole", "left", "right", "top", "bottom", "lens"] as const;
+const BODY_HABITUS: readonly BodyHabitus[] = ["slim", "average", "full", "unknown"];
+
+function clampScale(raw: unknown): number {
+  const value = typeof raw === "number" ? raw : Number(raw);
+  if (!Number.isFinite(value)) return 1;
+  return Math.round(Math.min(1.25, Math.max(0.8, value)) * 100) / 100;
+}
+
+/** Coerce the VLM calibration/QA block into bounded, safe values. */
+export function parseVlmCalibration(raw: unknown): VlmCalibration {
+  const src = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const rawScale =
+    src.torso_scale_adjustment && typeof src.torso_scale_adjustment === "object"
+      ? (src.torso_scale_adjustment as Record<string, unknown>)
+      : src.torsoScaleAdjustment && typeof src.torsoScaleAdjustment === "object"
+        ? (src.torsoScaleAdjustment as Record<string, unknown>)
+        : {};
+  const adjustment: TorsoScaleAdjustment = {
+    scaleX: clampScale(rawScale.scaleX ?? rawScale.scale_x),
+    scaleY: clampScale(rawScale.scaleY ?? rawScale.scale_y),
+    scaleZ: clampScale(rawScale.scaleZ ?? rawScale.scale_z),
+  };
+  const bodyRaw = typeof src.body_type === "string" ? src.body_type.toLowerCase().trim() : "unknown";
+  const bodyType = (BODY_HABITUS as readonly string[]).includes(bodyRaw) ? (bodyRaw as BodyHabitus) : "unknown";
+  const scoreRaw = typeof src.overlay_alignment_score === "number"
+    ? src.overlay_alignment_score
+    : Number(src.overlay_alignment_score);
+  const score = Number.isFinite(scoreRaw)
+    ? Math.round(Math.min(1, Math.max(0, scoreRaw > 1 ? scoreRaw / 100 : scoreRaw)) * 100) / 100
+    : 0;
+  const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+  return {
+    bodyType,
+    looseClothingDetected: src.loose_clothing_detected === true,
+    torsoScaleAdjustment: adjustment,
+    overlayAlignmentScore: score,
+    correctionHint: text(src.correction_hint),
+    userFeedback: text(src.user_feedback),
+  };
+}
 
 /** Coerce the model's JSON (string or object) into a validated analysis. */
 export function parseAiAnalysis(raw: unknown): AiAnalysis {
@@ -148,6 +203,7 @@ export function parseAiAnalysis(raw: unknown): AiAnalysis {
     settings,
     structures,
     nextStep: text(src.next_step),
+    calibration: parseVlmCalibration(src),
   };
 }
 

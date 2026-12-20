@@ -31,6 +31,9 @@ export default defineConfig(({ mode }) => {
       target: "es2022",
       sourcemap: false,
       chunkSizeWarningLimit: 1200,
+      rollupOptions: {
+        input: ["index.html", "analytics.html"],
+      },
     },
     test: {
       environment: "node",

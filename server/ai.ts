@@ -30,16 +30,16 @@ const UPSTREAM_TIMEOUT_MS = 55_000;
 const DEFAULT_BASE_URL = "https://llm.ttpmsandbox.us.kg/v1";
 const DEFAULT_MODEL = "dnc-llm";
 
-function sendJson(res: ServerResponse, status: number, body: unknown): void {
+export function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.statusCode = status;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.setHeader("Cache-Control", "no-store");
   res.end(JSON.stringify(body));
 }
 
-type RequestWithBody = IncomingMessage & { body?: unknown };
+export type RequestWithBody = IncomingMessage & { body?: unknown };
 
-async function readJsonBody(req: RequestWithBody): Promise<Record<string, unknown>> {
+export async function readJsonBody(req: RequestWithBody): Promise<Record<string, unknown>> {
   let parsed: unknown;
   if (req.body !== undefined) {
     // Vercel (and some middleware) parse the JSON body before invoking the handler.

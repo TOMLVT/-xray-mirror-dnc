@@ -12,6 +12,7 @@ Dự án được xây dựng lại chuyên nghiệp từ mẫu một file `X-Ra
 
 ## Tính năng
 
+- **Atlas giải phẫu 3D** (`atlas.html`, `src/atlas/`): atlas toàn thân tương tác theo mô hình [Open Anatomy Atlas](https://github.com/CognitionLabSNUC/open-anatomy-atlas), tích hợp vào X-Ray Mirror. Xem mục [Atlas giải phẫu 3D](#atlas-giải-phẫu-3d) bên dưới.
 - **Theo dõi trực tiếp**: MediaPipe Face Landmarker (478 điểm, ma trận biến đổi khuôn mặt, độ mở hàm) + Hand Landmarker (21 điểm/bàn tay, tối đa 2 tay) + **Pose Landmarker full** (33 điểm toàn thân + mặt nạ phân đoạn cơ thể), chạy hoàn toàn trong trình duyệt.
 - **Xương toàn thân** (`src/engine/BodyRig.ts`, `bodyGeometry.ts`): bộ xương dựng theo tỉ lệ nhân trắc người trưởng thành (cm), từng xương đặt theo khung toạ độ riêng — khung ngực từ hai vai, khung chậu từ hai hông, xương dài nối hai khớp (lồi cầu xương cánh tay theo trục gập khuỷu, xương quay phía ngón cái, xương mác phía ngoài, xương bánh chè phía trước), đốt sống cổ/thắt lưng dọc đường cong sinh lý, bàn chân từ gót–mắt cá–mũi chân; bàn tay thô từ pose chỉ hiện khi Hand Landmarker không bắt được tay (không vẽ chồng lên xương bàn tay chi tiết) và mang cùng bộ nhãn cổ tay–bàn tay–đốt ngón. Khung xương, viền thân và nhãn **hiện dần theo từng đoạn cơ thể đang theo dõi**: khung hình thân trên có sọ/cột sống/lồng ngực/xương tay, hông vào khung thì thêm khung chậu, thấy mắt cá thì thêm chân; nội tạng tham chiếu hiện khi đã thấy thân và hông.
 - **Nhìn nhận chính xác hơn** (`src/engine/bodyMath.ts`): lọc **One-Euro** theo kích thước cơ thể (khử rung khi đứng yên, ít trễ khi chuyển động nhanh); ngưỡng hiển thị có **trễ (hysteresis)** chống nhấp nháy; **sửa độ sâu theo chiều dài xương** (z = ±√(L² − d²), L học dần và kẹp trong biên nhân trắc); **đơn vị cơ thể** bền khi xoay nghiêng/cúi; **đầu dự phòng từ pose** (khớp tương tự Horn 9 điểm mặt) khi đứng xa và Face Landmarker mất mặt; lớp phủ tối theo **mặt nạ phân đoạn** cơ thể.
@@ -110,12 +111,15 @@ Dự án đã liên kết với Vercel project `xray-mirror` (team `tomlvts-proj
 | `npm run preview` | Xem thử bản build |
 | `npm run typecheck` | Chỉ kiểm tra kiểu |
 | `npm test` | Chạy toàn bộ kiểm thử Vitest |
+| `npm run build:atlas -- --in … --out …` | Tạo lại atlas gọn cho trang Atlas 3D (xem mục Atlas giải phẫu 3D) |
 
 ## Cấu trúc
 
 ```text
 xray-mirror/
 ├─ index.html                  # Khung giao diện (stage + bảng điều khiển)
+├─ atlas.html                  # Atlas giải phẫu 3D (src/atlas/*, public/atlas/*)
+├─ tools/build-atlas.mjs       # Tạo atlas gọn (meshoptimizer) từ bản build Open Anatomy Atlas
 ├─ public/
 │  ├─ assets/anatomy/          # meta.json + meshes.bin (BodyParts3D)
 │  ├─ mediapipe/wasm/          # WASM MediaPipe Tasks Vision
@@ -172,6 +176,38 @@ npm test
 - `tests/patientStudy.test.ts` — khôi phục rigid transform từ landmark (không phản chiếu), TRE trên landmark kiểm tra độc lập, cổng chất lượng (chưa đăng ký / thiếu kiểm tra / TRE vượt ngưỡng / đạt), kiểm tra manifest độc hại, `organSource`, và ngữ cảnh `patient_study` gửi tới AI.
 - `tests/ai.test.ts` — parse kết quả JSON của mô hình, clamp/validate patch cài đặt của AI (gồm 4 hệ cơ quan), bóc JSON khỏi code fence, dựng prompt có ngôn ngữ + danh sách cấu trúc (có cơ quan) + ghi rõ reference anatomy + ảnh.
 - `tests/responsive.test.ts` — crop `object-fit: cover` cho camera dọc/ngang (tỉ lệ khớp, crop cạnh, crop trên/dưới), map landmark giữ nguyên trường tracker và scale chiều sâu, lấy mẫu mask cơ thể đúng vùng nhìn thấy.
+
+## Atlas giải phẫu 3D
+
+Trang `/atlas.html` (nút **Mở Atlas giải phẫu 3D** trong bảng điều khiển gương, hoặc nút **Gương X-quang** để quay lại) là atlas toàn thân xây dựng theo [Open Anatomy Atlas](https://cognitionlabsnuc.github.io/open-anatomy-atlas/) (Cognition Lab, Shiv Nadar University Chennai, MIT), viết lại bằng TypeScript + WebGL2 và kết hợp với gương X-quang:
+
+| Tính năng | Chi tiết |
+| --- | --- |
+| Khám phá | Xoay / di chuyển / phóng to; bấm để nhận diện (tên, tên Latin, mã FMA, vị trí trong cơ thể dạng breadcrumb), bấm đúp để tập trung; cấu trúc bị che vẫn hiện mờ xuyên qua |
+| Lớp | 10–11 lớp (xương, sụn, dây chằng, cơ, động mạch, tĩnh mạch, thần kinh, tạng, da, mạc, bạch huyết) có số lưới, nút **Chỉ lớp này**, bản sao đối xứng |
+| Cấu trúc | Cây phân cấp **theo vùng** (part-of) hoặc **theo loại** (is-a), mỗi dòng có nút hiện/ẩn |
+| Tìm kiếm | Phím `/`, gõ tiếng Việt (có dấu hoặc không dấu) hoặc tiếng Anh: `tim`, `xuong dui`, `động mạch đùi`, `femur`. Tên tiếng Việt của ~3.950 cấu trúc được dựng từ từ điển thuật ngữ giải phẫu trong `src/atlas/vi.ts`, ưu tiên tên viết tay của gương khi có |
+| Tách riêng / Ẩn / X-quang | `I` / `H` / `X`; **Phim** (`R`): kiểu phim X-quang cộng sáng giống shader của gương |
+| Mặt cắt | Axial / coronal / sagittal, thanh trượt vị trí (cm), giữ phía bên kia |
+| Mô tả | Wikipedia **tiếng Việt** (qua liên kết ngôn ngữ của bài tiếng Anh) hoặc tiếng Anh; định nghĩa offline từ bảng thuật ngữ Z-Anatomy; mô tả song ngữ của gương cho 58 cấu trúc trùng tên |
+| AI giải thích | `POST /api/ai/explain` qua cùng proxy `dnc-llm`: tên tiếng Việt, vị trí, chức năng, liên hệ lâm sàng, cấu trúc liên quan (bấm để chuyển tới) và câu hỏi tự kiểm tra |
+| Trắc nghiệm | **Tìm** (bấm đúng cấu trúc) hoặc **Gọi tên** (4 lựa chọn), câu hỏi lấy từ các cấu trúc đang hiện, danh sách cần ôn, điểm cao nhất lưu trong trình duyệt |
+| Lưu ảnh | PNG có tên cấu trúc và ghi công dữ liệu |
+| Liên kết | `atlas.html#s=FMA9611` mở đúng cấu trúc, `#q=femur` tìm và mở, `#atlas=zanatomy` chọn bộ dữ liệu; nút sao chép liên kết; mỗi mục trong *Tập bản đồ giải phẫu* của gương có nút **3D** mở cấu trúc tương ứng |
+| Giao diện | Song ngữ Việt/Anh (dùng chung cài đặt ngôn ngữ với gương), sáng/tối, ngăn kéo hai bên trên màn hình ≤ 900px, cử chỉ chạm (một ngón xoay, hai ngón di chuyển/chụm, chạm đúp) |
+
+**Dữ liệu** (mục *Dữ liệu atlas*):
+
+- **BodyParts3D 4.3 bản gọn** (mặc định, đi kèm trong `public/atlas/bp3d43-lite/`, 16 MB, chạy offline và trên Vercel): đủ 3.210 lưới và 3.954 cấu trúc có tên, giản lược còn ~2,0 triệu tam giác (23% bản gốc) bằng meshoptimizer, vị trí lượng tử 16-bit, nén codec meshopt.
+- **BodyParts3D 4.3 đầy đủ** (192 MB, 8,6 triệu tam giác) và **Z-Anatomy** (213 MB, thêm dây chằng, bạch huyết, tên Latin) tải trực tuyến từ trang Open Anatomy Atlas khi chọn; cần GPU đời mới.
+
+Tạo lại dữ liệu gọn từ một bản build Open Anatomy Atlas (`index.json` + `meshes*.bin`):
+
+```bash
+npm run build:atlas -- --in /đường/dẫn/bp3d43 --out public/atlas/bp3d43-lite --ratio 0.14 --glossary /đường/dẫn/bp3d43/glossary.json
+```
+
+Bản build gốc có thể lấy bằng `npm run fetch-data:43` trong repo Open Anatomy Atlas, hoặc tải `index.json`, `glossary.json`, `meshes.part0..2.bin` từ `https://cognitionlabsnuc.github.io/open-anatomy-atlas/data/bp3d43/`.
 
 ## Giải phẫu tham chiếu vs theo từng người (blueprint X-MIRRO)
 
@@ -268,6 +304,7 @@ python make_synthetic_demo.py
 ## Ghi công & giấy phép dữ liệu
 
 - Mô hình giải phẫu: **BodyParts3D**, © The Database Center for Life Science, giấy phép **CC Attribution-Share Alike 2.1 Japan**. Mô hình đã được giản lược và căn chỉnh lại (như trong bản gốc).
+- Atlas giải phẫu 3D: dữ liệu **BodyParts3D 4.3**, © The Database Center for Life Science, **CC BY 4.0** (bản gọn đã giản lược lưới); định nghĩa/tên Latin từ bảng thuật ngữ **Z-Anatomy** (CC BY-SA 4.0, văn bản từ Wikipedia); giao diện và trình dựng hình dựa trên **Open Anatomy Atlas** (MIT). Chi tiết trong `THIRD-PARTY-NOTICES.md`.
 - Ý tưởng & thuật toán shader/dựng cảnh tham chiếu từ mẫu `X-Ray Mirror.html` người dùng cung cấp.
 
 ## Giới hạn y khoa

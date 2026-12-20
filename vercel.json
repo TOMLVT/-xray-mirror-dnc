@@ -6,6 +6,16 @@
   "functions": {
     "api/ai/analyze.ts": {
       "maxDuration": 60
+    },
+    "api/ai/explain.ts": {
+      "maxDuration": 60
     }
-  }
+  },
+  "redirects": [
+    {
+      "source": "/",
+      "destination": "/atlas.html",
+      "permanent": false
+    }
+  ]
 }

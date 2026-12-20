@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="vi" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#eef2f6">
+<meta name="description" content="Anatomy Atlas 3D — rotate the whole human body, peel it back layer by layer, click any structure to name it, cut CT-style sections and quiz yourself. Part of X-Ray Mirror.">
+<title>Atlas giải phẫu 3D · X-Ray Mirror</title>
+<link rel="icon" type="image/x-icon" href="./assets/logo/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="./assets/logo/dnc-favicon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="./assets/logo/dnc-logo-180.png">
+<script>
+try { var t = localStorage.getItem("xr_atlas_theme"); document.documentElement.dataset.theme = t === "dark" ? "dark" : "light"; } catch (e) {}
+</script>
+</head>
+<body>
+<div id="app" data-left="closed" data-right="closed">
+  <header class="topbar">
+    <a class="brand" href="./atlas.html" aria-label="Anatomy Atlas 3D">
+      <img src="./assets/logo/dnc-logo.png" alt="" width="955" height="1024">
+      <span class="brand-text"><b data-i18n="app.title">Anatomy Atlas 3D</b><small data-i18n="app.sub">X-Ray Mirror</small></span>
+    </a>
+
+    <button class="icon-btn only-narrow" id="btnPanels" type="button" aria-controls="sidebar" aria-expanded="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+      <span data-i18n="tool.panels">Panels</span>
+    </button>
+
+    <div class="search" role="search">
+      <input id="search" type="search" data-i18n-ph="search.placeholder" placeholder="Find a structure (press /)" autocomplete="off" spellcheck="false" aria-controls="searchResults" aria-expanded="false" aria-label="Find a structure">
+      <ul id="searchResults" class="search-results" role="listbox" hidden></ul>
+    </div>
+
+    <div class="seg" role="tablist" aria-label="Mode">
+      <button id="modeExplore" role="tab" aria-selected="true" class="on" type="button" data-i18n="mode.explore">Explore</button>
+      <button id="modeQuiz" role="tab" aria-selected="false" type="button" data-i18n="mode.quiz">Quiz</button>
+    </div>
+
+    <div class="tools">
+      <div class="seg small views" aria-label="Viewpoint">
+        <button type="button" data-view="front" data-i18n="view.front" data-i18n-title="view.frontTitle">Front</button>
+        <button type="button" data-view="back" data-i18n="view.back" data-i18n-title="view.backTitle">Back</button>
+        <button type="button" data-view="left" data-i18n="view.left" data-i18n-title="view.leftTitle">Left</button>
+        <button type="button" data-view="right" data-i18n="view.right" data-i18n-title="view.rightTitle">Right</button>
+      </div>
+      <button id="btnReset" class="icon-btn" type="button" data-i18n="tool.reset" data-i18n-title="tool.resetTitle">Reset</button>
+      <div class="menu" id="toolsMenu">
+        <button id="btnTools" class="icon-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="toolsList">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M18 7h2M4 17h2M11 17h9"/><circle cx="15.5" cy="7" r="2.2"/><circle cx="8.5" cy="17" r="2.2"/></svg>
+          <span data-i18n="tool.menu">Tools</span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <div class="menu-list" id="toolsList" role="menu" hidden>
+          <button id="btnShot" role="menuitem" type="button" data-i18n-title="tool.shotTitle">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13.3" r="3.4"/></svg><span class="mi" data-i18n="tool.shot">Save image</span>
+          </button>
+          <button id="btnData" role="menuitem" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="2.8"/><path d="M5 6v12c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8V6M5 12c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8"/></svg><span class="mi" data-i18n="tool.data">Atlas data</span>
+          </button>
+          <button id="btnAbout" role="menuitem" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg><span class="mi" data-i18n="tool.about">About</span>
+          </button>
+        </div>
+      </div>
+      <button id="btnHelp" class="icon-btn square" type="button" data-i18n-title="tool.help" aria-label="Keyboard shortcuts">?</button>
+      <div class="lang seg small" role="group" aria-label="Language">
+        <button type="button" data-lang="vi">VI</button>
+        <button type="button" data-lang="en">EN</button>
+      </div>
+      <button class="icon-btn square" id="themeToggle" type="button" aria-label="Switch theme">
+        <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 14.2A8.4 8.4 0 0 1 9.8 3.8a8.4 8.4 0 1 0 10.4 10.4z"/></svg>
+      </button>
+      <a class="icon-btn mirror-link" href="./index.html" data-i18n-title="nav.mirrorTitle">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 10l4.55-2.27A1 1 0 0 1 21 8.6v6.78a1 1 0 0 1-1.45.9L15 14"/><rect x="3" y="6" width="12" height="12" rx="2"/></svg>
+        <span data-i18n="nav.mirror">X-ray mirror</span>
+      </a>
+      <button class="icon-btn only-narrow" id="btnInfo" type="button" aria-controls="inspector" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>
+        <span data-i18n="tool.info">Details</span>
+      </button>
+    </div>
+  </header>
+
+  <aside class="sidebar" id="sidebar">
+    <nav class="tabs" role="tablist">
+      <button class="tab on" data-tab="layers" role="tab" type="button" data-i18n="tab.layers">Layers</button>
+      <button class="tab" data-tab="tree" role="tab" type="button" data-i18n="tab.tree">Structures</button>
+      <button class="tab" data-tab="sections" role="tab" type="button" data-i18n="tab.sections">Sections</button>
+    </nav>
+
+    <section class="pane" data-pane="layers">
+      <div class="view-modes" role="group" aria-labelledby="vmTitle">
+        <h3 id="vmTitle" data-i18n="vm.title">Display mode</h3>
+        <button id="btnXray" class="vmode" type="button" role="switch" aria-checked="false" data-i18n-title="tool.xrayTitle">
+          <span class="vmode-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17M5 8.5c2.5 1.2 11.5 1.2 14 0M5 15.5c2.5-1.2 11.5-1.2 14 0"/></svg></span>
+          <span class="vmode-txt"><b data-i18n="tool.xray"></b><small class="vmode-state"></small></span>
+          <span class="vmode-switch" aria-hidden="true"></span>
+        </button>
+        <button id="btnFilm" class="vmode" type="button" role="switch" aria-checked="false" data-i18n-title="tool.filmTitle">
+          <span class="vmode-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 3v18M16 3v18M4 8h4M4 13h4M4 18h4M16 8h4M16 13h4M16 18h4"/></svg></span>
+          <span class="vmode-txt"><b data-i18n="tool.film"></b><small class="vmode-state"></small></span>
+          <span class="vmode-switch" aria-hidden="true"></span>
+        </button>
+      </div>
+      <ul id="layerList" class="layer-list"></ul>
+      <div class="pane-foot">
+        <label class="check" id="mirrorToggleRow" hidden><input id="mirrorToggle" type="checkbox" class="toggle" checked> <span data-i18n="layers.mirrored">Show mirrored copies</span></label>
+        <p id="hiddenNote" class="note" hidden></p>
+        <button id="btnShowHidden" class="text-btn" type="button" data-i18n="layers.showHidden" hidden>Show hidden structures</button>
+      </div>
+    </section>
+
+    <section class="pane" data-pane="tree" hidden>
+      <div class="seg full" role="tablist" aria-label="Organise structures">
+        <button type="button" data-tree="partof" class="on" data-i18n="tree.region">By region</button>
+        <button type="button" data-tree="isa" data-i18n="tree.type">By type</button>
+      </div>
+      <ul id="tree" class="tree" role="tree"></ul>
+    </section>
+
+    <section class="pane sections" data-pane="sections" hidden>
+      <p class="note" data-i18n="sections.note">Cut the body with a plane to study cross-sections.</p>
+      <div class="radio-col" role="radiogroup" aria-label="Section plane">
+        <label><input type="radio" name="plane" value="none" checked> <span data-i18n="sections.none">No cut</span></label>
+        <label><input type="radio" name="plane" value="axial"> <span data-i18n="sections.axial">Axial</span></label>
+        <label><input type="radio" name="plane" value="coronal"> <span data-i18n="sections.coronal">Coronal</span></label>
+        <label><input type="radio" name="plane" value="sagittal"> <span data-i18n="sections.sagittal">Sagittal</span></label>
+      </div>
+      <label class="slider-label" for="planePos"><span data-i18n="sections.position">Position</span> <b id="planePosVal"></b></label>
+      <input id="planePos" type="range" min="0" max="1000" value="500" disabled>
+      <label class="check"><input id="planeFlip" type="checkbox" disabled> <span data-i18n="sections.flip">Keep the other side</span></label>
+    </section>
+  </aside>
+
+  <main class="stage" id="stage">
+    <canvas id="viewport" tabindex="0" aria-label="3D anatomy view"></canvas>
+    <div id="pin" class="pin" hidden><span></span></div>
+    <div id="hoverTip" class="hover-tip" hidden></div>
+    <div id="loading" class="loading"><span id="loadingText">Loading atlas</span><div class="bar"><div id="loadingBar"></div></div></div>
+    <p class="stage-hint" id="stageHint"></p>
+    <div class="stage-nav" role="group" data-i18n-title="nav3d.group">
+      <button id="navZoomIn" type="button" data-i18n-title="nav3d.zoomIn" aria-label="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+      <span class="nav-end" aria-hidden="true" data-i18n="nav3d.top">Head</span>
+      <input id="navHeight" type="range" min="0" max="1000" value="500" data-i18n-title="nav3d.height" aria-label="Height">
+      <span class="nav-end" aria-hidden="true" data-i18n="nav3d.bottom">Feet</span>
+      <button id="navZoomOut" type="button" data-i18n-title="nav3d.zoomOut" aria-label="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+      <button id="navFit" type="button" data-i18n-title="nav3d.fit" aria-label="Fit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    </div>
+    <div class="scrim" id="scrim" hidden></div>
+  </main>
+
+  <div class="insp-resizer" id="inspResizer" role="separator" aria-orientation="vertical" tabindex="0" aria-controls="inspector" data-i18n-title="insp.resize" aria-label="Resize panel"></div>
+  <aside class="inspector" id="inspector">
+    <div id="inspectEmpty" class="empty">
+      <div class="empty-hero">
+        <p data-i18n="insp.emptyLead"></p>
+      </div>
+      <ul class="tips">
+        <li><span class="tip-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></span><div><b data-i18n="tip.search.t"></b><span data-i18n="tip.search.d"></span></div><kbd>/</kbd></li>
+        <li><span class="tip-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg></span><div><b data-i18n="tip.layers.t"></b><span data-i18n="tip.layers.d"></span></div></li>
+        <li><span class="tip-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12h16" stroke-dasharray="2 2"/></svg></span><div><b data-i18n="tip.sections.t"></b><span data-i18n="tip.sections.d"></span></div></li>
+        <li><span class="tip-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17M5 8.5c2.5 1.2 11.5 1.2 14 0M5 15.5c2.5-1.2 11.5-1.2 14 0"/></svg></span><div><b data-i18n="tip.xray.t"></b><span data-i18n="tip.xray.d"></span></div><kbd>X</kbd></li>
+        <li><span class="tip-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11.5l2.2 2.2L15.5 9.4"/><rect x="4" y="4" width="16" height="16" rx="3"/></svg></span><div><b data-i18n="tip.quiz.t"></b><span data-i18n="tip.quiz.d"></span></div></li>
+      </ul>
+      <section class="quick">
+        <h3 data-i18n="insp.quick">Quick start</h3>
+        <div class="chips">
+          <button type="button" class="chip" data-go="FMA7088" data-i18n="quick.heart"></button>
+          <button type="button" class="chip" data-go="FMA50801" data-i18n="quick.brain"></button>
+          <button type="button" class="chip" data-go="FMA7309" data-i18n="quick.lung"></button>
+          <button type="button" class="chip" data-go="FMA7197" data-i18n="quick.liver"></button>
+          <button type="button" class="chip" data-go="FMA7203" data-i18n="quick.kidney"></button>
+          <button type="button" class="chip" data-go="FMA7148" data-i18n="quick.stomach"></button>
+          <button type="button" class="chip" data-go="FMA46565" data-i18n="quick.skull"></button>
+          <button type="button" class="chip" data-go="FMA9611" data-i18n="quick.femur"></button>
+        </div>
+      </section>
+    </div>
+
+    <article id="tag" class="tag" hidden>
+      <div class="tag-hole" aria-hidden="true"></div>
+      <h2 id="tagName"></h2>
+      <p id="tagLocal" class="tag-local" hidden></p>
+      <p id="tagLatin" class="tag-latin" hidden></p>
+      <p id="tagId" class="tag-id"></p>
+      <p id="tagNote" class="tag-note" hidden></p>
+      <p class="tag-cat"><span id="tagSwatch" class="swatch"></span><span id="tagCat"></span><span id="tagCount"></span></p>
+      <ol id="tagPath" class="tag-path" aria-label="Location in the body"></ol>
+      <div class="tag-actions">
+        <button id="actFocus" type="button" data-i18n="insp.focus" data-i18n-title="insp.focusTitle">Focus</button>
+        <button id="actIsolate" type="button" data-i18n="insp.isolate" data-i18n-title="insp.isolateTitle">Isolate</button>
+        <button id="actHide" type="button" data-i18n="insp.hide" data-i18n-title="insp.hideTitle">Hide</button>
+        <button id="actLink" type="button" class="link-btn" data-i18n-title="insp.copyLink" aria-label="Copy link">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>
+        </button>
+      </div>
+    </article>
+
+    <section id="mirrorRef" class="mirror-ref" hidden>
+      <h3><span data-i18n="insp.mirrorRef">In the X-ray mirror</span></h3>
+      <p id="mirrorRefText"></p>
+    </section>
+
+    <section id="wiki" class="wiki" hidden>
+      <img id="wikiImg" alt="" hidden>
+      <p id="wikiText"></p>
+      <a id="wikiLink" href="#" target="_blank" rel="noopener"></a>
+      <p id="wikiSource" class="note"></p>
+    </section>
+
+    <section id="ai" class="ai" hidden>
+      <div class="ai-head">
+        <h3 data-i18n="ai.title">AI explanation</h3>
+        <button id="aiBtn" type="button" class="primary small">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
+          <span data-i18n="ai.button">Explain with AI</span>
+        </button>
+      </div>
+      <div id="aiOut" class="ai-out" aria-live="polite"></div>
+    </section>
+
+    <section id="quiz" class="quiz" hidden>
+      <div id="quizSetup">
+        <h2 data-i18n="quiz.title">Test yourself</h2>
+        <p class="note" data-i18n="quiz.note">Questions come from the structures currently visible.</p>
+        <div class="radio-col" role="radiogroup" aria-label="Question type">
+          <label><input type="radio" name="qtype" value="find" checked> <span data-i18n="quiz.find">Find it</span></label>
+          <label><input type="radio" name="qtype" value="name"> <span data-i18n="quiz.name">Name it</span></label>
+        </div>
+        <label class="slider-label" for="qcount" data-i18n="quiz.count">Questions</label>
+        <select id="qcount"><option>10</option><option selected>20</option><option>40</option></select>
+        <button id="quizStart" class="primary" type="button" data-i18n="quiz.start">Start quiz</button>
+        <p id="quizBest" class="note"></p>
+        <p id="quizSetupMsg" class="note warn"></p>
+      </div>
+      <div id="quizRun" hidden>
+        <p id="quizProgress" class="quiz-progress"></p>
+        <div class="quiz-meter"><i id="quizMeter"></i></div>
+        <h2 id="quizPrompt"></h2>
+        <div id="quizOptions" class="quiz-options"></div>
+        <p id="quizFeedback" class="quiz-feedback" aria-live="polite"></p>
+        <div class="quiz-row">
+          <button id="quizNext" class="primary" type="button" hidden></button>
+          <button id="quizSkip" type="button" data-i18n="quiz.skip">Skip</button>
+          <button id="quizStop" type="button" data-i18n="quiz.stop">End quiz</button>
+        </div>
+      </div>
+      <div id="quizDone" hidden>
+        <h2 id="quizScore"></h2>
+        <p id="quizBestDone" class="note"></p>
+        <p class="note" data-i18n="quiz.review">Structures to review:</p>
+        <ul id="quizMissed" class="missed"></ul>
+        <button id="quizAgain" class="primary" type="button" data-i18n="quiz.again">Try again</button>
+      </div>
+    </section>
+  </aside>
+
+  <footer class="statusbar">
+    <span id="statusAttr" class="attr"></span>
+    <button id="statusLab" class="text-btn lab-credit" type="button" data-i18n="status.made">DNC · Trường Đại học Nam Cần Thơ - Lưu Vĩ Thuận</button>
+  </footer>
+</div>
+
+<dialog id="dataDialog">
+  <form method="dialog" class="dialog-body">
+    <h2 data-i18n="data.title">Anatomical data</h2>
+    <p class="note" data-i18n="data.lead"></p>
+    <ul id="atlasList" class="atlas-list"></ul>
+    <p id="dlError" class="note warn"></p>
+    <div class="dialog-close"><button value="close" data-i18n="data.close">Close</button></div>
+  </form>
+</dialog>
+
+<dialog id="aboutDialog" class="about">
+  <form method="dialog" class="dialog-body">
+    <img class="about-logo" src="./assets/logo/dnc-logo.png" alt="DNC — Nam Can Tho University" width="955" height="1024">
+    <h2 data-i18n="about.title">About</h2>
+    <p data-i18n="about.text"></p>
+    <dl class="about-contact">
+      <dt data-i18n="about.based">Based on</dt><dd><a href="https://github.com/CognitionLabSNUC/open-anatomy-atlas" target="_blank" rel="noopener" data-i18n="about.basedValue">Open Anatomy Atlas</a></dd>
+      <dt data-i18n="about.data">Anatomical data</dt><dd id="aboutData"></dd>
+    </dl>
+    <p class="note" data-i18n="about.licence"></p>
+    <div class="dialog-close"><button value="close" data-i18n="data.close">Close</button></div>
+  </form>
+</dialog>
+
+<dialog id="helpDialog">
+  <form method="dialog" class="dialog-body">
+    <h2 data-i18n="help.title">Keyboard shortcuts</h2>
+    <dl class="keys">
+      <dt>/</dt><dd data-i18n="help.search">Find a structure</dd>
+      <dt>F</dt><dd data-i18n="help.focus">Focus the selection</dd>
+      <dt>I</dt><dd data-i18n="help.isolate">Isolate the selection</dd>
+      <dt>H</dt><dd data-i18n="help.hide">Hide the selection</dd>
+      <dt>A</dt><dd data-i18n="help.reset">Show everything, reset view</dd>
+      <dt>X</dt><dd data-i18n="help.xray">Toggle X-ray</dd>
+      <dt>R</dt><dd data-i18n="help.film">Toggle film look</dd>
+      <dt>← →</dt><dd data-i18n="help.spin">Spin the body</dd>
+      <dt>↑ ↓</dt><dd data-i18n="help.slide">Move up or down the body</dd>
+      <dt>+ −</dt><dd data-i18n="help.zoom">Zoom in or out</dd>
+      <dt>1 2 3 4</dt><dd data-i18n="help.views">Front, back, left, right views</dd>
+      <dt>Esc</dt><dd data-i18n="help.esc">Clear the selection</dd>
+    </dl>
+    <div class="dialog-close"><button value="close" data-i18n="data.close">Close</button></div>
+  </form>
+</dialog>
+
+<script type="module" src="./src/atlas/main.ts"></script>
+</body>
+</html>

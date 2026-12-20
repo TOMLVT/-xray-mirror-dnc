@@ -1,0 +1,188 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { ATLAS_GROUPS, HAND_STRUCTURE, STRUCTURES } from "../src/core/anatomy";
+import { NOT_IN_ATLAS, atlasHref, atlasQuery, mirrorEntry, structureKey } from "../src/atlas/mirrorLink";
+import { foldVi, viName } from "../src/atlas/vi";
+import { Atlas, baseName, elementColor, hash01, sectionPlane, shuffle, type AtlasIndex } from "../src/atlas/model";
+
+const index = JSON.parse(readFileSync(new URL("../public/atlas/bp3d43-lite/index.json", import.meta.url), "utf8")) as AtlasIndex & {
+  format: string;
+  buffers: { codec: string };
+};
+const atlas = new Atlas(index);
+
+function rng(seed: number): () => number {
+  let s = seed;
+  return () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
+}
+
+describe("bundled compact atlas", () => {
+  it("keeps every BodyParts3D 4.3 mesh and named structure", () => {
+    expect(index.format).toBe("xray-atlas-lite/1");
+    expect(index.buffers.codec).toBe("meshopt");
+    expect(atlas.elements).toHaveLength(3210);
+    expect(atlas.concepts).toHaveLength(3954);
+    expect(index.counts.triangles).toBeLessThan(index.counts.sourceTriangles!);
+  });
+
+  it("lays meshes out back to back in the index buffer", () => {
+    let next = 0;
+    for (const e of atlas.elements) {
+      expect(e.o).toBe(next);
+      expect(e.n % 3).toBe(0);
+      next += e.n;
+    }
+    expect(next).toBe(index.counts.triangles * 3);
+  });
+
+  it("counts meshes per layer", () => {
+    expect(atlas.catCount.bone).toBe(379);
+    expect(atlas.catCount.muscle).toBe(430);
+  });
+});
+
+describe("Atlas queries", () => {
+  it("ranks an exact name first in search", () => {
+    const [first] = atlas.search("femur");
+    expect(atlas.displayName(first)).toBe("Femur");
+    expect(atlas.search("")).toEqual([]);
+    expect(atlas.search("left coronary").length).toBeGreaterThan(0);
+  });
+
+  it("builds a readable part-of breadcrumb ending at the structure", () => {
+    const femur = atlas.search("femur")[0];
+    const path = atlas.breadcrumb(femur);
+    expect(path[path.length - 1]).toBe(femur);
+    expect(path.length).toBeLessThanOrEqual(6);
+    expect(path.map((p) => atlas.concepts[p].name)).not.toContain("anatomical entity");
+  });
+
+  it("finds concepts by FMA id and reports the id", () => {
+    const ci = atlas.findById("FMA9611");
+    expect(ci).toBeGreaterThanOrEqual(0);
+    expect(atlas.fmaId(ci)).toBe("9611");
+    expect(atlas.categoryOf(ci)).toBe("bone");
+  });
+
+  it("only quizzes on fully visible, specific structures", () => {
+    const all = new Uint8Array(atlas.elements.length).fill(1);
+    const pool = atlas.quizPool(all);
+    expect(pool.length).toBeGreaterThan(500);
+    for (const ci of pool.slice(0, 200)) expect(atlas.concepts[ci].el.length).toBeLessThanOrEqual(4);
+    const bonesOnly = Uint8Array.from(atlas.elements, (e) => (e.t === "bone" ? 1 : 0));
+    for (const ci of atlas.quizPool(bonesOnly)) expect(atlas.concepts[ci].el.every((e) => atlas.elements[e].t === "bone")).toBe(true);
+  });
+
+  it("picks three distinct distractors that are not the answer", () => {
+    const pool = atlas.quizPool(new Uint8Array(atlas.elements.length).fill(1));
+    const target = pool[10];
+    const d = atlas.quizDistractors(target, pool, rng(7));
+    expect(d).toHaveLength(3);
+    expect(new Set(d).size).toBe(3);
+    expect(d).not.toContain(target);
+  });
+});
+
+describe("helpers", () => {
+  it("strips side words for lookups", () => {
+    expect(baseName("Left  Femur")).toBe("femur");
+    expect(baseName("right lung ( )")).toBe("lung");
+  });
+
+  it("varies colours deterministically within a layer", () => {
+    expect(hash01("FJ1")).toBe(hash01("FJ1"));
+    const c = elementColor(atlas, 0);
+    expect(c.every((v) => v >= 0 && v <= 1)).toBe(true);
+  });
+
+  it("places section planes inside the body box", () => {
+    const b = [-0.3, 0, -0.15, 0.3, 1.7, 0.15];
+    expect(sectionPlane("axial", b, 0.5, false)).toEqual([0, 1, 0, -0.85]);
+    expect(sectionPlane("sagittal", b, 0, true)).toEqual([-1, 0, 0, -0.3]);
+    expect(sectionPlane("coronal", b, 2, false)[3]).toBeCloseTo(-0.15);
+  });
+
+  it("shuffles in place without losing items", () => {
+    expect(shuffle([1, 2, 3, 4, 5], rng(3)).sort()).toEqual([1, 2, 3, 4, 5]);
+  });
+});
+
+describe("mirror <-> atlas links", () => {
+  it("normalises labels to comparable keys", () => {
+    expect(structureKey("Zygomatic bone (cheekbone)")).toBe("zygomatic bone");
+    expect(structureKey("Lung (left)")).toBe("lung");
+    expect(structureKey("Cervical vertebrae")).toBe("cervical vertebra");
+    expect(atlasHref("Femur")).toBe("./atlas.html#q=femur");
+  });
+
+  it("finds the mirror's Vietnamese entry for atlas names", () => {
+    expect(mirrorEntry("left femur")?.name.vi).toBe("Xương đùi");
+    expect(mirrorEntry("heart")).not.toBeNull();
+  });
+
+  it("every linked mirror structure opens something in the atlas", () => {
+    const labels = [...ATLAS_GROUPS.flatMap((g) => g.labels), HAND_STRUCTURE.name.en].filter((l) => STRUCTURES[l] || l === HAND_STRUCTURE.name.en);
+    const broken = labels.filter((l) => {
+      const q = atlasQuery(l);
+      return q !== null && atlas.search(q, 1).length === 0;
+    });
+    expect(broken).toEqual([]);
+    expect(labels.filter((l) => atlasQuery(l) !== null).length).toBeGreaterThan(50);
+  });
+
+  it("structures marked as not in the atlas really are absent", () => {
+    for (const l of NOT_IN_ATLAS) expect(atlas.search(structureKey(l), 1)).toEqual([]);
+    expect(atlasHref("Coccyx")).toBeNull();
+  });
+
+  it("maps BodyParts3D spellings back to the mirror's entries", () => {
+    expect(mirrorEntry("intervertebral disk")).not.toBeNull();
+    expect(mirrorEntry("left adrenal gland")).not.toBeNull();
+  });
+});
+
+describe("Vietnamese names and search", () => {
+  const top = (q: string): string => atlas.concepts[atlas.search(q, 1)[0]]?.name ?? "";
+
+  it("builds Vietnamese names in Vietnamese word order", () => {
+    expect(viName("Left femoral artery").text).toBe("Động mạch đùi trái");
+    expect(viName("Head of femur", "bone").text).toBe("Đầu xương đùi");
+    expect(viName("Right external oblique", "muscle").text).toBe("Cơ chéo ngoài phải");
+    expect(viName("Flexor digitorum profundus", "muscle").text).toBe("Cơ gấp các ngón sâu");
+    expect(viName("Molar tooth").text).toBe("Răng hàm");
+    expect(viName("Fourth ventricle", "nervous").text).toBe("Não thất thứ tư");
+  });
+
+  it("translates nearly every structure in the bundled atlas", () => {
+    const real = atlas.concepts.map((c, i) => [c, i] as const).filter(([c]) => !c.synthetic);
+    const full = real.filter(([, i]) => atlas.viComplete[i]).length;
+    expect(full / real.length).toBeGreaterThan(0.99);
+  });
+
+  it("folds accents so queries work with or without them", () => {
+    expect(foldVi("Động mạch đùi")).toBe("dong mach dui");
+    expect(top("xương đùi")).toBe(top("xuong dui"));
+  });
+
+  it("finds organs by their Vietnamese names", () => {
+    expect(top("tim")).toBe("heart");
+    expect(top("gan")).toBe("liver");
+    expect(top("thận")).toBe("kidney");
+    expect(top("não")).toBe("brain");
+    expect(top("xương đùi")).toBe("femur");
+    expect(top("dong mach chu")).toBe("aorta");
+    expect(top("tủy sống")).toBe("spinal cord");
+  });
+
+  it("keeps accents apart when they are typed", () => {
+    // "cơ" (muscle) must not rank the neck ("cổ") first.
+    expect(atlas.categoryOf(atlas.search("cơ", 1)[0])).toBe("muscle");
+  });
+
+  it("still finds structures by English name", () => {
+    expect(top("heart")).toBe("heart");
+    expect(top("femoral artery")).toBe("femoral artery");
+    expect(atlas.matchesEnglish(atlas.search("femur", 1)[0], "femur")).toBe(true);
+    expect(atlas.matchesEnglish(atlas.search("xương đùi", 1)[0], "xương đùi")).toBe(false);
+  });
+});

@@ -1,0 +1,370 @@
+// Read-only queries over a loaded anatomy atlas (names, trees, search, boxes,
+// quiz pools). Data format "open-anatomy-atlas/1" / "xray-atlas-lite/1".
+// Ported to TypeScript from Open Anatomy Atlas (MIT, Cognition Lab SNU Chennai).
+
+import { foldVi, viName } from "./vi";
+
+export type Rgb = [number, number, number];
+export type TreeKind = "partof" | "isa";
+
+export interface AtlasCategory {
+  label: string;
+  color: Rgb;
+}
+
+export interface AtlasElement {
+  /** Source mesh key, e.g. FJ1228 (BodyParts3D). */
+  k: string;
+  /** Most specific concept this mesh belongs to. */
+  c: number;
+  /** Category (layer) key. */
+  t: string;
+  /** First index (in indices) and index count. */
+  o: number;
+  n: number;
+  /** Bounding box [minx, miny, minz, maxx, maxy, maxz] in metres. */
+  b: number[];
+  /** Mirror copy added by the atlas builder. */
+  m?: 1;
+}
+
+export interface GlossaryDefinition {
+  text: string;
+  url?: string;
+}
+
+export interface AtlasConcept {
+  id: string;
+  name: string;
+  side?: string;
+  pp: number[];
+  pc: number[];
+  ip: number[];
+  ic: number[];
+  el: number[];
+  synthetic?: boolean;
+  orphan?: boolean;
+  mirrored?: boolean;
+  la?: string;
+  def?: GlossaryDefinition;
+}
+
+export interface AtlasCounts {
+  elements: number;
+  concepts: number;
+  triangles: number;
+  vertices: number;
+  mirrored?: number;
+  sourceTriangles?: number;
+}
+
+export interface AtlasIndex {
+  format: string;
+  source?: string;
+  name: string;
+  version: string;
+  variant?: string;
+  attribution?: string;
+  license?: string;
+  licenseUrl?: string;
+  sourceUrl?: string;
+  notes?: string[];
+  categories?: Record<string, AtlasCategory>;
+  bbox: number[];
+  counts: AtlasCounts;
+  elements: AtlasElement[];
+  concepts: AtlasConcept[];
+  roots: { partof?: number[]; isa?: number[] };
+  demo?: boolean;
+}
+
+export interface GlossaryEntry {
+  la?: string;
+  def?: GlossaryDefinition;
+}
+
+export const DEFAULT_CATEGORIES: Record<string, AtlasCategory> = {
+  bone: { label: "Bones & teeth", color: [0.89, 0.86, 0.78] },
+  cartilage: { label: "Cartilage & discs", color: [0.66, 0.8, 0.86] },
+  ligament: { label: "Ligaments & joints", color: [0.8, 0.77, 0.58] },
+  muscle: { label: "Muscles & tendons", color: [0.72, 0.24, 0.22] },
+  artery: { label: "Arteries", color: [0.85, 0.12, 0.13] },
+  vein: { label: "Veins", color: [0.22, 0.34, 0.78] },
+  nervous: { label: "Nervous system", color: [0.95, 0.82, 0.32] },
+  organ: { label: "Organs & viscera", color: [0.8, 0.5, 0.52] },
+  skin: { label: "Skin", color: [0.92, 0.75, 0.64] },
+  fascia: { label: "Fasciae", color: [0.86, 0.84, 0.7] },
+  lymph: { label: "Lymphatic system", color: [0.45, 0.74, 0.42] },
+};
+
+/** Layers that cover everything else start switched off. */
+export const HIDDEN_BY_DEFAULT: ReadonlySet<string> = new Set(["skin", "fascia"]);
+
+// Upper-ontology classes ("anatomical entity", "organ zone" ...) tell a learner nothing.
+const GENERIC_CLASS =
+  /^(anatomical entity|physical anatomical entity|material anatomical entity|immaterial anatomical entity|anatomical structure|anatomical set|anatomical cluster|cardinal organ part|cardinal body part|organ region|organ zone|organ component|organ part|organ segment|segment of organ|zone of .*|region of organ.*|subdivision of .*|portion of tissue|body part|set of .*organs?)$/;
+
+/** Name without side words, used to look a structure up in glossaries and encyclopaedias. */
+export function baseName(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/\b(left|right)\b/g, " ")
+    .replace(/\(\s*\)/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Deterministic 0..1 hash (FNV-1a) used to vary colours between neighbouring meshes. */
+export function hash01(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0) / 4294967295;
+}
+
+/** Display colour of one mesh: its layer colour with a small per-mesh variation. */
+export function elementColor(atlas: Atlas, i: number): Rgb {
+  const e = atlas.elements[i];
+  const base = (atlas.categories[e.t] ?? atlas.categories.organ ?? DEFAULT_CATEGORIES.organ).color;
+  const spread = e.t === "artery" || e.t === "vein" || e.t === "nervous" ? 0.06 : 0.13;
+  const f = 1 - spread + 2 * spread * hash01(e.k);
+  return [Math.min(1, base[0] * f), Math.min(1, base[1] * f), Math.min(1, base[2] * f)];
+}
+
+export class Atlas {
+  readonly index: AtlasIndex;
+  readonly elements: AtlasElement[];
+  readonly concepts: AtlasConcept[];
+  readonly categories: Record<string, AtlasCategory>;
+  readonly catCount: Record<string, number> = {};
+  glossary: Record<string, GlossaryEntry> | null = null;
+  private readonly lower: string[];
+  /** Vietnamese names built from the English ones (see vi.ts), and whether each is a full translation. */
+  readonly viNames: string[];
+  readonly viComplete: boolean[];
+  /** Everything a concept can be found by, folded (no accents), as separate words. */
+  private readonly words: string[][];
+  private readonly viLower: string[];
+
+  constructor(index: AtlasIndex) {
+    this.index = index;
+    this.elements = index.elements;
+    this.concepts = index.concepts;
+    this.categories = index.categories ?? DEFAULT_CATEGORIES;
+    this.lower = this.concepts.map((c) => (c.side ? `${c.name} (${c.side})` : c.name).toLowerCase());
+    for (const e of this.elements) this.catCount[e.t] = (this.catCount[e.t] ?? 0) + 1;
+    const vi = this.concepts.map((c, ci) => viName(c.name, c.el.length ? this.categoryOf(ci) : undefined));
+    this.viNames = vi.map((v) => v.text);
+    this.viComplete = vi.map((v) => v.complete);
+    this.viLower = this.viNames.map((v) => v.toLowerCase());
+    this.words = this.concepts.map((_, ci) => splitWords(`${this.lower[ci]} ${this.viLower[ci]}`));
+  }
+
+  /** Extra names to find a concept by, e.g. the mirror's hand-written Vietnamese name. */
+  addAliases(ci: number, names: string[]): void {
+    const extra = names.filter(Boolean).map((n) => n.toLowerCase());
+    if (!extra.length) return;
+    this.viLower[ci] = [this.viLower[ci], ...extra].join(" | ");
+    this.words[ci] = splitWords(`${this.lower[ci]} ${this.viLower[ci]}`);
+  }
+
+  get isDemo(): boolean {
+    return Boolean(this.index.demo);
+  }
+
+  conceptOf(el: number): number {
+    return this.elements[el].c;
+  }
+
+  displayName(ci: number): string {
+    const c = this.concepts[ci];
+    const n = c.side ? `${c.name} (${c.side})` : c.name;
+    return n.charAt(0).toUpperCase() + n.slice(1);
+  }
+
+  /** Latin name and definition: from the atlas itself (Z-Anatomy) or from the glossary. */
+  glossaryOf(ci: number): GlossaryEntry | null {
+    const c = this.concepts[ci];
+    if (c.la || c.def) return { la: c.la, def: c.def };
+    if (!this.glossary) return null;
+    return this.glossary[baseName(c.name)] ?? null;
+  }
+
+  /** Why a mesh might not be a direct measurement. */
+  mirrorNote(ci: number): "copy" | "source" | null {
+    const c = this.concepts[ci];
+    if (c.mirrored) return "copy";
+    if (c.el.length && c.el.every((e) => /^FJ\d+M$/.test(this.elements[e].k))) return "source";
+    return null;
+  }
+
+  fmaId(ci: number): string | null {
+    const m = /^FMA(\d+)$/.exec(this.concepts[ci].id);
+    return m ? m[1] : null;
+  }
+
+  /** Concept index by its id (e.g. "FMA24474"), or -1. */
+  findById(id: string): number {
+    return this.concepts.findIndex((c) => c.id === id);
+  }
+
+  /** Most common category among a concept's meshes. */
+  categoryOf(ci: number): string {
+    const count: Record<string, number> = {};
+    for (const e of this.concepts[ci].el) {
+      const t = this.elements[e].t;
+      count[t] = (count[t] ?? 0) + 1;
+    }
+    return Object.entries(count).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "organ";
+  }
+
+  bbox(elList: Iterable<number>): number[] | null {
+    const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    for (const e of elList) {
+      const eb = this.elements[e].b;
+      for (let a = 0; a < 3; a++) {
+        if (eb[a] < b[a]) b[a] = eb[a];
+        if (eb[a + 3] > b[a + 3]) b[a + 3] = eb[a + 3];
+      }
+    }
+    return b[0] === Infinity ? null : b;
+  }
+
+  roots(tree: TreeKind): number[] {
+    return this.sortByName(this.index.roots[tree] ?? []);
+  }
+
+  children(ci: number, tree: TreeKind): number[] {
+    return this.sortByName(this.concepts[ci][tree === "isa" ? "ic" : "pc"]);
+  }
+
+  parents(ci: number, tree: TreeKind): number[] {
+    return this.concepts[ci][tree === "isa" ? "ip" : "pp"];
+  }
+
+  sortByName(list: number[]): number[] {
+    return list.slice().sort((a, b) => this.lower[a].localeCompare(this.lower[b]));
+  }
+
+  /** Path from a root down to ci, following the most specific parent each step. */
+  breadcrumb(ci: number, tree: TreeKind = "partof"): number[] {
+    const walk = (t: TreeKind): number[] => {
+      const path = [ci];
+      const seen = new Set([ci]);
+      let cur = ci;
+      for (let i = 0; i < 16; i++) {
+        const ps = this.parents(cur, t).filter((p) => !seen.has(p) && !this.concepts[p].synthetic);
+        if (!ps.length) break;
+        ps.sort((a, b) => this.concepts[a].el.length - this.concepts[b].el.length);
+        cur = ps[0];
+        seen.add(cur);
+        path.unshift(cur);
+      }
+      return path;
+    };
+    // Prefer "where it is" (part-of); use the type hierarchy only when nothing else exists.
+    let path = walk(tree);
+    if (path.length === 1 && tree === "partof") path = walk("isa");
+    path = path.filter((p, i) => i === path.length - 1 || !GENERIC_CLASS.test(this.concepts[p].name.toLowerCase()));
+    return path.length > 6 ? path.slice(-6) : path;
+  }
+
+  /** Every term must appear in the name; names starting with the first term rank first. */
+  /**
+   * Concepts matching a query in English or Vietnamese, with or without accents: every query word
+   * must start a word of the name ("dong mach dui", "động mạch đùi" and "femoral artery" all work).
+   * Best first: whole-name matches, then names that start with the query, then shorter names.
+   */
+  search(q: string, limit = 60): number[] {
+    const raw = q.toLowerCase().replace(/\s+/g, " ").trim();
+    const folded = foldVi(raw);
+    const terms = splitWords(raw);
+    if (!terms.length) return [];
+    const accented = raw !== folded; // typed with Vietnamese accents: prefer exact-accent matches
+    const rank = (s: string): number =>
+      s === folded || s.split(" | ").includes(folded)
+        ? -2000
+        : s.startsWith(folded) || s.includes(" | " + folded)
+          ? -1000
+          : s.includes(" " + folded)
+            ? -500
+            : 0;
+    const out: [number, number][] = [];
+    for (let i = 0; i < this.words.length; i++) {
+      if (this.concepts[i].synthetic) continue;
+      const w = this.words[i];
+      const en = this.lower[i];
+      // Long English fragments may sit inside a word ("carotid" in "thyrocarotid"), as before.
+      if (!terms.every((t) => w.some((x) => x.startsWith(t)) || (t.length >= 4 && en.includes(t)))) continue;
+      const vl = this.viLower[i];
+      let score = Math.min(en.length, vl.split(" | ")[0].length || Infinity);
+      // With accents typed, the Vietnamese name only counts when the accents agree ("cơ" is not "cổ").
+      const viOk = !accented || vl.includes(raw);
+      const r = Math.min(rank(foldVi(en)), viOk ? rank(foldVi(vl)) : 0);
+      score += r;
+      // Prefer specific structures over big groups, unless the group is exactly what was asked for.
+      if (r > -2000 && this.concepts[i].el.length > 40) score += 400;
+      if (vl.includes(raw)) score -= 300; // exact spelling first: "gan" is liver before "gân"
+      else if (accented) score += 200;
+      out.push([score, i]);
+    }
+    out.sort((a, b) => a[0] - b[0]);
+    return out.slice(0, limit).map((x) => x[1]);
+  }
+
+  /** Whether a query matches the English name (otherwise it matched the Vietnamese one). */
+  matchesEnglish(ci: number, q: string): boolean {
+    const en = splitWords(this.lower[ci]);
+    return splitWords(q).every((t) => en.some((x) => x.startsWith(t)) || (t.length >= 4 && this.lower[ci].includes(t)));
+  }
+
+  /** Concepts that make good quiz questions among the currently visible meshes. */
+  quizPool(visible: ArrayLike<number>): number[] {
+    const out: number[] = [];
+    this.concepts.forEach((c, ci) => {
+      if (c.synthetic || c.orphan || !c.el.length || c.el.length > 4) return;
+      if (/\bskin\b/i.test(c.name) || /^FJ\d+$/.test(c.name)) return;
+      if (!c.el.every((e) => visible[e])) return;
+      if (!c.el.some((e) => this.elements[e].c === ci)) return; // only the most specific names
+      out.push(ci);
+    });
+    return out;
+  }
+
+  /** Three distractors for a "name it" question, preferring the same layer. */
+  quizDistractors(target: number, pool: number[], rand: () => number = Math.random): number[] {
+    const cat = this.categoryOf(target);
+    const others = pool.filter((c) => c !== target && baseName(this.concepts[c].name) !== baseName(this.concepts[target].name));
+    const pick = shuffle(others.filter((c) => this.categoryOf(c) === cat), rand).slice(0, 3);
+    for (const c of shuffle(others.slice(), rand)) {
+      if (pick.length >= 3) break;
+      if (!pick.includes(c)) pick.push(c);
+    }
+    return pick;
+  }
+}
+
+export function shuffle<T>(a: T[], rand: () => number = Math.random): T[] {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+/** Clip plane [nx, ny, nz, d] for a section through the body box (t in 0..1). */
+export function sectionPlane(kind: "axial" | "coronal" | "sagittal", bbox: number[], t: number, flip: boolean): [number, number, number, number] {
+  const axis = { axial: 1, coronal: 2, sagittal: 0 }[kind];
+  const pos = bbox[axis] + (bbox[axis + 3] - bbox[axis]) * Math.max(0, Math.min(1, t));
+  const s = flip ? -1 : 1;
+  const n: [number, number, number, number] = [0, 0, 0, -s * pos];
+  n[axis] = s;
+  return n;
+}
+
+/** Folded words of a text: "Động mạch đùi (left)" -> ["dong", "mach", "dui", "left"]. */
+function splitWords(s: string): string[] {
+  return foldVi(s).split(/[^a-z0-9]+/).filter(Boolean);
+}

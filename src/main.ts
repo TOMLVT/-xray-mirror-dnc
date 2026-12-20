@@ -21,6 +21,7 @@ import {
   type ViewTransform,
 } from "./core/viewZoom";
 import { ORGAN_BY_ID } from "./core/organs";
+import { atlasHref } from "./atlas/mirrorLink";
 import { ATLAS_GROUPS, HAND_STRUCTURE, LAYER_COLORS, STRUCTURES, structureName } from "./core/anatomy";
 import {
   applySettingsPatch,
@@ -74,7 +75,6 @@ const shadeCanvas = $<HTMLCanvasElement>("shade");
 const hudCanvas = $<HTMLCanvasElement>("hud");
 const intro = $<HTMLDivElement>("intro");
 const startBtn = $<HTMLButtonElement>("start");
-const demoBtn = $<HTMLButtonElement>("demoBtn");
 const statusEl = $<HTMLDivElement>("status");
 const statusPanel = statusEl.closest(".status-panel") as HTMLElement;
 const dataEl = $<HTMLPreElement>("data");
@@ -786,6 +786,16 @@ function renderAtlas(): void {
       const desc = document.createElement("span");
       desc.textContent = entry.desc[locale];
       item.append(name, desc);
+      const href = atlasHref(entry.name.en);
+      if (href) {
+        const view3d = document.createElement("a");
+        view3d.className = "atlas3d-mini";
+        view3d.href = href;
+        view3d.textContent = "3D";
+        view3d.title = t(locale, "atlas3d.view");
+        view3d.setAttribute("aria-label", `${t(locale, "atlas3d.view")}: ${entry.name[locale]}`);
+        item.append(view3d);
+      }
       list.append(item);
     }
     section.append(list);
@@ -1772,9 +1782,6 @@ function bindControls(): void {
   }
   startBtn.addEventListener("click", () => {
     void startCamera();
-  });
-  demoBtn.addEventListener("click", () => {
-    void startDemo();
   });
   initStageZoom();
   $<HTMLButtonElement>("stopBtn").addEventListener("click", () => {

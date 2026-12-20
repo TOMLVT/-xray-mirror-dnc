@@ -12,6 +12,22 @@ Creative Commons Attribution-Share Alike 2.1 Japan.
 - The body skeleton below the head (`src/engine/bodyGeometry.ts`) is procedural and written for
   this project from textbook adult proportions; it is not derived from BodyParts3D.
 
+## Anatomy Atlas 3D (`atlas.html`)
+
+- `public/atlas/bp3d43-lite/index.json`, `meshes.bin` — derived from **BodyParts3D 4.3**,
+  © The Database Center for Life Science, licensed under Creative Commons Attribution 4.0
+  International (https://creativecommons.org/licenses/by/4.0/). Source: https://lifesciencedb.jp/bp3d/ ,
+  as packaged by Open Anatomy Atlas. Changes: meshes simplified with meshoptimizer to about 23% of
+  the triangles, positions quantised to 16 bits and normals to 8 bits; names, FMA IDs and hierarchy unchanged.
+- `public/atlas/bp3d43-lite/glossary.json` — Latin names and definitions from the **Z-Anatomy** glossary,
+  CC BY-SA 4.0; definition texts come from Wikipedia (CC BY-SA) and link to their source articles.
+- The full-resolution BodyParts3D 4.3 (CC BY 4.0) and Z-Anatomy (CC BY-SA 4.0, commercial-safe build)
+  atlases are not bundled; they are streamed on request from https://cognitionlabsnuc.github.io/open-anatomy-atlas/ .
+- Descriptions shown in the inspector are fetched live from Wikipedia (CC BY-SA) and link to their article.
+- The atlas renderer, data model and UI (`src/atlas/`) are adapted from **Open Anatomy Atlas** —
+  MIT License, Copyright (c) 2026 Cognition Lab, Shiv Nadar University Chennai, and Open Anatomy Atlas
+  contributors — https://github.com/CognitionLabSNUC/open-anatomy-atlas
+
 ## Tracking models
 
 - `public/models/face_landmarker.task`, `hand_landmarker.task`, `pose_landmarker_full.task` —
@@ -25,5 +41,6 @@ Creative Commons Attribution-Share Alike 2.1 Japan.
 
 - Three.js — MIT License — https://threejs.org
 - MediaPipe Tasks Vision — Apache License 2.0 — https://developers.google.com/mediapipe
+- meshoptimizer — MIT License — https://github.com/zeux/meshoptimizer (mesh simplification and the meshopt codec)
 - Vite — MIT License — https://vitejs.dev
 - Vitest — MIT License — https://vitest.dev

@@ -2,7 +2,9 @@ import type { Locale } from "../core/types";
 
 const EN = {
   "app.tagline": "Live anatomy mirror for education",
-  "analytics.open": "Open Analytics Dashboard",
+  "analytics.open": "Analytics",
+  "atlas3d.open": "Anatomy Atlas 3D",
+  "atlas3d.view": "View in 3D atlas",
   "analytics.hint": "Live accuracy, containment, jitter, latency and 30 s benchmark export.",
   "theme.toDark": "Switch to dark mode",
   "theme.toLight": "Switch to light mode",
@@ -250,6 +252,8 @@ export type MessageKey = keyof typeof EN;
 const VI: Record<MessageKey, string> = {
   "app.tagline": "Gương giải phẫu trực tiếp cho học tập",
   "analytics.open": "Mở bảng Analytics",
+  "atlas3d.open": "Mở Atlas 3D",
+  "atlas3d.view": "Xem trong Atlas 3D",
   "analytics.hint": "Theo dõi độ chính xác, containment, jitter, độ trễ và xuất benchmark 30 giây.",
   "theme.toDark": "Chuyển sang chế độ tối",
   "theme.toLight": "Chuyển sang chế độ sáng",

@@ -278,7 +278,7 @@ export class AtlasRenderer {
     this.selected = new Uint8Array(this.n);
     this.colors = new Float32Array(this.n * 3);
     this.sceneBox = bbox;
-    this.frame(bbox, false);
+    this.frame(bbox, false, true);
   }
 
   setColor(i: number, rgb: Rgb): void {
@@ -376,13 +376,29 @@ export class AtlasRenderer {
   }
 
   /** Orbit-camera goal so the box fills the view. */
-  frame(b: number[] | null, animate = true): void {
+  /**
+   * Move the camera to show box b. By default the box's bounding sphere fits, so nothing leaves the
+   * view while it turns. `tight` fits the box as seen from the current side instead: a standing body
+   * then fills the height of the view, head to feet.
+   */
+  frame(b: number[] | null, animate = true, tight = false): void {
     if (!b) return;
     const c: [number, number, number] = [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2];
     const r = Math.max(0.01, Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2);
     const aspect = Math.max(0.3, this.canvas.clientWidth / Math.max(1, this.canvas.clientHeight));
     const fit = Math.min(this.camera.fov, 2 * Math.atan(Math.tan(this.camera.fov / 2) * aspect));
-    const dist = (r / Math.sin(fit / 2)) * 1.02;
+    let dist = (r / Math.sin(fit / 2)) * 1.02;
+    if (tight) {
+      const hx = (b[3] - b[0]) / 2;
+      const hy = Math.max(0.01, (b[4] - b[1]) / 2);
+      const hz = (b[5] - b[2]) / 2;
+      const sy = Math.abs(Math.sin(this.camera.yaw));
+      const cy = Math.abs(Math.cos(this.camera.yaw));
+      const width = cy * hx + sy * hz; // half-width across the view
+      const depth = sy * hx + cy * hz; // half-depth along it: the near face sits this much closer
+      const tanV = Math.tan(this.camera.fov / 2);
+      dist = Math.max(hy / tanV, width / (tanV * aspect)) * 1.01 + depth;
+    }
     const goal: Camera = { ...this.camera, dist, target: c };
     if (animate) this.animateTo(goal);
     else {

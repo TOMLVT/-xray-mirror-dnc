@@ -184,6 +184,14 @@ export class Atlas {
     return n.charAt(0).toUpperCase() + n.slice(1);
   }
 
+  /** Built Vietnamese name with the concept's side, or "" when some words have no translation. */
+  viDisplayName(ci: number): string {
+    if (!this.viComplete[ci]) return "";
+    const side = { left: "trái", right: "phải" }[this.concepts[ci].side ?? ""];
+    const n = this.viNames[ci];
+    return side && !n.endsWith(` ${side}`) ? `${n} (${side})` : n;
+  }
+
   /** Latin name and definition: from the atlas itself (Z-Anatomy) or from the glossary. */
   glossaryOf(ci: number): GlossaryEntry | null {
     const c = this.concepts[ci];

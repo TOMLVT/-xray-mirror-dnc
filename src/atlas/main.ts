@@ -35,8 +35,6 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = {}, ki
   return n;
 }
 const cssColor = (rgb: Rgb): string => `rgb(${rgb.map((v) => Math.round(v * 255)).join(",")})`;
-const EYE =
-  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></svg>';
 
 const storage: Storage | null = (() => {
   try {
@@ -67,10 +65,11 @@ const store = {
 const SOURCE_KEY = "xr_atlas_source";
 const THEME_KEY = "xr_atlas_theme";
 const BEST_KEY = "xr_atlas_quiz_best";
-const VIEW_KEY = "xr_atlas_view";
+const VIEW_KEY = "xr_atlas_view2"; // "2": Basic became the default; earlier saved views start over
 const INSP_KEY = "xr_atlas_insp_w";
+const SIDE_KEY = "xr_atlas_side_w";
 /** First visit: X-ray on, solid (not film) colours. The user's later choice is remembered. */
-const DEFAULT_VIEW = { xray: true, film: false };
+const DEFAULT_VIEW = { xray: false, film: false };
 
 let settings = loadSettings(storage);
 // The atlas opens in Vietnamese unless the user has already chosen a language (here or in the mirror).
@@ -81,15 +80,18 @@ let loaded: LoadedAtlas | null = null;
 let catOn: Record<string, boolean> = {};
 let userHidden = new Uint8Array(0);
 let selection = -1;
+/** What was visible before "Isolate", so the same button can bring it back. */
+let isolateSnap: { hidden: Uint8Array; cat: Record<string, boolean> } | null = null;
+/** The camera is framed on the selection, so "Focus" now zooms back out. */
+let focused = false;
 let treeKind: TreeKind = "partof";
 let mode: "explore" | "quiz" = "explore";
 let loadToken = 0;
-const treeRows = new Map<number, { row: HTMLElement; eye: HTMLElement }[]>();
+const treeRows = new Map<number, HTMLElement[]>();
 const fmt = (n: number): string => n.toLocaleString(locale === "vi" ? "vi-VN" : "en-US");
 const tr = (key: AtlasKey, vars?: Record<string, string | number>): string => at(locale, key, vars);
 const catName = (k: string): string => categoryLabel(locale, k, atlas?.categories[k]?.label ?? k);
 const isNarrow = (): boolean => window.matchMedia("(max-width: 900px)").matches;
-const coarse = window.matchMedia("(pointer: coarse)").matches;
 
 // ======================= i18n & theme =======================
 
@@ -113,7 +115,6 @@ function applyI18n(): void {
     if (hasKey(k)) n.placeholder = tr(k);
   }
   for (const b of $$("[data-lang]")) b.classList.toggle("on", b.dataset.lang === locale);
-  $("#stageHint").textContent = tr(coarse ? "stage.hintTouch" : "stage.hint");
   applyThemeLabel();
 }
 
@@ -123,13 +124,30 @@ function setLocale(next: Locale): void {
   settings = { ...loadSettings(storage), locale };
   saveSettings(storage, settings);
   applyI18n();
+  if ($<HTMLDialogElement>("#settingsDialog").open) movePill(true);
   if (!atlas) return;
   buildLayers();
+  rebuildTree();
   applyVisibility();
   showInspector();
   updateStatus();
   if (mode === "quiz" && !$("#quizRun").hidden) quizAsk(true);
-  if ($<HTMLDialogElement>("#dataDialog").open) renderAtlasList();
+  if ($<HTMLDialogElement>("#settingsDialog").open) renderAtlasList();
+}
+
+type ThemePref = "light" | "dark" | "auto";
+const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+/** What the user chose: a fixed look, or "auto" to follow the operating system. */
+let themePref: ThemePref = ((): ThemePref => {
+  const v = store.get(THEME_KEY);
+  return v === "dark" || v === "auto" ? v : "light";
+})();
+const resolveTheme = (p: ThemePref): "light" | "dark" => (p === "auto" ? (darkQuery.matches ? "dark" : "light") : p);
+
+function setThemePref(p: ThemePref): void {
+  themePref = p;
+  store.set(THEME_KEY, p);
+  applyTheme(resolveTheme(p));
 }
 
 function currentTheme(): "light" | "dark" {
@@ -142,14 +160,14 @@ function applyThemeLabel(): void {
 }
 function applyTheme(theme: "light" | "dark"): void {
   document.documentElement.dataset.theme = theme;
-  store.set(THEME_KEY, theme);
   document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!.content = theme === "dark" ? "#1e252e" : "#eef2f6";
   if (renderer) {
     renderer.background = theme === "dark" ? [0.118, 0.145, 0.18] : [0.905, 0.925, 0.945];
-    renderer.selColor = theme === "dark" ? [0.56, 0.86, 0.8] : [0.05, 0.62, 0.58];
     renderer.requestRender();
   }
   applyThemeLabel();
+  markThemeButtons();
+  applyAccent(); // each accent has a tone per theme
 }
 
 // ======================= loading =======================
@@ -215,6 +233,8 @@ function useAtlas(data: LoadedAtlas): void {
   });
   renderer.setAtlas(atlas.elements, atlas.index.bbox, data.geometry);
   userHidden = new Uint8Array(atlas.elements.length);
+  isolateSnap = null;
+  focused = false;
   catOn = {};
   for (const k of Object.keys(atlas.categories)) catOn[k] = !HIDDEN_BY_DEFAULT.has(k);
   for (let i = 0; i < atlas.elements.length; i++) renderer.setColor(i, elementColor(atlas, i));
@@ -305,72 +325,170 @@ function buildLayers(): void {
 
 // ======================= tree =======================
 
+const CHEVRON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg>';
+
 function buildTree(): void {
   if (!atlas) return;
   const ul = $("#tree");
   ul.textContent = "";
   treeRows.clear();
   const roots = atlas.roots(treeKind);
-  for (const r of roots) ul.appendChild(treeNode(r));
+  for (const r of roots) ul.appendChild(treeNode(r, 0));
   if (roots.length <= 2) for (const li of ul.querySelectorAll<HTMLElement>(":scope > li")) expandNode(li);
   markTree();
+  const first = ul.querySelector<HTMLElement>(".row");
+  if (first && !ul.querySelector('.row[tabindex="0"]')) first.tabIndex = 0;
 }
 
-function treeNode(ci: number): HTMLElement {
+/** Rebuild the tree in the new language, keeping the branches that were open. */
+function rebuildTree(): void {
+  const open = new Set($$("#tree li[aria-expanded=true]").map((li) => Number(li.dataset.ci)));
+  const pane = $("#tree").closest<HTMLElement>(".pane");
+  const scroll = pane?.scrollTop ?? 0;
+  buildTree();
+  const reopen = (scope: HTMLElement): void => {
+    for (const li of scope.querySelectorAll<HTMLElement>(":scope > li")) {
+      if (!open.has(Number(li.dataset.ci))) continue;
+      expandNode(li);
+      reopen(li.querySelector<HTMLElement>(":scope > ul")!);
+    }
+  };
+  reopen($("#tree"));
+  markTree();
+  if (pane) pane.scrollTop = scroll;
+}
+
+function treeNode(ci: number, depth: number): HTMLElement {
   const a = atlas!;
   const c = a.concepts[ci];
   const kids = a.children(ci, treeKind);
-  const li = el("li", { role: "treeitem", "data-ci": String(ci) });
-  const caret = el("button", { type: "button", class: `caret${kids.length ? "" : " leaf"}`, text: "▸", "aria-label": tr("tree.expand"), tabindex: kids.length ? "0" : "-1" });
-  const eye = el("button", { type: "button", class: "eye", html: EYE, title: tr("tree.eye") });
-  const label = el("button", { type: "button", class: "label", text: a.displayName(ci), title: a.displayName(ci) });
-  const row = el("div", { class: "row" }, [caret, eye, label, el("span", { class: "cnt", text: c.el.length > 1 ? String(c.el.length) : "" })]);
+  const name = nameOf(ci);
+  const other = otherName(ci);
+  const li = el("li", { "data-ci": String(ci), "data-d": String(depth) });
+  const caret = el("span", { class: `caret${kids.length ? "" : " leaf"}`, html: kids.length ? CHEVRON : "", "aria-hidden": "true" });
+  const cat = a.categoryOf(ci);
+  const dot = el("span", { class: `dot${kids.length ? " group" : ""}`, title: catName(cat), "aria-hidden": "true" });
+  dot.style.setProperty("--c", cssColor(a.categories[cat]?.color ?? [0.8, 0.5, 0.52]));
+  const label = el("span", { class: "label" }, [
+    el("span", { class: "nm", text: name }),
+    other ? el("span", { class: "alt", text: other }) : null,
+  ]);
+  const n = c.el.length;
+  const cnt = el("span", { class: "cnt", text: n > 1 ? fmt(n) : "", title: n > 1 ? tr("tree.parts", { n: fmt(n) }) : "" });
+  // The row is the tree item: one tab stop, arrows move between rows, "h" shows or hides.
+  const row = el("div", { class: "row", role: "treeitem", tabindex: "-1", "aria-level": String(depth + 1), "aria-label": name, title: other ? `${name} · ${other}` : name },
+    [caret, dot, label, cnt]);
+  row.style.setProperty("--d", String(depth));
   li.appendChild(row);
-  if (kids.length) {
-    li.setAttribute("aria-expanded", "false");
-    caret.addEventListener("click", () => (li.getAttribute("aria-expanded") === "true" ? collapseNode(li) : expandNode(li)));
-  }
-  eye.addEventListener("click", () => toggleConcept(ci));
-  label.addEventListener("click", () => {
+  if (kids.length) row.setAttribute("aria-expanded", "false");
+  li.setAttribute("aria-expanded", "false");
+  caret.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    toggleNode(li);
+  });
+  row.addEventListener("click", () => {
+    focusRow(row);
     select(ci, { focus: true, reveal: false });
     if (isNarrow()) closeDrawers();
   });
+  row.addEventListener("dblclick", () => kids.length && toggleNode(li));
   if (!treeRows.has(ci)) treeRows.set(ci, []);
-  treeRows.get(ci)!.push({ row, eye });
-  updateEye(ci, eye);
+  treeRows.get(ci)!.push(row);
+  updateRowVisibility(ci, row);
   return li;
+}
+
+function toggleNode(li: HTMLElement): void {
+  if (li.getAttribute("aria-expanded") === "true") collapseNode(li);
+  else expandNode(li);
 }
 
 function expandNode(li: HTMLElement): void {
   const ci = Number(li.dataset.ci);
+  const kids = atlas!.children(ci, treeKind);
+  if (!kids.length) return;
   if (!li.querySelector(":scope > ul")) {
+    const depth = Number(li.dataset.d) + 1;
     const ul = el("ul", { role: "group" });
-    for (const k of atlas!.children(ci, treeKind)) ul.appendChild(treeNode(k));
+    ul.style.setProperty("--d", String(depth));
+    for (const k of kids) ul.appendChild(treeNode(k, depth));
     li.appendChild(ul);
     markTree();
   }
   li.querySelector<HTMLElement>(":scope > ul")!.hidden = false;
   li.setAttribute("aria-expanded", "true");
-  li.querySelector(":scope > .row .caret")!.textContent = "▾";
+  li.querySelector(":scope > .row")!.setAttribute("aria-expanded", "true");
 }
 
 function collapseNode(li: HTMLElement): void {
   const ul = li.querySelector<HTMLElement>(":scope > ul");
-  if (ul) ul.hidden = true;
+  if (!ul) return;
+  ul.hidden = true;
   li.setAttribute("aria-expanded", "false");
-  li.querySelector(":scope > .row .caret")!.textContent = "▸";
+  li.querySelector(":scope > .row")!.setAttribute("aria-expanded", "false");
+  // Keep the keyboard focus visible when it was inside the branch just closed.
+  if (ul.contains(document.activeElement)) focusRow(li.querySelector<HTMLElement>(":scope > .row")!);
 }
 
-function updateEye(ci: number, eye: HTMLElement): void {
+function focusRow(row: HTMLElement): void {
+  for (const r of $$('#tree .row[tabindex="0"]')) r.tabIndex = -1;
+  row.tabIndex = 0;
+  row.focus({ preventScroll: true });
+  row.scrollIntoView({ block: "nearest" });
+}
+
+/** Rows the user can see now, top to bottom (rows inside closed branches left out). */
+function visibleRows(): HTMLElement[] {
+  return $$("#tree .row").filter((r) => !r.closest("ul[hidden]"));
+}
+
+function treeKey(ev: KeyboardEvent): void {
+  const row = (ev.target as HTMLElement).closest<HTMLElement>(".row");
+  if (!row || !atlas) return;
+  const li = row.parentElement!;
+  const ci = Number(li.dataset.ci);
+  const rows = visibleRows();
+  const i = rows.indexOf(row);
+  const open = li.getAttribute("aria-expanded") === "true";
+  const hasKids = row.hasAttribute("aria-expanded");
+  const go = (r: HTMLElement | undefined): void => {
+    if (r) focusRow(r);
+  };
+  switch (ev.key) {
+    case "ArrowDown": go(rows[i + 1]); break;
+    case "ArrowUp": go(rows[i - 1]); break;
+    case "Home": go(rows[0]); break;
+    case "End": go(rows[rows.length - 1]); break;
+    case "ArrowRight":
+      if (hasKids && !open) expandNode(li);
+      else if (hasKids) go(li.querySelector<HTMLElement>(":scope > ul > li > .row") ?? undefined);
+      break;
+    case "ArrowLeft":
+      if (open) collapseNode(li);
+      else go(li.parentElement?.closest("li")?.querySelector<HTMLElement>(":scope > .row") ?? undefined);
+      break;
+    case "Enter":
+    case " ":
+      select(ci, { focus: true, reveal: false });
+      break;
+    case "h":
+    case "H":
+      toggleConcept(ci);
+      break;
+    default:
+      return;
+  }
+  ev.preventDefault();
+}
+
+/** Rows of hidden structures are drawn faded. */
+function updateRowVisibility(ci: number, row: HTMLElement): void {
   const els = atlas!.concepts[ci].el;
-  let vis = 0;
-  for (const e of els) vis += renderer.visible[e];
-  eye.classList.toggle("off", vis === 0);
-  eye.classList.toggle("part", vis > 0 && vis < els.length);
+  row.classList.toggle("dim", els.length > 0 && !els.some((e) => renderer.visible[e]));
 }
 
 function refreshEyes(): void {
-  for (const [ci, rows] of treeRows) for (const r of rows) updateEye(ci, r.eye);
+  for (const [ci, rows] of treeRows) for (const r of rows) updateRowVisibility(ci, r);
 }
 
 function toggleConcept(ci: number): void {
@@ -380,9 +498,18 @@ function toggleConcept(ci: number): void {
   applyVisibility();
 }
 
+/** Highlight the selected row, and the guide lines of the branches that lead to it. */
 function markTree(): void {
-  for (const r of $$("#tree .row.sel")) r.classList.remove("sel");
-  for (const r of treeRows.get(selection) ?? []) r.row.classList.add("sel");
+  for (const r of $$("#tree .row.sel")) {
+    r.classList.remove("sel");
+    r.removeAttribute("aria-selected");
+  }
+  for (const li of $$("#tree li.trail")) li.classList.remove("trail");
+  for (const r of treeRows.get(selection) ?? []) {
+    r.classList.add("sel");
+    r.setAttribute("aria-selected", "true");
+    for (let li = r.parentElement?.parentElement?.closest("li"); li; li = li.parentElement?.closest("li")) li.classList.add("trail");
+  }
 }
 
 function revealInTree(ci: number): void {
@@ -399,7 +526,12 @@ function revealInTree(ci: number): void {
     }
   }
   markTree();
-  if (last && !$('[data-pane="tree"]').hidden) last.querySelector(".row")!.scrollIntoView({ block: "nearest" });
+  if (last && !$('[data-pane="tree"]').hidden) {
+    const row = last.querySelector<HTMLElement>(":scope > .row")!;
+    for (const r of $$('#tree .row[tabindex="0"]')) r.tabIndex = -1;
+    row.tabIndex = 0;
+    row.scrollIntoView({ block: "nearest" });
+  }
 }
 
 // ======================= selection & inspector =======================
@@ -411,6 +543,7 @@ function select(ci: number, { focus = false, reveal = true }: { focus?: boolean;
     return;
   }
   selection = ci;
+  focused = false;
   $("#hoverTip").hidden = true;
   const els = atlas.concepts[ci].el;
   if (els.some((e) => !renderer.visible[e])) {
@@ -459,10 +592,51 @@ function focusSelection(): void {
   if (!atlas) return;
   const els = selection >= 0 ? atlas.concepts[selection].el.filter((e) => renderer.visible[e]) : [];
   if (!els.length) {
-    renderer.frame(visibleBox());
+    renderer.frame(visibleBox(), true, true);
     return;
   }
   frameWithContext(els, 1.4);
+  focused = true;
+  updateActions();
+}
+
+/** "Focus" toggles: zoom to the selection, then back out to the whole body. */
+function toggleFocus(): void {
+  if (!atlas) return;
+  if (!focused || selection < 0) {
+    focusSelection();
+    return;
+  }
+  // "Whole body" means everything again: if Isolate hid the rest, bring it back as "Show all" does.
+  if (isolateSnap) {
+    restoreIsolation();
+    return;
+  }
+  focused = false;
+  renderer.frame(visibleBox(), true, true);
+  updateActions();
+}
+
+const ICON = {
+  focus: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
+  zoomOut: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><path d="M9 12h6"/>',
+  isolate: '<rect x="8" y="8" width="8" height="8" rx="1.5"/><path d="M3 7V3h4M21 7V3h-4M3 17v4h4M21 17v4h-4"/>',
+  showAll: '<path d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7z"/><circle cx="12" cy="12" r="3"/>',
+};
+
+/** Labels, icons and pressed state of the inspector's Focus / Isolate buttons. */
+function updateActions(): void {
+  const set = (id: string, on: boolean, icon: string, label: AtlasKey, title: AtlasKey): void => {
+    const b = $(id);
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", String(on));
+    b.querySelector("svg")!.innerHTML = icon;
+    b.querySelector("span")!.textContent = tr(label);
+    b.title = tr(title);
+  };
+  set("#actFocus", focused, focused ? ICON.zoomOut : ICON.focus, focused ? "insp.zoomOut" : "insp.focus", focused ? "insp.zoomOutTitle" : "insp.focusTitle");
+  const iso = isolateSnap !== null;
+  set("#actIsolate", iso, iso ? ICON.showAll : ICON.isolate, iso ? "insp.showAll" : "insp.isolate", iso ? "insp.showAllTitle" : "insp.isolateTitle");
 }
 
 function showInspector(): void {
@@ -477,14 +651,16 @@ function showInspector(): void {
   $("#pin").hidden = !has;
   $("#mirrorRef").hidden = true;
   if (!has || !atlas) return;
+  updateActions();
 
   const a = atlas;
   const ci = selection;
   const c = a.concepts[ci];
-  const name = a.displayName(ci);
+  const name = nameOf(ci);
   $("#tagName").textContent = name;
   const mirror = mirrorEntry(c.name);
-  const local = locale === "vi" ? viLabel(ci) : "";
+  // In Vietnamese the English (FMA) name goes underneath, for looking it up elsewhere.
+  const local = otherName(ci);
   $("#tagLocal").textContent = local;
   $("#tagLocal").hidden = !local;
   const fma = a.fmaId(ci);
@@ -503,13 +679,13 @@ function showInspector(): void {
   const path = $("#tagPath");
   path.textContent = "";
   for (const p of a.breadcrumb(ci, "partof")) {
-    path.appendChild(el("li", {}, el("button", { type: "button", text: a.displayName(p), onclick: () => select(p, { focus: true }) })));
+    path.appendChild(el("li", {}, el("button", { type: "button", text: nameOf(p), onclick: () => select(p, { focus: true }) })));
   }
   if (mirror) {
     $("#mirrorRef").hidden = false;
     $("#mirrorRefText").textContent = `${mirror.name[locale]}: ${mirror.desc[locale]}`;
   }
-  $("#pin span").textContent = local || name;
+  $("#pin span").textContent = name;
   resetAi();
   void loadWiki(ci);
   positionPin();
@@ -697,13 +873,12 @@ function renderResults(): void {
   results = atlas.search(q, 60);
   if (!results.length) ul.appendChild(el("li", { class: "none", text: tr("search.none") }));
   results.forEach((ci, i) => {
-    // Vietnamese name under the English one: always in Vietnamese, and in English when the query
-    // only matched the Vietnamese name (so it is clear why the row is there).
-    const vi = viLabel(ci);
-    const showVi = vi && (locale === "vi" || !atlas!.matchesEnglish(ci, q));
+    // In Vietnamese: the Vietnamese name, the English one under it. In English: the Vietnamese name
+    // under the English one only when the query matched just that (so it is clear why the row is there).
+    const other = locale === "vi" ? otherName(ci) : !atlas!.matchesEnglish(ci, q) ? viLabel(ci) : "";
     const li = el("li", { role: "option", "aria-selected": i === active ? "true" : "false" }, [
-      el("span", { class: "n", text: atlas!.displayName(ci) }),
-      showVi ? el("span", { class: "v", text: vi }) : null,
+      el("span", { class: "n", text: nameOf(ci) }),
+      other ? el("span", { class: "v", text: other }) : null,
       el("span", { class: "c", text: catName(atlas!.categoryOf(ci)) }),
     ]);
     li.addEventListener("mousedown", (ev) => {
@@ -721,7 +896,24 @@ function viLabel(ci: number): string {
   if (!atlas) return "";
   const m = mirrorEntry(atlas.concepts[ci].name);
   if (m) return m.name.vi;
-  return atlas.viComplete[ci] ? atlas.viNames[ci] : "";
+  return atlas.viDisplayName(ci);
+}
+
+/** A concept's name in the interface language (English when no Vietnamese one is known). */
+function nameOf(ci: number): string {
+  return (locale === "vi" && viLabel(ci)) || atlas!.displayName(ci);
+}
+
+/** The name in the other language, or "" when there is none or it says the same. */
+function otherName(ci: number): string {
+  const other = locale === "vi" ? atlas!.displayName(ci) : viLabel(ci);
+  return other && other !== nameOf(ci) ? other : "";
+}
+
+/** "Tim · Heart" in Vietnamese, "Heart" in English. */
+function bothNames(ci: number): string {
+  const other = locale === "vi" ? otherName(ci) : "";
+  return other ? `${nameOf(ci)} · ${other}` : nameOf(ci);
 }
 
 function pickResult(i: number): void {
@@ -776,7 +968,7 @@ function updatePlane(): void {
 // ======================= quiz =======================
 
 const quiz = {
-  type: "find" as "find" | "name",
+  type: "name" as "find" | "name",
   total: 0,
   i: 0,
   score: 0,
@@ -795,8 +987,8 @@ function quizXray(on: boolean): void {
 
 function quizName(ci: number): string {
   const a = atlas!;
-  const m = locale === "vi" ? mirrorEntry(a.concepts[ci].name) : null;
-  return m ? `${a.displayName(ci)} (${m.name.vi})` : a.displayName(ci);
+  const other = locale === "vi" ? otherName(ci) : "";
+  return other ? `${nameOf(ci)} (${other})` : a.displayName(ci);
 }
 const lowerFirst = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1);
 
@@ -823,7 +1015,7 @@ function quizStart(): void {
     $("#quizSetupMsg").textContent = tr("quiz.needFour");
     return;
   }
-  quiz.type = ($$<HTMLInputElement>('input[name="qtype"]').find((r) => r.checked)?.value as "find" | "name") ?? "find";
+  quiz.type = ($$<HTMLInputElement>('input[name="qtype"]').find((r) => r.checked)?.value as "find" | "name") ?? "name";
   quiz.pool = shuffle(pool);
   quiz.total = Math.min(Number($<HTMLSelectElement>("#qcount").value), pool.length);
   quiz.i = 0;
@@ -862,7 +1054,7 @@ function quizAsk(relabel = false): void {
     $("#quizPrompt").textContent = tr("quiz.click", { name: lowerFirst(quizName(quiz.cur)) });
     if (!relabel) {
       quizXray(false);
-      renderer.frame(a.index.bbox);
+      renderer.frame(a.index.bbox, true, true);
     }
   } else {
     $("#quizPrompt").textContent = tr("quiz.what");
@@ -1039,7 +1231,7 @@ function renderAtlasList(): void {
           class: "primary",
           text: tr("data.show"),
           onclick: () => {
-            $<HTMLDialogElement>("#dataDialog").close();
+            closeSettings();
             history.replaceState(null, "", s.id === DEFAULT_SOURCE ? location.pathname : `#atlas=${s.id}`);
             void loadSource(s);
           },
@@ -1051,17 +1243,240 @@ function renderAtlasList(): void {
   }
 }
 
-function openDataDialog(): void {
-  $("#dlError").textContent = "";
-  renderAtlasList();
-  const dlg = $<HTMLDialogElement>("#dataDialog");
-  if (!dlg.open) dlg.showModal();
+// ---- settings: one dialog, a grouped list of sections on the left and the open section on the right ----
+type SettingsSection = "general" | "image" | "data" | "keys" | "about";
+
+function showSettingsSection(sec: SettingsSection): void {
+  for (const b of $$("#settingsDialog [data-set]")) {
+    const on = b.dataset.set === sec;
+    b.classList.toggle("on", on);
+    if (on) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  }
+  for (const p of $$("#settingsDialog [data-panel]")) p.hidden = p.dataset.panel !== sec;
+  movePill();
+  if (sec === "data") {
+    $("#dlError").textContent = "";
+    renderAtlasList();
+  } else if (sec === "about") {
+    const i = atlas?.index;
+    $("#aboutData").textContent = i ? `${i.name} ${i.version}. ${i.attribution ?? ""}. ${i.license ?? ""}.` : "";
+  }
+  $(".set-main").scrollTop = 0;
 }
 
-function openAbout(): void {
-  const i = atlas?.index;
-  $("#aboutData").textContent = i ? `${i.name} ${i.version}. ${i.attribution ?? ""}. ${i.license ?? ""}.` : "";
-  $<HTMLDialogElement>("#aboutDialog").showModal();
+function openSettings(sec: SettingsSection = "general"): void {
+  showSettingsSection(sec);
+  const dlg = $<HTMLDialogElement>("#settingsDialog");
+  settingsClosing?.(); // reopened during the close animation: stay open
+  if (!dlg.open) {
+    dlg.showModal();
+    // Focus the content pane (no ring) rather than the first menu item; Tab still walks the controls.
+    $(".set-main").focus({ preventScroll: true });
+  }
+  movePill(true);
+}
+
+// ---- typeface: Momo Trust Sans by default; html[data-font] switches the --sans stack in CSS ----
+const FONT_KEY = "xr_atlas_font";
+type FontPref = "momo" | "google" | "roboto" | "system";
+const FONT_PREFS: FontPref[] = ["momo", "google", "roboto", "system"];
+
+function fontPref(): FontPref {
+  const v = store.get(FONT_KEY) as FontPref | null;
+  return v && FONT_PREFS.includes(v) ? v : "momo";
+}
+
+function setFontPref(f: FontPref): void {
+  store.set(FONT_KEY, f);
+  if (f === "momo") delete document.documentElement.dataset.font;
+  else document.documentElement.dataset.font = f;
+  markFontButtons();
+  if ($<HTMLDialogElement>("#settingsDialog").open) requestAnimationFrame(() => movePill(true));
+  // Label widths change with the face, so let floating labels re-measure.
+  renderer?.requestRender();
+}
+
+function markFontButtons(): void {
+  const cur = fontPref();
+  for (const b of $$("[data-font-set]")) {
+    const on = b.dataset.fontSet === cur;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-checked", String(on));
+  }
+}
+
+// ---- accent colour: Apple-style system palette (a light- and a dark-theme tone each), or any custom colour ----
+const ACCENT_KEY = "xr_atlas_accent";
+const ACCENT_CSS_KEY = "xr_atlas_accent_css"; // resolved colours, applied by the inline <head> script before first paint
+const ACCENTS: { id: string; light: string; dark: string }[] = [
+  { id: "blue", light: "#007AFF", dark: "#0A84FF" },
+  { id: "orange", light: "#EA6A00", dark: "#FF9F0A" },
+  { id: "pink", light: "#E5214A", dark: "#FF375F" },
+  { id: "purple", light: "#9B45D0", dark: "#BF5AF2" },
+  { id: "teal", light: "#0F8F86", dark: "#8CC7C1" },
+  { id: "green", light: "#248A3D", dark: "#30D158" },
+  { id: "cyan", light: "#0A84C6", dark: "#64D2FF" },
+  { id: "graphite", light: "#5E6B7A", dark: "#98A2AE" },
+];
+const DEFAULT_ACCENT = "cyan";
+
+function accentPref(): string {
+  const v = store.get(ACCENT_KEY);
+  return v && (ACCENTS.some((a) => a.id === v) || /^#[0-9a-f]{6}$/i.test(v)) ? v : DEFAULT_ACCENT;
+}
+
+function hexRgb(hex: string): [number, number, number] {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
+
+/** Text on a filled accent: white, unless the accent is light enough that dark text reads better. */
+function inkFor(hex: string): string {
+  const lin = (c: number): number => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const [r, g, b] = hexRgb(hex).map(lin);
+  const L = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return 1.05 / (L + 0.05) >= 3 ? "#ffffff" : "#10202a";
+}
+
+function applyAccent(): void {
+  const pref = accentPref();
+  const a = ACCENTS.find((x) => x.id === pref);
+  const light = a ? a.light : pref;
+  const dark = a ? a.dark : pref;
+  const film = currentTheme() === "dark" ? dark : light;
+  const st = document.documentElement.style;
+  st.setProperty("--film", film);
+  st.setProperty("--film-ink", inkFor(film));
+  st.setProperty("--film-strong", light);
+  store.set(ACCENT_CSS_KEY, JSON.stringify({ light: { f: light, i: inkFor(light) }, dark: { f: dark, i: inkFor(dark) } }));
+  if (renderer) {
+    // The selected structure on the model takes the accent, lifted a little so it glows against the body.
+    const [r, g, b] = hexRgb(film);
+    const lift = currentTheme() === "dark" ? 0.25 : 0.05;
+    renderer.selColor = [r + (1 - r) * lift, g + (1 - g) * lift, b + (1 - b) * lift];
+    renderer.requestRender();
+  }
+  markAccentButtons();
+}
+
+function setAccentPref(v: string): void {
+  store.set(ACCENT_KEY, v);
+  applyAccent();
+}
+
+function markAccentButtons(): void {
+  const pref = accentPref();
+  const custom = !ACCENTS.some((a) => a.id === pref);
+  for (const b of $$("[data-accent]")) {
+    const on = custom ? b.dataset.accent === "custom" : b.dataset.accent === pref;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-checked", String(on));
+  }
+  const swatch = $(".swatch-custom");
+  if (custom) {
+    swatch.style.setProperty("--sw-custom", pref);
+    $<HTMLInputElement>("#accentCustom").value = pref.toLowerCase();
+  } else swatch.style.removeProperty("--sw-custom");
+  const name = custom ? `${tr("accent.custom")} · ${pref.toUpperCase()}` : tr(`accent.${pref}` as AtlasKey);
+  $("#accentName").textContent = pref === DEFAULT_ACCENT ? `${name} · ${tr("set.default")}` : name;
+}
+
+/** The theme tiles in Settings show the saved choice (light, dark or automatic). */
+function markThemeButtons(): void {
+  for (const b of $$("[data-theme-set]")) {
+    const on = b.dataset.themeSet === themePref;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-checked", String(on));
+  }
+}
+
+/** Slide the shared highlight under the selected section; jump without animating when the dialog first opens. */
+function movePill(instant = false): void {
+  const pill = $(".set-nav-pill");
+  const on = $("#settingsDialog [data-set].on");
+  if (!on || !on.offsetParent) return;
+  pill.classList.toggle("instant", instant);
+  pill.style.transform = `translate(${on.offsetLeft}px, ${on.offsetTop}px)`;
+  pill.style.width = `${on.offsetWidth}px`;
+  pill.style.height = `${on.offsetHeight}px`;
+  if (instant) void pill.offsetWidth; // apply the jump before transitions come back
+  pill.classList.remove("instant");
+}
+
+/** Pending animated close, so reopening mid-close can call it off. */
+let settingsClosing: (() => void) | null = null;
+
+/** Close with the exit animation (sheet sinks and fades, backdrop clears), then really close the dialog. */
+function closeSettings(): void {
+  const dlg = $<HTMLDialogElement>("#settingsDialog");
+  if (!dlg.open || settingsClosing) return;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    dlg.close();
+    return;
+  }
+  const cancel = (): void => {
+    clearTimeout(timer);
+    dlg.removeEventListener("animationend", onEnd);
+    dlg.classList.remove("closing");
+    settingsClosing = null;
+  };
+  const onEnd = (e: AnimationEvent): void => {
+    if (e.target !== dlg) return; // ignore the panels' own animations bubbling up
+    cancel();
+    dlg.close();
+  };
+  dlg.addEventListener("animationend", onEnd);
+  // Safety net: close anyway if the animation never reports back (tab hidden, styles missing).
+  const timer = setTimeout(() => {
+    cancel();
+    dlg.close();
+  }, 400);
+  settingsClosing = cancel;
+  dlg.classList.add("closing");
+}
+
+/** Fetch the optional typefaces in idle time so the Settings tiles never reflow on first open. */
+function warmFonts(): void {
+  const go = (): void => {
+    for (const fam of ["Google Sans", "Roboto"]) void document.fonts?.load(`500 30px "${fam}"`).catch(() => undefined);
+  };
+  if ("requestIdleCallback" in window) window.requestIdleCallback(go, { timeout: 4000 });
+  else setTimeout(go, 2500);
+}
+
+function bindSettings(): void {
+  warmFonts();
+  const dlg = $<HTMLDialogElement>("#settingsDialog");
+  $("#btnSettings").addEventListener("click", () => openSettings());
+  $("#setClose").addEventListener("click", closeSettings);
+  window.addEventListener("resize", () => {
+    if (dlg.open) movePill(true);
+  });
+  // However it closed (even a second quick Esc the browser forces through), leave no half-closed state behind.
+  dlg.addEventListener("close", () => settingsClosing?.());
+  // Esc goes through the same animated close instead of vanishing at once.
+  dlg.addEventListener("cancel", (e) => {
+    e.preventDefault();
+    closeSettings();
+  });
+  // A click on the dimmed backdrop (outside the box) closes it too.
+  dlg.addEventListener("click", (e) => {
+    if (e.target === dlg) closeSettings();
+  });
+  for (const b of $$("#settingsDialog [data-set]")) b.addEventListener("click", () => showSettingsSection(b.dataset.set as SettingsSection));
+  for (const b of $$("[data-theme-set]")) b.addEventListener("click", () => setThemePref(b.dataset.themeSet as ThemePref));
+  for (const b of $$("[data-font-set]")) b.addEventListener("click", () => setFontPref(b.dataset.fontSet as FontPref));
+  for (const b of $$("button[data-accent]")) b.addEventListener("click", () => setAccentPref(b.dataset.accent!));
+  // The rainbow swatch wraps a native colour picker: the accent follows it live.
+  const pick = $<HTMLInputElement>("#accentCustom");
+  pick.addEventListener("input", () => setAccentPref(pick.value));
+  markFontButtons();
+  $("#btnShot").addEventListener("click", () => {
+    closeSettings();
+    saveImage();
+  });
+  markThemeButtons();
 }
 
 // ======================= input =======================
@@ -1099,7 +1514,7 @@ function bindStageNav(): void {
   $("#navFit").addEventListener("click", () => {
     if (!atlas) return;
     renderer.camera.pitch = 0.02;
-    renderer.frame(visibleBox());
+    renderer.frame(visibleBox(), true, true);
   });
 }
 
@@ -1132,72 +1547,85 @@ function syncStageNav(): void {
   if (rail.value !== v) rail.value = v;
 }
 
-// ---- resizable right panel ----
-const INSP_MIN = 280;
+// ---- resizable side panels: drag the edge line next to the 3D view ----
+interface Pane {
+  cssVar: string;
+  handle: string;
+  panel: string;
+  key: string;
+  min: number;
+  max: number;
+  /** +1 when dragging right widens the panel (left sidebar), -1 for the right panel. */
+  dir: 1 | -1;
+}
+const PANES: Pane[] = [
+  { cssVar: "--side-w", handle: "#sideResizer", panel: "#sidebar", key: SIDE_KEY, min: 220, max: 600, dir: 1 },
+  { cssVar: "--insp-w", handle: "#inspResizer", panel: "#inspector", key: INSP_KEY, min: 280, max: 820, dir: -1 },
+];
 
-function inspMax(): number {
-  return Math.max(INSP_MIN, Math.min(820, Math.round(window.innerWidth * 0.55)));
+function paneMax(p: Pane): number {
+  return Math.max(p.min, Math.min(p.max, Math.round(window.innerWidth * (p.dir > 0 ? 0.4 : 0.55))));
 }
 
-function setInspWidth(w: number | null, save = true): void {
+function setPaneWidth(p: Pane, w: number | null, save = true): void {
   const app = $("#app");
-  const handle = $("#inspResizer");
+  const handle = $(p.handle);
   if (w === null) {
-    app.style.removeProperty("--insp-w");
-    if (save) store.set(INSP_KEY, "");
+    app.style.removeProperty(p.cssVar);
+    if (save) store.set(p.key, "");
     handle.removeAttribute("aria-valuenow");
     return;
   }
-  const v = Math.round(Math.max(INSP_MIN, Math.min(inspMax(), w)));
-  app.style.setProperty("--insp-w", `${v}px`);
+  const v = Math.round(Math.max(p.min, Math.min(paneMax(p), w)));
+  app.style.setProperty(p.cssVar, `${v}px`);
   handle.setAttribute("aria-valuenow", String(v));
-  handle.setAttribute("aria-valuemin", String(INSP_MIN));
-  handle.setAttribute("aria-valuemax", String(inspMax()));
-  if (save) store.set(INSP_KEY, String(v));
+  handle.setAttribute("aria-valuemin", String(p.min));
+  handle.setAttribute("aria-valuemax", String(paneMax(p)));
+  if (save) store.set(p.key, String(v));
 }
 
-function bindInspResizer(): void {
-  const handle = $("#inspResizer");
-  const insp = $("#inspector");
-  const saved = Number(store.get(INSP_KEY));
-  if (saved > 0) setInspWidth(saved, false);
+function bindPaneResizer(p: Pane): void {
+  const handle = $(p.handle);
+  const panel = $(p.panel);
+  const saved = Number(store.get(p.key));
+  if (saved > 0) setPaneWidth(p, saved, false);
   let drag: { x: number; w: number } | null = null;
   handle.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
     handle.setPointerCapture(e.pointerId);
-    drag = { x: e.clientX, w: insp.getBoundingClientRect().width };
+    drag = { x: e.clientX, w: panel.getBoundingClientRect().width };
     handle.classList.add("active");
     document.body.classList.add("resizing-insp");
   });
   handle.addEventListener("pointermove", (e) => {
-    if (drag) setInspWidth(drag.w + (drag.x - e.clientX), false); // dragging left widens
+    if (drag) setPaneWidth(p, drag.w + (e.clientX - drag.x) * p.dir, false);
   });
   const end = (): void => {
     if (!drag) return;
     drag = null;
     handle.classList.remove("active");
     document.body.classList.remove("resizing-insp");
-    setInspWidth(insp.getBoundingClientRect().width);
+    setPaneWidth(p, panel.getBoundingClientRect().width);
   };
   handle.addEventListener("pointerup", end);
   handle.addEventListener("pointercancel", end);
-  handle.addEventListener("dblclick", () => setInspWidth(null));
+  handle.addEventListener("dblclick", () => setPaneWidth(p, null));
   handle.addEventListener("keydown", (e) => {
     const step = e.shiftKey ? 60 : 20;
-    const w = insp.getBoundingClientRect().width;
-    if (e.key === "ArrowLeft") setInspWidth(w + step);
-    else if (e.key === "ArrowRight") setInspWidth(w - step);
-    else if (e.key === "Home") setInspWidth(INSP_MIN);
-    else if (e.key === "End") setInspWidth(inspMax());
+    const w = panel.getBoundingClientRect().width;
+    if (e.key === "ArrowRight") setPaneWidth(p, w + step * p.dir);
+    else if (e.key === "ArrowLeft") setPaneWidth(p, w - step * p.dir);
+    else if (e.key === "Home") setPaneWidth(p, p.min);
+    else if (e.key === "End") setPaneWidth(p, paneMax(p));
     else return;
     e.preventDefault();
     e.stopPropagation();
   });
   // Keep a saved width valid when the window shrinks.
   window.addEventListener("resize", () => {
-    const cur = parseFloat($("#app").style.getPropertyValue("--insp-w"));
-    if (cur > inspMax()) setInspWidth(inspMax(), false);
+    const cur = parseFloat($("#app").style.getPropertyValue(p.cssVar));
+    if (cur > paneMax(p)) setPaneWidth(p, paneMax(p), false);
   });
 }
 
@@ -1273,8 +1701,7 @@ function bindStage(): void {
         }
         const r = canvas.getBoundingClientRect();
         const ci = atlas.conceptOf(i);
-        const m = locale === "vi" ? mirrorEntry(atlas.concepts[ci].name) : null;
-        tip.textContent = m ? `${atlas.displayName(ci)} · ${m.name.vi}` : atlas.displayName(ci);
+        tip.textContent = bothNames(ci);
         tip.style.left = `${e.clientX - r.left}px`;
         tip.style.top = `${e.clientY - r.top}px`;
         tip.hidden = false;
@@ -1299,9 +1726,11 @@ function bindStage(): void {
       if (mode === "quiz") quizPick(i);
       else if (dbl) {
         if (i >= 0) select(atlas.conceptOf(i), { focus: true });
-        else renderer.frame(visibleBox());
-      } else if (i < 0) clearSelection();
-      else select(atlas.conceptOf(i));
+        else renderer.frame(visibleBox(), true, true);
+      } else if (i < 0) {
+        // While isolated the selection is what is on screen: a click beside it keeps it (and its panel).
+        if (!isolateSnap) clearSelection();
+      } else select(atlas.conceptOf(i));
     }
     drag = null;
   };
@@ -1311,7 +1740,7 @@ function bindStage(): void {
     if (mode === "quiz" || !atlas) return;
     const i = renderer.pick(e.clientX, e.clientY);
     if (i >= 0) select(atlas.conceptOf(i), { focus: true });
-    else renderer.frame(visibleBox());
+    else renderer.frame(visibleBox(), true, true);
   });
   canvas.addEventListener(
     "wheel",
@@ -1326,6 +1755,9 @@ function bindStage(): void {
 function resetAll(): void {
   if (!atlas) return;
   userHidden.fill(0);
+  isolateSnap = null;
+  focused = false;
+  updateActions();
   for (const k of Object.keys(catOn)) catOn[k] = !HIDDEN_BY_DEFAULT.has(k);
   setXray(DEFAULT_VIEW.xray);
   setFilm(DEFAULT_VIEW.film);
@@ -1334,7 +1766,7 @@ function resetAll(): void {
   applyVisibility();
   renderer.camera.yaw = 0;
   renderer.camera.pitch = 0.05;
-  renderer.frame(atlas.index.bbox);
+  renderer.frame(atlas.index.bbox, true, true);
 }
 
 function setXray(on: boolean): void {
@@ -1383,11 +1815,10 @@ function saveImage(): void {
   const dark = renderer.style === "film" || currentTheme() === "dark";
   ctx.textBaseline = "bottom";
   if (selection >= 0) {
-    const name = atlas.displayName(selection);
-    const m = locale === "vi" ? mirrorEntry(atlas.concepts[selection].name) : null;
+    const label = bothNames(selection);
     ctx.font = `600 ${Math.round(26 * s)}px Charter, Georgia, serif`;
     ctx.fillStyle = dark ? "#efe8da" : "#1d2733";
-    ctx.fillText(m ? `${name} · ${m.name.vi}` : name, 24 * s, out.height - 44 * s);
+    ctx.fillText(label, 24 * s, out.height - 44 * s);
   }
   ctx.font = `${Math.round(13 * s)}px system-ui, sans-serif`;
   ctx.fillStyle = dark ? "rgba(230,225,214,0.75)" : "rgba(30,40,50,0.7)";
@@ -1400,7 +1831,13 @@ function saveImage(): void {
 }
 
 function isolateSelection(): void {
-  if (!atlas || selection < 0) return;
+  if (!atlas) return;
+  if (isolateSnap) {
+    restoreIsolation();
+    return;
+  }
+  if (selection < 0) return;
+  isolateSnap = { hidden: userHidden.slice(), cat: { ...catOn } };
   const keep = new Set(atlas.concepts[selection].el);
   atlas.elements.forEach((_, i) => {
     userHidden[i] = keep.has(i) ? 0 : 1;
@@ -1408,6 +1845,19 @@ function isolateSelection(): void {
   ensureVisible(keep);
   applyVisibility();
   focusSelection();
+}
+
+/** Undo "Isolate": show what was visible before it and step back out to that view. */
+function restoreIsolation(): void {
+  if (!atlas || !isolateSnap) return;
+  userHidden.set(isolateSnap.hidden);
+  Object.assign(catOn, isolateSnap.cat);
+  isolateSnap = null;
+  if (selection >= 0) ensureVisible(atlas.concepts[selection].el);
+  applyVisibility();
+  focused = false;
+  renderer.frame(visibleBox(), true, true);
+  updateActions();
 }
 
 function hideSelection(): void {
@@ -1454,49 +1904,12 @@ function closeDrawers(): void {
 // ---- "Tools" dropdown: X-ray, film, save image, atlas data, about ----
 /** The sidebar's display-mode switches show plainly which look is on. */
 function updateModeSwitches(): void {
-  for (const [id, on] of [["#btnXray", renderer.xray], ["#btnFilm", renderer.style === "film"]] as const) {
-    $(`${id} .vmode-state`).textContent = tr(on ? "vm.on" : "vm.off");
+  const xray = renderer.xray;
+  const film = renderer.style === "film";
+  // "Basic" is simply neither look: it is on exactly when X-ray and film are both off.
+  for (const [id, on] of [["#btnBasic", !xray && !film], ["#btnXray", xray], ["#btnFilm", film]] as const) {
+    $(id).setAttribute("aria-checked", on ? "true" : "false");
   }
-}
-
-function openToolsMenu(focusFirst = false): void {
-  $("#toolsList").hidden = false;
-  $("#btnTools").setAttribute("aria-expanded", "true");
-  if (focusFirst) $$<HTMLButtonElement>("#toolsList [role^=menuitem]")[0]?.focus();
-}
-
-function closeToolsMenu(returnFocus = false): void {
-  if ($("#toolsList").hidden) return;
-  $("#toolsList").hidden = true;
-  $("#btnTools").setAttribute("aria-expanded", "false");
-  if (returnFocus) $("#btnTools").focus();
-}
-
-function bindToolsMenu(): void {
-  const btn = $("#btnTools");
-  const list = $("#toolsList");
-  btn.addEventListener("click", () => (list.hidden ? openToolsMenu() : closeToolsMenu()));
-  btn.addEventListener("keydown", (e) => {
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      openToolsMenu(true);
-    }
-  });
-  list.addEventListener("keydown", (e) => {
-    const items = $$<HTMLButtonElement>("#toolsList [role^=menuitem]");
-    const i = items.indexOf(document.activeElement as HTMLButtonElement);
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus();
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      closeToolsMenu(true);
-    } else if (e.key === "Tab") closeToolsMenu();
-  });
-  document.addEventListener("pointerdown", (e) => {
-    if (!$("#toolsMenu").contains(e.target as Node)) closeToolsMenu();
-  });
 }
 
 function bindUI(): void {
@@ -1504,29 +1917,22 @@ function bindUI(): void {
   $("#modeQuiz").addEventListener("click", () => setMode("quiz"));
   for (const b of $$("[data-view]")) b.addEventListener("click", () => renderer.view(b.dataset.view as ViewName));
   $("#btnReset").addEventListener("click", resetAll);
+  $("#btnBasic").addEventListener("click", () => {
+    setXray(false);
+    setFilm(false);
+  });
   $("#btnXray").addEventListener("click", () => setXray(!renderer.xray));
   $("#btnFilm").addEventListener("click", () => setFilm(renderer.style !== "film"));
-  $("#btnShot").addEventListener("click", () => {
-    closeToolsMenu();
-    saveImage();
-  });
-  $("#btnData").addEventListener("click", () => {
-    closeToolsMenu();
-    openDataDialog();
-  });
-  bindToolsMenu();
-  $("#btnHelp").addEventListener("click", () => $<HTMLDialogElement>("#helpDialog").showModal());
-  $("#btnAbout").addEventListener("click", () => {
-    closeToolsMenu();
-    openAbout();
-  });
-  $("#statusLab").addEventListener("click", openAbout);
+  bindSettings();
+  $("#statusLab").addEventListener("click", () => openSettings("about"));
   $("#btnShowHidden").addEventListener("click", () => {
     userHidden.fill(0);
+    isolateSnap = null;
+    updateActions();
     applyVisibility();
   });
   for (const b of $$("[data-lang]")) b.addEventListener("click", () => setLocale(b.dataset.lang as Locale));
-  $("#themeToggle").addEventListener("click", () => applyTheme(currentTheme() === "dark" ? "light" : "dark"));
+  $("#themeToggle").addEventListener("click", () => setThemePref(currentTheme() === "dark" ? "light" : "dark"));
   $("#btnPanels").addEventListener("click", () => ($("#app").dataset.left === "open" ? closeDrawers() : openDrawer("left")));
   $("#btnInfo").addEventListener("click", () => ($("#app").dataset.right === "open" ? closeDrawers() : openDrawer("right")));
   $("#scrim").addEventListener("click", closeDrawers);
@@ -1538,6 +1944,7 @@ function bindUI(): void {
       if (t.dataset.tab === "tree" && selection >= 0) revealInTree(selection);
     });
   }
+  $("#tree").addEventListener("keydown", treeKey);
   for (const b of $$("[data-tree]")) {
     b.addEventListener("click", () => {
       treeKind = b.dataset.tree as TreeKind;
@@ -1551,9 +1958,8 @@ function bindUI(): void {
   $("#planePos").addEventListener("input", updatePlane);
   $("#planeFlip").addEventListener("change", updatePlane);
 
-  $("#actFocus").addEventListener("click", focusSelection);
+  $("#actFocus").addEventListener("click", toggleFocus);
   $("#actIsolate").addEventListener("click", isolateSelection);
-  $("#actHide").addEventListener("click", hideSelection);
   $("#actLink").addEventListener("click", () => void copyLink());
   $("#aiBtn").addEventListener("click", () => void explainWithAi());
 
@@ -1606,12 +2012,12 @@ function bindUI(): void {
     if (k === "/") {
       e.preventDefault();
       s.focus();
-    } else if (k === "?") $<HTMLDialogElement>("#helpDialog").showModal();
+    } else if (k === "?") openSettings("keys");
     else if (k === "Escape") {
-      if (!$("#toolsList").hidden) closeToolsMenu(true);
-      else if ($("#scrim").hidden === false) closeDrawers();
+      if ($("#scrim").hidden === false) closeDrawers();
+      else if (mode === "explore" && isolateSnap) restoreIsolation();
       else if (mode === "explore") clearSelection();
-    } else if (k === "f" || k === "F") focusSelection();
+    } else if (k === "f" || k === "F") toggleFocus();
     else if ((k === "i" || k === "I") && mode === "explore") isolateSelection();
     else if ((k === "h" || k === "H") && mode === "explore") hideSelection();
     else if (k === "a" || k === "A") resetAll();
@@ -1666,13 +2072,16 @@ function boot(): void {
     showLoading(tr("stage.noGl"), null);
     return;
   }
-  applyTheme(currentTheme());
+  applyTheme(resolveTheme(themePref));
+  darkQuery.addEventListener("change", () => {
+    if (themePref === "auto") applyTheme(resolveTheme("auto"));
+  });
   renderer.onFrame = () => {
     positionPin();
     syncStageNav();
   };
   bindStageNav();
-  bindInspResizer();
+  for (const p of PANES) bindPaneResizer(p);
   bindStage();
   bindUI();
   const view = loadView();

@@ -83,6 +83,15 @@ const PHRASES: Record<string, string> = {
   "lymph node": "hạch bạch huyết",
   "connective tissue": "mô liên kết",
   "body of organ": "thân cơ quan",
+  // Top levels of the structure tree: names a reader sees first, so say them the textbook way.
+  "human body": "cơ thể người",
+  "body proper": "thân thể chính",
+  "abdomen proper": "ổ bụng chính",
+  "other structures": "cấu trúc khác",
+  "integumentary system": "hệ da",
+  "cauda equina": "đuôi ngựa",
+  "falx cerebri": "liềm đại não",
+  "falx cerebelli": "liềm tiểu não",
 };
 
 // Single words. Several English adjectives share their noun's Vietnamese word (femur/femoral -> đùi).
@@ -307,7 +316,7 @@ const WORDS: Record<string, string> = {
   false: "giả", true: "thật", falx: "liềm", cerebri: "đại não", faucial: "họng", flat: "dẹt", floating: "cụt",
   genital: "sinh dục", glans: "quy đầu", habenula: "cuống tùng", subsector: "tiểu vùng", hollow: "rỗng",
   human: "người", hyo: "móng", hypothenar: "mô út", thenar: "mô cái", immaterial: "phi vật chất",
-  innermost: "trong cùng", integument: "vỏ bọc", integumentary: "vỏ bọc", intracranial: "nội sọ",
+  innermost: "trong cùng", integument: "da và phần phụ", integumentary: "vỏ bọc", intracranial: "nội sọ",
   isthmus: "eo", leaf: "lá", glossopharyngeal: "thiệt hầu", musculocutaneous: "cơ bì",
   intercostobrachial: "gian sườn cánh tay", supraclavicular: "trên đòn", loose: "lỏng", material: "vật chất",
   callosal: "thể chai", commissural: "mép", oblongata: "", mesoappendix: "mạc treo ruột thừa", mucoid: "nhầy",
@@ -401,7 +410,8 @@ function pieces(words: string[], category?: string): { out: Piece[]; complete: b
 /** Translate one noun phrase (no "of"): head noun first, modifiers after it. */
 function phrase(words: string[], category?: string): { text: string; complete: boolean; side: string } {
   const { out, complete } = pieces(words, category);
-  const side = out.filter((p) => p.side).map((p) => p.vi).join(" ");
+  // "branch of left X to left Y": say the side once.
+  const side = [...new Set(out.filter((p) => p.side).map((p) => p.vi))].join(" ");
   const rest = out.filter((p) => !p.side);
   const latin = rest.length > 0 && LATIN_HEADS.has(rest[0].en.split(" ")[0]);
   let ordered = latin ? rest : rest.slice().reverse();
@@ -416,6 +426,8 @@ function phrase(words: string[], category?: string): { text: string; complete: b
 /** "antero-medial" is one word when the dictionary knows "anteromedial", else two. */
 function tokens(name: string): string[] {
   const out: string[] = [];
+  // Words run together in the source data ("subdivisionof", "rightpericallosal").
+  name = name.replace(/subdivisionof/gi, "subdivision of").replace(/\b(left|right)(pericallosal)/gi, "$1 $2");
   for (const chunk of name.toLowerCase().split(/[^a-z0-9-]+/)) {
     if (!chunk) continue;
     const joined = chunk.replace(/-/g, "");

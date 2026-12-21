@@ -37,6 +37,15 @@ Creative Commons Attribution-Share Alike 2.1 Japan.
   Apache License 2.0 —
   https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter
 
+## Typefaces
+
+Bundled in `public/assets/fonts/` as WOFF2, trimmed to Latin and Vietnamese characters and to the weight axis.
+All three are licensed under the SIL Open Font License 1.1 — https://openfontlicense.org
+
+- **Momo Trust Sans** — Copyright 2024 The Momo Trust Project Authors — https://github.com/typeassociates/MomoTrustSans
+- **Google Sans** — Copyright 2025 The Google Sans Project Authors — https://github.com/googlefonts/googlesans
+- **Roboto** — Copyright 2011 The Roboto Project Authors — https://github.com/googlefonts/roboto-classic
+
 ## Software libraries
 
 - Three.js — MIT License — https://threejs.org

@@ -120,6 +120,8 @@ xray-mirror/
 ├─ index.html                  # Khung giao diện (stage + bảng điều khiển)
 ├─ atlas.html                  # Atlas giải phẫu 3D (src/atlas/*, public/atlas/*)
 ├─ tools/build-atlas.mjs       # Tạo atlas gọn (meshoptimizer) từ bản build Open Anatomy Atlas
+├─ tools/build-hra-female.mjs  # Chuyển GLB Human Reference Atlas (Visible Human Female) sang định dạng atlas
+├─ tools/lib/vhf-lower-limb.mjs # Đọc STL chi dưới VHF (Đại học Denver), đăng ký ICP từng đoạn vào HRA
 ├─ public/
 │  ├─ assets/anatomy/          # meta.json + meshes.bin (BodyParts3D)
 │  ├─ mediapipe/wasm/          # WASM MediaPipe Tasks Vision
@@ -189,7 +191,7 @@ Trang `/atlas.html` (nút **Mở Atlas giải phẫu 3D** trong bảng điều k
 | Tìm kiếm | Phím `/`, gõ tiếng Việt (có dấu hoặc không dấu) hoặc tiếng Anh: `tim`, `xuong dui`, `động mạch đùi`, `femur`. Tên tiếng Việt của ~3.950 cấu trúc được dựng từ từ điển thuật ngữ giải phẫu trong `src/atlas/vi.ts`, ưu tiên tên viết tay của gương khi có |
 | Tách riêng / Ẩn / X-quang | `I` / `H` / `X`; **Phim** (`R`): kiểu phim X-quang cộng sáng giống shader của gương |
 | Mặt cắt | Axial / coronal / sagittal, thanh trượt vị trí (cm), giữ phía bên kia |
-| Mô tả | Wikipedia **tiếng Việt** (qua liên kết ngôn ngữ của bài tiếng Anh) hoặc tiếng Anh; định nghĩa offline từ bảng thuật ngữ Z-Anatomy; mô tả song ngữ của gương cho 58 cấu trúc trùng tên |
+| Mô tả | Dữ liệu đã duyệt, đóng gói sẵn trong `public/atlas/reference.json` (dựng bằng `tools/build-reference.mjs`): khớp bài theo mã **FMA / UBERON / TA98** thay vì tìm theo tên; mô tả tiếng Việt tự biên soạn cho các cấu trúc chính, còn lại rút gọn từ Wikipedia; liên kết đối chiếu MeSH và TA98; ảnh Wikimedia Commons theo danh sách duyệt `tools/reference/images.json`. Cấu trúc chưa có bài riêng được ghi rõ là đang xem mô tả của phần lớn hơn |
 | AI giải thích | `POST /api/ai/explain` qua cùng proxy `dnc-llm`: tên tiếng Việt, vị trí, chức năng, liên hệ lâm sàng, cấu trúc liên quan (bấm để chuyển tới) và câu hỏi tự kiểm tra |
 | Trắc nghiệm | **Tìm** (bấm đúng cấu trúc) hoặc **Gọi tên** (4 lựa chọn), câu hỏi lấy từ các cấu trúc đang hiện, danh sách cần ôn, điểm cao nhất lưu trong trình duyệt |
 | Lưu ảnh | PNG có tên cấu trúc và ghi công dữ liệu |
@@ -199,12 +201,34 @@ Trang `/atlas.html` (nút **Mở Atlas giải phẫu 3D** trong bảng điều k
 **Dữ liệu** (mục *Dữ liệu atlas*):
 
 - **BodyParts3D 4.3 bản gọn** (mặc định, đi kèm trong `public/atlas/bp3d43-lite/`, 16 MB, chạy offline và trên Vercel): đủ 3.210 lưới và 3.954 cấu trúc có tên, giản lược còn ~2,0 triệu tam giác (23% bản gốc) bằng meshoptimizer, vị trí lượng tử 16-bit, nén codec meshopt.
+- **Atlas nữ — bản gọn** (đi kèm trong `public/atlas/hra-vhf-lite/`, khoảng 20 MB, chạy offline): khoảng 2.440 lưới và 3.000 cấu trúc có tên, giản lược còn khoảng 2,8 triệu tam giác. Khoảng 44% số lưới ghép từ ba nguồn mở dựa trên **cùng một người hiến**, Visible Human Female (NLM), riêng não (Allen) từ một người hiến khác; 56% còn lại (1.374 lưới) phỏng theo atlas nam:
+  - **Human Reference Atlas** — [3D Reference Object Library](https://humanatlas.io/3d-reference-library) (HuBMAP, CC BY 4.0): 888 lưới. Tên và mã FMA/UBERON lấy từ bảng crosswalk ASCT+B ↔ 3D, cây phân cấp theo cây nút GLB. Gồm tử cung, cổ tử cung, buồng trứng, vòi tử cung, âm đạo, dây chằng tử cung–buồng trứng, vú (tuyến vú, núm vú, quầng vú, ống và xoang sữa), nội tạng, tim–mạch, mắt, não (Allen), tủy sống, xương chậu, cột sống, khớp gối và da.
+  - **Andreassen et al. 2023** — [Đại học Denver](https://digitalcommons.du.edu/visiblehuman/1) (CC BY 4.0, *Scientific Data* 10:34): toàn bộ cơ hông, đùi và cẳng chân (cơ mông, cơ khép, nhóm cơ ụ ngồi, cơ rộng, cơ bụng chân, cơ dép, cơ chày, cơ mác…) và sụn khớp háng–gối–cổ chân. Những xương và dây chằng gối mà HRA đã có thì chỉ lấy bản của HRA, để không vẽ trùng.
+  - **BoneHub Visible Human 3D Models** — [Hugging Face](https://huggingface.co/datasets/BoneHub/visible-human-3d-models) (Alavi & Asseln, Đại học Twente, CC BY 4.0, DOI 10.57967/hf/10464): phân đoạn từ CT của chính người hiến này. Lấy sọ, xương hàm dưới, 24 xương sườn, xương ức, xương đòn, xương vai, 16 xương cổ tay, đốt bàn tay, và toàn bộ xương bàn chân (thay cho bản Denver vì BoneHub tách riêng đốt bàn và đốt ngón).
+  - **Phỏng theo atlas nam** (`tools/lib/male-template.mjs`, BodyParts3D 4.3, CC BY 4.0): chưa có nguồn mở nào cho cơ đầu–cổ–thân–chi trên, thần kinh ngoại biên và phần lớn mạch máu có tên của nữ. Mỗi xương nam được khớp vào xương nữ tương ứng bằng phép đồng dạng (ICP đối xứng, khoảng 140 xương, RMS trung vị khoảng 2 mm). Mô mềm đi theo xương bằng phép biến dạng trộn (trọng số Gauss theo khoảng cách tới từng xương, σ = 1,5 cm). Thành bụng trước được nới theo da nữ, và mọi thứ được giữ trong lớp da (kiểm tra trong/ngoài bằng số vòng quấn dọc tia, chia nhỏ cạnh dài gần da). Các cấu trúc này có `from: "male"`, mã `…-m`, và có ghi chú trong bảng thông tin. Cơ quan chỉ nam có, hệ thần kinh trung ương, và nội tạng hoặc mạch máu mà atlas nữ đã có thì bỏ qua.
+  - **Đăng ký tọa độ**: chân được khớp riêng từng đoạn bằng ICP trên khung chậu, xương đùi, xương chày và xương bánh chè (`tools/lib/vhf-lower-limb.mjs`), với RMS 2,7–5,4 mm. Xương BoneHub được khớp vào cột sống, khung chậu và chân của HRA, với RMS khoảng 1–1,4 mm (`tools/lib/vhf-bonehub.mjs`). Người hiến nằm CT với tay xuôi theo thân, còn da HRA dang tay. Vì vậy mỗi tay được xoay ở vai, khuỷu và cổ tay theo đường giữa cánh tay trong lớp da, rồi tinh chỉnh để xương nằm trong da. Bàn chân và đai vai cũng được xoay và dịch nhẹ cho nằm trong da.
+  - Có lớp mới **Cơ quan sinh dục & vú**; nhau thai nằm trong lớp **Thai kỳ** và ẩn mặc định.
+- **Chọn giới tính**: hai công tắc **Nam** / **Nữ** (mục **Giới tính**, mặc định Nam) ở đầu tab *Lớp* của sidebar trái; luôn chỉ bật một, tắt Nữ thì về Nam. Nam mở atlas nam đã dùng gần nhất (mặc định BodyParts3D bản gọn), Nữ mở atlas nữ; liên kết `#atlas=hra-vhf-lite` mở thẳng atlas nữ.
+- **Giới hạn của atlas nữ**: VHF là một phụ nữ 59 tuổi (giải phẫu sau mãn kinh, của một người). Các cấu trúc phỏng theo nam mang tỷ lệ của nam, chỉ được đặt theo bộ xương nữ, nên không phải giải phẫu thật của người hiến. Bản thân BodyParts3D cũng thiếu cơ thẳng bụng, cơ cắn, cơ thái dương, cơ lưng rộng và phần lớn cơ mặt, nên atlas nữ cũng thiếu các cơ này. Xương ống tay và ngón tay lấy từ mẫu nam, vì CT của BoneHub không đủ vùng khuỷu và các ngón tay đang co. BoneHub không có sụn sườn và xương móng, nên hai phần này cũng lấy từ mẫu nam. Ở chỗ da minh họa của HRA và xương CT không khớp nhau, có thể lộ một chút xương gót, đốt bàn tay ngón cái và một mảng cơ ở nách phải.
 - **BodyParts3D 4.3 đầy đủ** (192 MB, 8,6 triệu tam giác) và **Z-Anatomy** (213 MB, thêm dây chằng, bạch huyết, tên Latin) tải trực tuyến từ trang Open Anatomy Atlas khi chọn; cần GPU đời mới.
 
 Tạo lại dữ liệu gọn từ một bản build Open Anatomy Atlas (`index.json` + `meshes*.bin`):
 
 ```bash
 npm run build:atlas -- --in /đường/dẫn/bp3d43 --out public/atlas/bp3d43-lite --ratio 0.14 --glossary /đường/dẫn/bp3d43/glossary.json
+```
+
+Tạo lại atlas nữ từ HRA (`3d-vh-f-united.glb.7z` và `asct-b-3d-models-crosswalk.csv` trong `v2.0/models/` của [hubmapconsortium/ccf-releases](https://github.com/hubmapconsortium/ccf-releases)): mô hình HRA đã cùng hệ trục với atlas (mét, Y lên, mặt trước +Z, trái người bệnh +X) nên chỉ cần tịnh tiến (chân ở y = 0, căn giữa x/z); đỉnh trùng được hàn lại trước khi giản lược.
+
+```bash
+7z x 3d-vh-f-united.glb.7z
+unzip "Final 3D STL Models-stl.zip"   # tải tay từ https://digitalcommons.du.edu/visiblehuman/1/ (trang có Cloudflare)
+git clone https://huggingface.co/datasets/BoneHub/visible-human-3d-models   # cần git-lfs; chỉ dùng CT/Mesh/02_Female
+node tools/build-hra-female.mjs --glb 3d-vh-f-united.glb --crosswalk asct-b-3d-models-crosswalk.csv \
+  --legs "Final 3D STL Models-stl" \
+  --bonehub visible-human-3d-models/CT/Mesh/02_Female \
+  --male public/atlas/bp3d43-lite --out /tmp/hra-vhf      # khoảng 5 phút
+npm run build:atlas -- --in /tmp/hra-vhf --out public/atlas/hra-vhf-lite --ratio 0.14
 ```
 
 Bản build gốc có thể lấy bằng `npm run fetch-data:43` trong repo Open Anatomy Atlas, hoặc tải `index.json`, `glossary.json`, `meshes.part0..2.bin` từ `https://cognitionlabsnuc.github.io/open-anatomy-atlas/data/bp3d43/`.

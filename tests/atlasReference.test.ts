@@ -1,0 +1,121 @@
+import fs from "node:fs";
+import { describe, expect, it } from "vitest";
+import { viName } from "../src/atlas/vi";
+import { findReference, moreText, referenceLinks, referenceText, type ReferenceData } from "../src/atlas/reference";
+import type { AtlasIndex } from "../src/atlas/model";
+
+const read = <T>(f: string): T => JSON.parse(fs.readFileSync(f, "utf8")) as T;
+const data = read<ReferenceData>("public/atlas/reference.json");
+const reviewed = read<Record<string, string>>("tools/reference/images.json");
+const title = (name: string): string | undefined => findReference(data, name)?.article.t;
+
+describe("atlas reference descriptions", () => {
+  it("never describes a structure with its everyday namesake", () => {
+    const expected: Record<string, string> = {
+      atlas: "Atlas (anatomy)", // not a book of maps
+      axis: "Axis (anatomy)",
+      radius: "Radius (bone)", // not a line in a circle
+      orbit: "Orbit (anatomy)", // not a planet's path
+      lens: "Lens (vertebrate anatomy)", // not an optical device
+      olive: "Olivary body", // not a fruit
+      bucinator: "Buccinator muscle", // not a Roman horn
+      trapezoid: "Trapezoid bone",
+      nose: "Human nose", // not a dog's nose
+    };
+    for (const [name, t] of Object.entries(expected)) {
+      if (name === "olive" || name === "bucinator") continue; // only in the online Z-Anatomy atlas
+      expect(title(name), name).toBe(t);
+    }
+    const everyday = /^(Atlas|Radius|Orbit|Lens|Olive|Buccina|Trapezoid|Valve|Iris|Nose|Snout|Female body shape|Surgical anastomosis)$/;
+    expect(data.articles.filter((a) => everyday.test(a.t)).map((a) => a.t)).toEqual([]);
+  });
+
+  it("keeps left and right structures apart when they differ", () => {
+    expect(title("left gastric artery")).toBe("Left gastric artery");
+    expect(title("right gastric artery")).toBe("Right gastric artery");
+    expect(title("Left femur")).toBe("Femur");
+  });
+
+  it("says when the text is about something larger", () => {
+    expect(findReference(data, "trunk of facial artery")).toMatchObject({ exact: false, article: { t: "Facial artery" } });
+    expect(findReference(data, "facial artery")).toMatchObject({ exact: true });
+    expect(findReference(data, "intervertebral disk of axis")?.article.t).toBe("Intervertebral disc");
+    expect(findReference(data, "no such structure")).toBeNull();
+    expect(findReference(data, "constructor")).toBeNull();
+  });
+
+  it("has a text for every article and points names at existing ones", () => {
+    for (const a of data.articles) expect(a.en.length, a.t).toBeGreaterThan(20);
+    for (const [n, v] of Object.entries(data.names)) expect(data.articles[typeof v === "number" ? v : v[0]], n).toBeDefined();
+  });
+
+  it("keeps one entry per page, except for texts written for a specific part", () => {
+    const seen = new Set<string>();
+    const twice = data.articles.filter((a) => !a.own).filter((a) => (seen.has(a.t) ? true : (seen.add(a.t), false)));
+    expect(twice.map((a) => a.t)).toEqual([]);
+    expect(findReference(data, "skull")?.article.img).toBeDefined();
+    expect(findReference(data, "skull")?.article.en).not.toMatch(/vertebrate/);
+  });
+
+  it("covers most selectable structures of both bundled atlases", () => {
+    for (const id of ["bp3d43-lite", "hra-vhf-lite"]) {
+      const names = read<AtlasIndex>(`public/atlas/${id}/index.json`).concepts.filter((c) => !c.synthetic).map((c) => c.name);
+      const found = names.filter((n) => findReference(data, n));
+      expect(found.length / names.length, id).toBeGreaterThan(0.9);
+    }
+  });
+
+  it("only shows pictures that were reviewed, with credit", () => {
+    const allowed = new Set(Object.keys(reviewed));
+    for (const a of data.articles) {
+      if (!a.img) continue;
+      expect(a.img.u).toMatch(/^https:\/\/(upload|thumb)\.wikimedia\.org\//);
+      expect(a.img.p).toMatch(/^https:\/\/commons\.wikimedia\.org\//);
+      expect(a.img.l, a.t).not.toBe("");
+    }
+    expect(data.articles.filter((a) => a.img).length).toBeLessThanOrEqual(allowed.size);
+    expect(Object.values(reviewed).join("\n")).not.toMatch(/Mona Lisa|DogNose|Dog nose/i);
+  });
+
+  it("states the real numbers in the About page", () => {
+    const n = (f: (a: (typeof data.articles)[number]) => unknown): number => data.articles.filter(f).length;
+    const files = new Set(data.articles.flatMap((a) => (a.img ? [a.img.p] : [])));
+    const gray = [...files].filter((p) => p.includes("File:Gray"));
+    const src = fs.readFileSync("src/atlas/i18n.ts", "utf8");
+    const says = (key: string, ...values: number[]): void => {
+      const lines = [...src.matchAll(new RegExp(`"asrc\\.${key}": "(.*)"`, "g"))].map((m) => m[1].replace(/(\d)[.,](\d{3})/g, "$1$2"));
+      expect(lines, key).toHaveLength(2);
+      for (const l of lines) for (const v of values) expect(l, key).toMatch(new RegExp(`\\b${v}\\b`));
+    };
+    says("textLead", data.articles.length);
+    says("own\\.d", n((a) => a.own), n((a) => a.ownEn));
+    says("wp\\.d", n((a) => a.vi && !a.own), n((a) => a.more));
+    says("wc\\.d", files.size);
+    says("gray\\.d", gray.length);
+    says("mesh\\.d", n((a) => a.mesh));
+    says("ta98\\.d", n((a) => a.ta98));
+  });
+
+  it("shows the Wikipedia text together with the one written for the atlas", () => {
+    const glans = findReference(data, "glans penis")!.article;
+    expect(glans.img).toBeDefined();
+    expect(moreText(glans, "vi")).toMatchObject({ lang: "vi" });
+    expect(moreText(glans, "en")).toBeNull();
+    expect(referenceLinks({ article: glans, exact: true }, "vi").map((l) => l.kind)).toEqual(["wikipedia", "wikipedia", "ta98"]);
+    // No checked Vietnamese text: the English one is offered instead.
+    expect(moreText(findReference(data, "radius")!.article, "vi")).toMatchObject({ lang: "en" });
+    // Texts known to be wrong stay out: "biceps pronates", "taste map", ulnar artery ending in the deep arch.
+    for (const t of ["Biceps", "Tongue", "Ulnar artery", "Face"]) expect(data.articles.find((a) => a.t === t)?.more, t).toBeUndefined();
+    expect(viName("glans penis").text).toBe("Quy đầu dương vật");
+  });
+
+  it("uses Vietnamese when there is one and links to sources", () => {
+    const nose = findReference(data, "nose")!;
+    expect(referenceText(nose.article, "vi").lang).toBe("vi");
+    expect(referenceText(nose.article, "en").lang).toBe("en");
+    expect(referenceText({ t: "X", en: "text" }, "vi")).toEqual({ text: "text", lang: "en" });
+    const radius = findReference(data, "radius")!;
+    expect(referenceLinks(radius, "vi").map((l) => l.kind)).toContain("ta98");
+    expect(referenceLinks({ ...radius, exact: false }, "vi").map((l) => l.kind)).toEqual(["wikipedia"]);
+  });
+});

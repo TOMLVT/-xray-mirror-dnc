@@ -6,11 +6,13 @@ import "./atlas.css";
 import type { Locale } from "../core/types";
 import { STORAGE_KEY, loadSettings, saveSettings } from "../core/settings";
 import { at, categoryLabel, hasKey, type AtlasKey } from "./i18n";
-import { ATLAS_SOURCES, DEFAULT_SOURCE, fetchAtlas, sourceById, type AtlasSource, type LoadedAtlas } from "./loader";
+import { ATLAS_SOURCES, DEFAULT_BY_SEX, DEFAULT_SOURCE, fetchAtlas, sourceById, type AtlasSource, type LoadedAtlas, type Sex } from "./loader";
 import { mirrorEntry } from "./mirrorLink";
 import { Atlas, HIDDEN_BY_DEFAULT, elementColor, sectionPlane, shuffle, type Rgb, type TreeKind } from "./model";
 import { AtlasRenderer, type ViewName } from "./renderer";
-import { wikiSummary } from "./wiki";
+import { packBits, parseSession, unpackBits, type AtlasSession, type SessionQuiz } from "./session";
+import { viName } from "./vi";
+import { findReference, loadReference, moreText, referenceLinks, referenceText } from "./reference";
 
 // ======================= DOM helpers =======================
 
@@ -60,9 +62,32 @@ const store = {
   },
 };
 
+/** This tab only, but kept across reloads. */
+const tabStore = {
+  get: (k: string): string | null => {
+    try {
+      return window.sessionStorage.getItem(k);
+    } catch {
+      return null;
+    }
+  },
+  set: (k: string, v: string): void => {
+    try {
+      window.sessionStorage.setItem(k, v);
+    } catch {
+      /* storage blocked or full */
+    }
+  },
+};
+
 // ======================= state =======================
 
 const SOURCE_KEY = "xr_atlas_source";
+/** The last atlas shown for each sex, so switching back returns to it. */
+const SEX_SOURCE_KEY = "xr_atlas_source_";
+/** What was being looked at, per atlas (see session.ts). */
+const SESSION_KEY = "xr_atlas_session_";
+const AI_KEY = "xr_atlas_ai";
 const THEME_KEY = "xr_atlas_theme";
 const BEST_KEY = "xr_atlas_quiz_best";
 const VIEW_KEY = "xr_atlas_view2"; // "2": Basic became the default; earlier saved views start over
@@ -192,12 +217,17 @@ function writeHash(): void {
 }
 
 function pickSource(): AtlasSource {
-  return sourceById(hashParams().get("atlas")) ?? sourceById(store.get(SOURCE_KEY)) ?? sourceById(DEFAULT_SOURCE)!;
+  const p = hashParams();
+  // Links leave the default atlas out, so a structure without an atlas belongs to that one.
+  const linked = p.get("atlas") ?? (p.get("s") ? DEFAULT_SOURCE : null);
+  return sourceById(linked) ?? sourceById(tabStore.get(SOURCE_KEY)) ?? sourceById(store.get(SOURCE_KEY)) ?? sourceById(DEFAULT_SOURCE)!;
 }
 
 async function loadSource(source: AtlasSource): Promise<void> {
+  saveSession(); // the atlas being left keeps its latest view
   const token = ++loadToken;
   const title = tr(`src.${source.id}.title` as AtlasKey);
+  updateSexSwitch(source.sex);
   showLoading(tr("stage.loading"), null);
   try {
     const data = await fetchAtlas(source, (got, total) => {
@@ -208,6 +238,8 @@ async function loadSource(source: AtlasSource): Promise<void> {
     });
     if (token !== loadToken) return;
     store.set(SOURCE_KEY, source.id);
+    tabStore.set(SOURCE_KEY, source.id);
+    store.set(SEX_SOURCE_KEY + source.sex, source.id);
     useAtlas(data);
   } catch (e) {
     if (token !== loadToken) return;
@@ -255,9 +287,116 @@ function useAtlas(data: LoadedAtlas): void {
   const q = p.get("q");
   let target = sid ? atlas.findById(sid) : -1;
   if (target < 0 && q) target = atlas.search(q, 1)[0] ?? -1;
-  if (target >= 0) select(target, { focus: true });
+  // After a reload the address names the structure that was selected: carry on from there. A link to
+  // another structure opens that one instead.
+  const last = readSession();
+  if (last && (target < 0 || atlas.concepts[target].id === last.sel)) restoreSession(last);
+  else if (target >= 0) select(target, { focus: true });
   else showInspector();
   writeHash();
+}
+
+// ======================= session: carry on after a reload =======================
+
+const sessionStamp = (): string => `${atlas!.elements.length}/${atlas!.concepts.length}/${atlas!.index.version}`;
+let sessionTimer = 0;
+/** Scroll position to return to once the description and its picture have loaded. */
+let pendingScroll: number | null = null;
+
+function settleScroll(): void {
+  if (pendingScroll !== null) $("#inspector").scrollTop = pendingScroll;
+}
+
+function readSession(): AtlasSession | null {
+  const key = SESSION_KEY + loaded!.source.id;
+  const read = (raw: string | null): AtlasSession | null => parseSession(raw, sessionStamp(), atlas!.elements.length, atlas!.concepts.length);
+  return read(tabStore.get(key)) ?? read(store.get(key));
+}
+
+/** Save soon; many small changes (turning the body) become one write. */
+function touchSession(): void {
+  clearTimeout(sessionTimer);
+  sessionTimer = window.setTimeout(saveSession, 400);
+}
+
+function saveSession(): void {
+  clearTimeout(sessionTimer);
+  if (!atlas || !loaded) return;
+  const { yaw, pitch, dist, target } = renderer.goal;
+  const scroll: Record<string, number> = { inspector: pendingScroll ?? $("#inspector").scrollTop };
+  const tab = $(".tab[data-tab].on").dataset.tab!;
+  // Only the open pane has a scroll position; hidden ones read as 0.
+  scroll[tab] = $(`.pane[data-pane="${tab}"]`).scrollTop;
+  const s: AtlasSession = {
+    v: 1,
+    stamp: sessionStamp(),
+    sel: selection >= 0 ? atlas.concepts[selection].id : null,
+    focused,
+    cat: catOn,
+    hidden: packBits(userHidden),
+    before: isolateSnap && { cat: isolateSnap.cat, hidden: packBits(isolateSnap.hidden) },
+    mirrored: $<HTMLInputElement>("#mirrorToggle").checked,
+    camera: { yaw, pitch, dist, target },
+    plane: { kind: planeKind(), pos: Number($<HTMLInputElement>("#planePos").value), flip: $<HTMLInputElement>("#planeFlip").checked },
+    tab,
+    tree: treeKind,
+    open: openNodes(),
+    scroll,
+    mode,
+    quiz: mode === "quiz" ? quizState() : null,
+  };
+  const raw = JSON.stringify(s);
+  tabStore.set(SESSION_KEY + loaded.source.id, raw);
+  store.set(SESSION_KEY + loaded.source.id, raw);
+}
+
+function restoreSession(s: AtlasSession): void {
+  const a = atlas!;
+  // Switching atlas in the middle of a quiz stays in the quiz, starting over.
+  const inQuiz = mode === "quiz";
+  if (!inQuiz) {
+    showTab(s.tab);
+    if (treeKind !== s.tree) setTreeKind(s.tree);
+    const ci = s.sel ? a.findById(s.sel) : -1;
+    if (ci >= 0) select(ci);
+    else showInspector();
+    reopenNodes(new Set(s.open));
+  } else showInspector();
+  for (const k of Object.keys(catOn)) catOn[k] = s.cat[k] ?? catOn[k];
+  userHidden = unpackBits(s.hidden, a.elements.length);
+  if (s.before) isolateSnap = { cat: { ...catOn, ...s.before.cat }, hidden: unpackBits(s.before.hidden, a.elements.length) };
+  $<HTMLInputElement>("#mirrorToggle").checked = s.mirrored;
+  applyVisibility();
+  setPlane(s.plane.kind);
+  if (s.plane.kind !== "none") {
+    $<HTMLInputElement>("#planePos").value = String(s.plane.pos);
+    $<HTMLInputElement>("#planeFlip").checked = s.plane.flip;
+    updatePlane();
+  }
+  if (!inQuiz && s.mode === "quiz") {
+    setMode("quiz");
+    if (s.quiz) restoreQuiz(s.quiz);
+  }
+  focused = s.focused && selection >= 0;
+  if (selection >= 0) updateActions();
+  // Last: the steps above may have started camera moves of their own.
+  renderer.jump(s.camera);
+  const pane = $(".pane:not([hidden])");
+  pane.scrollTop = s.scroll[pane.dataset.pane!] ?? 0;
+  pendingScroll = s.scroll.inspector ?? 0;
+  settleScroll();
+  window.setTimeout(() => (pendingScroll = null), 8000);
+}
+
+function bindSession(): void {
+  // Leaving, reloading, or a phone putting the page away: save now rather than soon.
+  window.addEventListener("pagehide", saveSession);
+  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && saveSession());
+  for (const ev of ["click", "change", "scroll", "keyup"]) document.addEventListener(ev, touchSession, { capture: true, passive: true });
+  // Once the user scrolls the panel themselves, leave it where they put it.
+  for (const ev of ["wheel", "pointerdown", "keydown", "touchstart"]) {
+    $("#inspector").addEventListener(ev, () => (pendingScroll = null), { capture: true, passive: true });
+  }
 }
 
 // ======================= visibility =======================
@@ -342,10 +481,17 @@ function buildTree(): void {
 
 /** Rebuild the tree in the new language, keeping the branches that were open. */
 function rebuildTree(): void {
-  const open = new Set($$("#tree li[aria-expanded=true]").map((li) => Number(li.dataset.ci)));
+  const open = new Set(openNodes());
   const pane = $("#tree").closest<HTMLElement>(".pane");
   const scroll = pane?.scrollTop ?? 0;
   buildTree();
+  reopenNodes(open);
+  if (pane) pane.scrollTop = scroll;
+}
+
+const openNodes = (): number[] => $$("#tree li[aria-expanded=true]").map((li) => Number(li.dataset.ci));
+
+function reopenNodes(open: Set<number>): void {
   const reopen = (scope: HTMLElement): void => {
     for (const li of scope.querySelectorAll<HTMLElement>(":scope > li")) {
       if (!open.has(Number(li.dataset.ci))) continue;
@@ -355,7 +501,6 @@ function rebuildTree(): void {
   };
   reopen($("#tree"));
   markTree();
-  if (pane) pane.scrollTop = scroll;
 }
 
 function treeNode(ci: number, depth: number): HTMLElement {
@@ -544,6 +689,7 @@ function select(ci: number, { focus = false, reveal = true }: { focus?: boolean;
   }
   selection = ci;
   focused = false;
+  pendingScroll = null;
   $("#hoverTip").hidden = true;
   const els = atlas.concepts[ci].el;
   if (els.some((e) => !renderer.visible[e])) {
@@ -664,13 +810,15 @@ function showInspector(): void {
   $("#tagLocal").textContent = local;
   $("#tagLocal").hidden = !local;
   const fma = a.fmaId(ci);
-  $("#tagId").textContent = fma ? tr("insp.fma", { id: fma }) : "";
-  $("#tagId").hidden = !fma;
+  const uberon = fma ? null : a.uberonId(ci);
+  $("#tagId").textContent = fma ? tr("insp.fma", { id: fma }) : uberon ? tr("insp.uberon", { id: uberon }) : "";
+  $("#tagId").hidden = !fma && !uberon;
   const gl = a.glossaryOf(ci);
   $("#tagLatin").textContent = gl?.la ?? "";
   $("#tagLatin").hidden = !gl?.la;
-  const note = a.mirrorNote(ci);
-  $("#tagNote").textContent = note === "copy" ? tr("insp.mirrorCopy") : note === "source" ? tr("insp.mirrorSource") : "";
+  const note = c.from === "male" ? "male" : a.mirrorNote(ci);
+  $("#tagNote").textContent =
+    note === "male" ? tr("insp.fromMale") : note === "copy" ? tr("insp.mirrorCopy") : note === "source" ? tr("insp.mirrorSource") : "";
   $("#tagNote").hidden = !note;
   const cat = a.categoryOf(ci);
   $("#tagSwatch").style.background = cssColor(a.categories[cat]?.color ?? [0.8, 0.5, 0.52]);
@@ -687,60 +835,83 @@ function showInspector(): void {
   }
   $("#pin span").textContent = name;
   resetAi();
-  void loadWiki(ci);
+  void loadWiki(ci).then(settleScroll);
   positionPin();
 }
 
 let wikiToken = 0;
+/** Description, picture and sources of a structure, from the checked reference data. */
 async function loadWiki(ci: number): Promise<void> {
   const tok = ++wikiToken;
   const a = atlas!;
   const text = $("#wikiText");
-  const link = $<HTMLAnchorElement>("#wikiLink");
-  const img = $<HTMLImageElement>("#wikiImg");
+  const about = $("#wikiAbout");
+  const links = $("#wikiLinks");
+  const fig = $("#wikiFig");
   const src = $("#wikiSource");
-  img.hidden = true;
-  link.hidden = true;
-  src.textContent = "";
-  const gl = a.glossaryOf(ci);
-  // Offline definition (Z-Anatomy glossary) is English; in Vietnamese prefer the online article.
-  if (gl?.def?.text && locale === "en") {
-    text.textContent = gl.def.text;
-    if (gl.def.url) {
-      link.href = gl.def.url;
-      link.textContent = tr("wiki.readFull");
-      link.hidden = false;
-    }
+  const more = $<HTMLDetailsElement>("#wikiMore");
+  const reset = (msg: string): void => {
+    about.hidden = true;
+    fig.hidden = true;
+    more.hidden = true;
+    links.textContent = "";
+    src.textContent = "";
+    text.textContent = msg;
+    text.lang = locale;
+  };
+  reset(tr("wiki.loading"));
+  const data = await loadReference().catch(() => null);
+  if (tok !== wikiToken) return;
+  const hit = data && findReference(data, a.concepts[ci].name);
+  // A definition of exactly this structure (Z-Anatomy glossary, English) beats one of something larger.
+  const def = a.glossaryOf(ci)?.def?.text;
+  if (!hit?.exact && def) {
+    reset(def);
+    text.lang = "en";
     src.textContent = tr("wiki.glossary");
     return;
   }
-  text.textContent = tr("wiki.loading");
-  try {
-    const s = await wikiSummary(a.concepts[ci].name, locale);
-    if (tok !== wikiToken) return;
-    if (!s) {
-      if (gl?.def?.text) {
-        text.textContent = gl.def.text;
-        src.textContent = tr("wiki.glossary");
-      } else text.textContent = tr("wiki.none");
-      return;
-    }
-    text.textContent = s.extract;
-    link.href = s.url;
-    link.textContent = tr("wiki.read", { title: s.title });
-    link.hidden = false;
-    if (locale === "vi" && s.lang === "en") src.textContent = tr("wiki.fallbackEn");
-    if (s.thumb) {
-      img.src = s.thumb;
-      img.alt = s.title;
-      img.hidden = false;
-    }
-  } catch {
-    if (tok !== wikiToken) return;
-    if (gl?.def?.text) {
-      text.textContent = gl.def.text;
-      src.textContent = tr("wiki.glossary");
-    } else text.textContent = tr("wiki.offline");
+  if (!hit) {
+    reset(tr(data ? "wiki.none" : "wiki.offline"));
+    return;
+  }
+  const { article } = hit;
+  const shown = referenceText(article, locale);
+  text.textContent = shown.text;
+  text.lang = shown.lang;
+  if (!hit.exact) {
+    const plain = article.t.replace(/\s*\([^)]*\)/g, "");
+    const vi = viName(plain.toLowerCase());
+    about.textContent = tr("wiki.larger", { title: locale === "vi" && vi.complete ? vi.text : plain });
+    about.hidden = false;
+  }
+  src.textContent = tr((shown.lang === "vi" ? article.own : article.ownEn) ? "wiki.own" : shown.lang !== locale ? "wiki.fallbackEn" : "wiki.fromWikipedia");
+  const extra = moreText(article, locale);
+  if (extra) {
+    $("#wikiMoreTitle").textContent = tr(extra.lang === "vi" ? "wiki.more" : "wiki.moreEn");
+    const body = $("#wikiMoreText");
+    body.textContent = extra.text;
+    body.lang = extra.lang;
+    // Vietnamese is read along with the text above; English is there for those who want it.
+    more.open = extra.lang === "vi";
+    more.hidden = false;
+  }
+  for (const l of referenceLinks(hit, locale)) {
+    const label = l.kind === "wikipedia" ? tr("wiki.read", { title: l.title }) : tr(l.kind === "mesh" ? "wiki.mesh" : "wiki.ta98", { id: l.title });
+    links.appendChild(el("li", {}, el("a", { href: l.url, target: "_blank", rel: "noopener", text: label })));
+  }
+  if (article.img) {
+    const img = $<HTMLImageElement>("#wikiImg");
+    img.onload = () => {
+      if (tok !== wikiToken) return;
+      fig.hidden = false;
+      settleScroll();
+    };
+    img.alt = tr("wiki.imageAlt", { title: article.t });
+    img.src = article.img.u;
+    const credit = $<HTMLAnchorElement>("#wikiCredit");
+    credit.href = article.img.p;
+    credit.textContent = tr("wiki.credit", { by: article.img.by || "Wikimedia Commons", licence: article.img.l });
   }
 }
 
@@ -774,7 +945,17 @@ interface Explanation {
   relations: { name: string; en: string }[];
   quiz: { question: string; answer: string }[];
 }
-const aiCache = new Map<string, Explanation>();
+/** Explanations already asked for; the tab keeps the latest ones across a reload. */
+const aiCache = new Map<string, Explanation>(
+  ((): [string, Explanation][] => {
+    try {
+      const v = JSON.parse(tabStore.get(AI_KEY) ?? "[]") as [string, Explanation][];
+      return v.filter(([k, x]) => typeof k === "string" && Array.isArray(x.relations) && Array.isArray(x.quiz));
+    } catch {
+      return [];
+    }
+  })(),
+);
 let aiToken = 0;
 
 function resetAi(): void {
@@ -845,6 +1026,7 @@ async function explainWithAi(): Promise<void> {
     if (tok !== aiToken) return;
     if (!res.ok || !body?.result) throw new Error(body?.message ?? `HTTP ${res.status}`);
     aiCache.set(key, body.result);
+    tabStore.set(AI_KEY, JSON.stringify([...aiCache].slice(-20)));
     renderAi(body.result);
   } catch (e) {
     if (tok !== aiToken) return;
@@ -1025,6 +1207,34 @@ function quizStart(): void {
   $("#quizRun").hidden = false;
   $("#quizDone").hidden = true;
   quizAsk();
+}
+
+function quizState(): SessionQuiz {
+  const { type, total, i, score, pool, missed, cur, answered, options } = quiz;
+  const phase = !$("#quizRun").hidden ? "run" : !$("#quizDone").hidden ? "done" : "setup";
+  const fb = $("#quizFeedback");
+  return { phase, type, total, i, score, pool, missed, cur, answered, options, feedback: [fb.textContent ?? "", fb.className] };
+}
+
+/** Back to the same question, answered or not, or to the result. */
+function restoreQuiz(s: SessionQuiz): void {
+  if (s.phase === "setup") return;
+  const { type, total, i, score, pool, missed, cur, answered, options } = s;
+  Object.assign(quiz, { type, total, i, score, pool, missed, cur, answered, options });
+  $("#quizSetup").hidden = true;
+  if (s.phase === "done") {
+    quizFinish();
+    return;
+  }
+  $("#quizRun").hidden = false;
+  quizAsk(true);
+  $("#quizFeedback").textContent = s.feedback[0];
+  $("#quizFeedback").className = s.feedback[1];
+  $("#quizNext").hidden = !answered;
+  $("#quizSkip").hidden = answered;
+  const show = answered || type === "name";
+  if (show) for (const e of atlas!.concepts[cur].el) renderer.selected[e] = 1;
+  quizXray(show);
 }
 
 function quizProgress(): void {
@@ -1246,6 +1456,12 @@ function renderAtlasList(): void {
 // ---- settings: one dialog, a grouped list of sections on the left and the open section on the right ----
 type SettingsSection = "general" | "image" | "data" | "keys" | "about";
 
+/** Opens or shuts one body's group in the About page's data sources. */
+function toggleSources(section: HTMLElement, open: boolean): void {
+  section.classList.toggle("open", open);
+  section.querySelector(".src-toggle")!.setAttribute("aria-expanded", String(open));
+}
+
 function showSettingsSection(sec: SettingsSection): void {
   for (const b of $$("#settingsDialog [data-set]")) {
     const on = b.dataset.set === sec;
@@ -1259,8 +1475,8 @@ function showSettingsSection(sec: SettingsSection): void {
     $("#dlError").textContent = "";
     renderAtlasList();
   } else if (sec === "about") {
-    const i = atlas?.index;
-    $("#aboutData").textContent = i ? `${i.name} ${i.version}. ${i.attribution ?? ""}. ${i.license ?? ""}.` : "";
+    // Start with the sources of the body on screen.
+    for (const s of $$("[data-src-sex]")) toggleSources(s, s.dataset.srcSex === currentSex);
   }
   $(".set-main").scrollTop = 0;
 }
@@ -1464,6 +1680,9 @@ function bindSettings(): void {
   dlg.addEventListener("click", (e) => {
     if (e.target === dlg) closeSettings();
   });
+  for (const s of $$("[data-src-sex]")) {
+    s.querySelector(".src-toggle")!.addEventListener("click", () => toggleSources(s, !s.classList.contains("open")));
+  }
   for (const b of $$("#settingsDialog [data-set]")) b.addEventListener("click", () => showSettingsSection(b.dataset.set as SettingsSection));
   for (const b of $$("[data-theme-set]")) b.addEventListener("click", () => setThemePref(b.dataset.themeSet as ThemePref));
   for (const b of $$("[data-font-set]")) b.addEventListener("click", () => setFontPref(b.dataset.fontSet as FontPref));
@@ -1912,7 +2131,42 @@ function updateModeSwitches(): void {
   }
 }
 
+// ---- sex: male (BodyParts3D) or female (Human Reference Atlas) body ----
+/** The sex shown, or being loaded. */
+let currentSex: Sex = "male";
+
+function updateSexSwitch(sex: Sex): void {
+  currentSex = sex;
+  for (const b of $$<HTMLButtonElement>("[data-sex]")) {
+    b.setAttribute("aria-checked", b.dataset.sex === sex ? "true" : "false");
+  }
+}
+
+function setSex(sex: Sex): void {
+  if (currentSex === sex) return;
+  const want = sourceById(store.get(SEX_SOURCE_KEY + sex));
+  const source = want?.sex === sex ? want : sourceById(DEFAULT_BY_SEX[sex])!;
+  history.replaceState(null, "", source.id === DEFAULT_SOURCE ? location.pathname : `#atlas=${source.id}`);
+  void loadSource(source);
+}
+
+function showTab(tab: string): void {
+  if (!$$(".tab[data-tab]").some((t) => t.dataset.tab === tab)) return;
+  for (const t of $$(".tab[data-tab]")) t.classList.toggle("on", t.dataset.tab === tab);
+  for (const p of $$(".pane")) p.hidden = p.dataset.pane !== tab;
+  if (tab === "tree" && selection >= 0) revealInTree(selection);
+}
+
+function setTreeKind(kind: TreeKind): void {
+  treeKind = kind;
+  for (const b of $$("[data-tree]")) b.classList.toggle("on", b.dataset.tree === kind);
+  buildTree();
+}
+
 function bindUI(): void {
+  // Exactly one is on; male is the default, so switching female off returns to it.
+  $("#sexMale").addEventListener("click", () => setSex("male"));
+  $("#sexFemale").addEventListener("click", () => setSex(currentSex === "female" ? "male" : "female"));
   $("#modeExplore").addEventListener("click", () => setMode("explore"));
   $("#modeQuiz").addEventListener("click", () => setMode("quiz"));
   for (const b of $$("[data-view]")) b.addEventListener("click", () => renderer.view(b.dataset.view as ViewName));
@@ -1937,19 +2191,13 @@ function bindUI(): void {
   $("#btnInfo").addEventListener("click", () => ($("#app").dataset.right === "open" ? closeDrawers() : openDrawer("right")));
   $("#scrim").addEventListener("click", closeDrawers);
 
-  for (const t of $$(".tab")) {
-    t.addEventListener("click", () => {
-      for (const x of $$(".tab")) x.classList.toggle("on", x === t);
-      for (const p of $$(".pane")) p.hidden = p.dataset.pane !== t.dataset.tab;
-      if (t.dataset.tab === "tree" && selection >= 0) revealInTree(selection);
-    });
+  for (const t of $$(".tab[data-tab]")) {
+    t.addEventListener("click", () => showTab(t.dataset.tab!));
   }
   $("#tree").addEventListener("keydown", treeKey);
   for (const b of $$("[data-tree]")) {
     b.addEventListener("click", () => {
-      treeKind = b.dataset.tree as TreeKind;
-      for (const x of $$("[data-tree]")) x.classList.toggle("on", x === b);
-      buildTree();
+      setTreeKind(b.dataset.tree as TreeKind);
       if (selection >= 0) revealInTree(selection);
     });
   }
@@ -2079,17 +2327,20 @@ function boot(): void {
   renderer.onFrame = () => {
     positionPin();
     syncStageNav();
+    touchSession(); // whatever changes the picture is part of the view
   };
   bindStageNav();
   for (const p of PANES) bindPaneResizer(p);
   bindStage();
   bindUI();
+  bindSession();
   const view = loadView();
   setXray(view.xray);
   setFilm(view.film);
   for (const b of $$("[data-go]")) {
     b.addEventListener("click", () => {
-      const ci = atlas?.findById(b.dataset.go!) ?? -1;
+      // Ids to try in order: the male atlas uses FMA ids, the female one mostly UBERON ids.
+      const ci = b.dataset.go!.split(/\s+/).map((id) => atlas?.findById(id) ?? -1).find((i) => i >= 0) ?? -1;
       if (ci >= 0) select(ci, { focus: true });
     });
   }

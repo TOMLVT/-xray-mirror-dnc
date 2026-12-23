@@ -320,6 +320,14 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--film); }
 .wiki img { width: 100%; max-height: 220px; object-fit: contain; background: #fff; border-radius: var(--r-m); }
 .wiki p { margin: 0; color: var(--bone); max-width: 70ch; }
 .wiki a { font-size: 13px; }
+.wiki figure { margin: 0; }
+.wiki figcaption { margin-top: 4px; text-align: center; }
+.wiki figcaption a { font-size: 12px; color: inherit; opacity: 0.75; }
+.wiki .wiki-about { padding: 8px 10px; border-left: 3px solid currentColor; font-size: 13px; opacity: 0.85; }
+.wiki-more { padding-top: 10px; border-top: 1px solid var(--line, rgba(128, 128, 128, 0.25)); }
+.wiki-more summary { cursor: pointer; font-weight: 500; font-size: 14px; }
+.wiki-more p { margin-top: 8px; }
+.wiki-links { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 
 .ai { border-top: 1px solid var(--line); padding-top: 14px; display: flex; flex-direction: column; gap: 10px; }
 .ai-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
@@ -635,6 +643,36 @@ dialog.settings::backdrop { background: rgb(10 14 20 / 0.2); -webkit-backdrop-fi
 .feat-ic svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .feat-list b { display: block; font-size: 14px; margin: 1px 0 2px; }
 .feat-list span:not(.feat-ic) { display: block; color: var(--muted); font-size: 13px; line-height: 1.45; }
+/* About: where the male and the female body come from */
+.set-panel.about .set-card b, .set-panel.about strong { font-weight: 500; }
+.src-sex { border-top: 1px solid var(--glass-line); }
+.set-card.block > .src-sex + .src-sex { margin-top: 0; }
+.src-sex h3 { margin: 0; font: 500 14.5px var(--sans); }
+.src-toggle { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 8px; border: 0; border-radius: 10px; background: none; color: var(--bone); font: inherit; text-align: left; cursor: pointer; transition: background 0.15s; }
+.src-toggle:hover { background: var(--glass-on); }
+.src-toggle:focus-visible { outline: 2px solid var(--film); outline-offset: -2px; }
+.src-toggle svg { flex: none; width: 20px; height: 20px; fill: none; stroke: var(--film); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.src-head { flex: 1; min-width: 0; }
+.src-head > span { display: block; }
+.src-head small { display: block; margin-top: 2px; color: var(--muted); font-size: 12.5px; font-weight: 400; line-height: 1.4; }
+.src-toggle[aria-expanded="true"] .src-head > span { color: var(--film); }
+.src-toggle .src-chev { width: 18px; height: 18px; stroke: var(--muted); transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1); }
+.src-toggle[aria-expanded="true"] .src-chev { transform: rotate(180deg); }
+/* the row grows from 0fr to its content's height; hidden when shut so its links leave the tab order */
+.src-body { display: grid; grid-template-rows: 0fr; visibility: hidden; opacity: 0; transition: grid-template-rows 0.28s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s, visibility 0s 0.28s; }
+.src-sex.open .src-body { grid-template-rows: 1fr; visibility: visible; opacity: 1; transition-delay: 0s; }
+.src-clip { min-height: 0; overflow: hidden; padding: 0 8px; }
+.src-clip > :first-child { padding-top: 4px; }
+.src-clip > :last-child { padding-bottom: 16px; }
+@media (prefers-reduced-motion: reduce) { .src-body, .src-toggle .src-chev { transition: none; } }
+.src-sex ul { list-style: none; margin: 0; padding: 12px 0 0; display: grid; gap: 12px; }
+.src-sex li { padding-left: 12px; border-left: 2px solid var(--glass-line); }
+.src-sex li b { margin: 0; font-size: 14px; }
+.src-sex .src-by { display: block; font-size: 12.5px; line-height: 1.5; }
+.src-sex li p { font-size: 13px; line-height: 1.45; }
+.src-sex .src-acc { margin-top: 4px; }
+.src-acc strong { color: var(--bone); }
+.set-card .src-note { padding-top: 12px; border-top: 1px solid var(--glass-line); font-size: 12.5px; line-height: 1.5; }
 .set-panel .about-contact { grid-template-columns: 150px 1fr; gap: 0; margin: 10px 0 0; font-size: 13.5px; }
 .set-panel .about-contact dt, .set-panel .about-contact dd { padding: 9px 0; border-top: 1px solid var(--glass-line); }
 .set-panel .about-contact dt:first-of-type, .set-panel .about-contact dt:first-of-type + dd { border-top: 0; }

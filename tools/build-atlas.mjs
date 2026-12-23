@@ -41,7 +41,8 @@ const P = new Float32Array(ab, po, pl / 4);
 const N = new Int16Array(ab, no, nl / 2);
 const I = new Uint32Array(ab, io, il / 4);
 
-const box = index.bbox; // [minx,miny,minz,maxx,maxy,maxz] metres
+// [minx,miny,minz,maxx,maxy,maxz] metres; quantBox, when given, also holds meshes outside the body box.
+const box = index.quantBox ?? index.bbox;
 const pad = 0.002;
 const qMin = [box[0] - pad, box[1] - pad, box[2] - pad];
 const qExt = [box[3] - box[0] + 2 * pad, box[4] - box[1] + 2 * pad, box[5] - box[2] + 2 * pad];
@@ -70,7 +71,8 @@ for (let ei = 0; ei < index.elements.length; ei++) {
   for (let k = 0; k < src.length; k++) local[k] = src[k] - vmin;
 
   const tris = src.length / 3;
-  const target = Math.max(MIN_TRIS, Math.round(tris * RATIO)) * 3;
+  // e.r: a per-mesh ratio from the converter (1 = already simplified, keep as is).
+  const target = Math.max(MIN_TRIS, Math.round(tris * (e.r ?? RATIO))) * 3;
   let simp = local;
   if (target < local.length) {
     // Error is relative to the mesh extent; small vessels and nerves keep

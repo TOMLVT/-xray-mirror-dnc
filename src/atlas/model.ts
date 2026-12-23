@@ -43,6 +43,8 @@ export interface AtlasConcept {
   ic: number[];
   el: number[];
   synthetic?: boolean;
+  /** "male": carried over from the male atlas onto the female skeleton (female atlas only). */
+  from?: string;
   orphan?: boolean;
   mirrored?: boolean;
   la?: string;
@@ -95,10 +97,12 @@ export const DEFAULT_CATEGORIES: Record<string, AtlasCategory> = {
   skin: { label: "Skin", color: [0.92, 0.75, 0.64] },
   fascia: { label: "Fasciae", color: [0.86, 0.84, 0.7] },
   lymph: { label: "Lymphatic system", color: [0.45, 0.74, 0.42] },
+  reproductive: { label: "Reproductive organs & breast", color: [0.86, 0.45, 0.62] },
+  pregnancy: { label: "Pregnancy (placenta)", color: [0.7, 0.36, 0.44] },
 };
 
 /** Layers that cover everything else start switched off. */
-export const HIDDEN_BY_DEFAULT: ReadonlySet<string> = new Set(["skin", "fascia"]);
+export const HIDDEN_BY_DEFAULT: ReadonlySet<string> = new Set(["skin", "fascia", "pregnancy"]);
 
 // Upper-ontology classes ("anatomical entity", "organ zone" ...) tell a learner nothing.
 const GENERIC_CLASS =
@@ -208,8 +212,15 @@ export class Atlas {
     return null;
   }
 
+  /** FMA number of a concept. Ids like "FMA58088-main_lactiferous_sinuses_L" share one FMA term between sides. */
   fmaId(ci: number): string | null {
-    const m = /^FMA(\d+)$/.exec(this.concepts[ci].id);
+    const m = /^FMA(\d+)(?:-|$)/.exec(this.concepts[ci].id);
+    return m ? m[1] : null;
+  }
+
+  /** UBERON number ("0002097" for "UBERON:0002097") of a concept from the Human Reference Atlas, if it has one. */
+  uberonId(ci: number): string | null {
+    const m = /^UBERON:(\d+)(?:-|$)/.exec(this.concepts[ci].id);
     return m ? m[1] : null;
   }
 

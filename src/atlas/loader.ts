@@ -12,17 +12,24 @@ export interface AtlasSource {
   local: boolean;
   size: string;
   licence: string;
+  /** Whose body the atlas shows. */
+  sex: Sex;
 }
+
+export type Sex = "male" | "female";
 
 const OAA_DATA = "https://cognitionlabsnuc.github.io/open-anatomy-atlas/data/";
 
 export const ATLAS_SOURCES: readonly AtlasSource[] = [
-  { id: "bp3d43-lite", base: "./atlas/bp3d43-lite/", local: true, size: "16 MB", licence: "CC BY 4.0" },
-  { id: "bp3d43", base: `${OAA_DATA}bp3d43/`, local: false, size: "192 MB", licence: "CC BY 4.0" },
-  { id: "zanatomy", base: `${OAA_DATA}zanatomy/`, local: false, size: "213 MB", licence: "CC BY-SA 4.0" },
+  { id: "bp3d43-lite", base: "./atlas/bp3d43-lite/", local: true, size: "16 MB", licence: "CC BY 4.0", sex: "male" },
+  { id: "hra-vhf-lite", base: "./atlas/hra-vhf-lite/", local: true, size: "20 MB", licence: "CC BY 4.0", sex: "female" },
+  { id: "bp3d43", base: `${OAA_DATA}bp3d43/`, local: false, size: "192 MB", licence: "CC BY 4.0", sex: "male" },
+  { id: "zanatomy", base: `${OAA_DATA}zanatomy/`, local: false, size: "213 MB", licence: "CC BY-SA 4.0", sex: "male" },
 ];
 
 export const DEFAULT_SOURCE = "bp3d43-lite";
+/** The atlas each sex opens with. */
+export const DEFAULT_BY_SEX: Record<Sex, string> = { male: "bp3d43-lite", female: "hra-vhf-lite" };
 
 export function sourceById(id: string | null | undefined): AtlasSource | undefined {
   return ATLAS_SOURCES.find((s) => s.id === id);

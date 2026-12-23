@@ -19,7 +19,7 @@ export interface AtlasGeometry {
   quant?: { min: number[]; extent: number[] };
 }
 
-interface Camera {
+export interface Camera {
   yaw: number;
   pitch: number;
   dist: number;
@@ -405,6 +405,18 @@ export class AtlasRenderer {
       Object.assign(this.camera, goal);
       this.requestRender();
     }
+  }
+
+  /** Where the camera is, or is on its way to. */
+  get goal(): Camera {
+    return this.anim?.to ?? this.camera;
+  }
+
+  /** Put the camera somewhere at once, stopping any move under way. */
+  jump(to: Omit<Camera, "fov">): void {
+    this.anim = null;
+    Object.assign(this.camera, to, { target: [...to.target] });
+    this.requestRender();
   }
 
   animateTo(goal: Camera): void {

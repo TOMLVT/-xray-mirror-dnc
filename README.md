@@ -12,7 +12,7 @@ Dự án được xây dựng lại chuyên nghiệp từ mẫu một file `X-Ra
 
 ## Tính năng
 
-- **Atlas giải phẫu 3D** (`atlas.html`, `src/atlas/`): atlas toàn thân tương tác theo mô hình [Open Anatomy Atlas](https://github.com/CognitionLabSNUC/open-anatomy-atlas), tích hợp vào X-Ray Mirror. Xem mục [Atlas giải phẫu 3D](#atlas-giải-phẫu-3d) bên dưới.
+- **Anatomy – Atlas giải phẫu người 3D** (`atlas.html`, `src/atlas/`): atlas toàn thân tương tác theo mô hình [Open Anatomy Atlas](https://github.com/CognitionLabSNUC/open-anatomy-atlas), tích hợp vào X-Ray Mirror. Xem mục [Atlas giải phẫu 3D](#atlas-giải-phẫu-3d) bên dưới.
 - **Phim lâm sàng** (`src/atlas/film/`, tab *Phim lâm sàng* trong Atlas, liên kết trực tiếp `atlas.html#film=tension-pneumothorax`): tám quy trình đúng, chạy trọn từ đầu đến cuối trên cơ thể 3D. Sáu thủ thuật (`procedures.ts`): đặt ống nội khí quản, kiểm tra độ sâu ống, mở màng nhẫn giáp, ống thông dạ dày, catheter tĩnh mạch cảnh trong, chọc dò tủy sống. Hai ca cấp cứu (`cases.ts`): tràn khí màng phổi áp lực, nhồi máu cơ tim thành dưới. Bảng bên phải liệt kê từng bước kèm **căn cứ** và liên kết nguồn (`sources.ts`); bước đang chạy được tô sáng, bấm vào để tới bước đó. Mọi thứ trên màn hình là hàm thuần của thời gian (`timeline.ts`). Thêm phim mới bằng cách thêm một `FilmCase`: mỗi `Beat` có `step` phải ghi tên bước, căn cứ và nguồn. Diễn biến là mô phỏng; nội dung **chưa được bác sĩ duyệt**.
 - **Theo dõi trực tiếp**: MediaPipe Face Landmarker (478 điểm, ma trận biến đổi khuôn mặt, độ mở hàm) + Hand Landmarker (21 điểm/bàn tay, tối đa 2 tay) + **Pose Landmarker full** (33 điểm toàn thân + mặt nạ phân đoạn cơ thể), chạy hoàn toàn trong trình duyệt.
 - **Xương toàn thân** (`src/engine/BodyRig.ts`, `bodyGeometry.ts`): bộ xương dựng theo tỉ lệ nhân trắc người trưởng thành (cm), từng xương đặt theo khung toạ độ riêng — khung ngực từ hai vai, khung chậu từ hai hông, xương dài nối hai khớp (lồi cầu xương cánh tay theo trục gập khuỷu, xương quay phía ngón cái, xương mác phía ngoài, xương bánh chè phía trước), đốt sống cổ/thắt lưng dọc đường cong sinh lý, bàn chân từ gót–mắt cá–mũi chân; bàn tay thô từ pose chỉ hiện khi Hand Landmarker không bắt được tay (không vẽ chồng lên xương bàn tay chi tiết) và mang cùng bộ nhãn cổ tay–bàn tay–đốt ngón. Khung xương, viền thân và nhãn **hiện dần theo từng đoạn cơ thể đang theo dõi**: khung hình thân trên có sọ/cột sống/lồng ngực/xương tay, hông vào khung thì thêm khung chậu, thấy mắt cá thì thêm chân; nội tạng tham chiếu hiện khi đã thấy thân và hông.
@@ -184,7 +184,7 @@ npm test
 
 ## Atlas giải phẫu 3D
 
-Trang `/atlas.html` (nút **Mở Atlas giải phẫu 3D** trong bảng điều khiển gương, hoặc nút **Gương X-quang** để quay lại) là atlas toàn thân xây dựng theo [Open Anatomy Atlas](https://cognitionlabsnuc.github.io/open-anatomy-atlas/) (Cognition Lab, Shiv Nadar University Chennai, MIT), viết lại bằng TypeScript + WebGL2 và kết hợp với gương X-quang:
+**Anatomy** là tên hiển thị của trang này. Trang `/atlas.html` (nút **Mở Atlas giải phẫu 3D** trong bảng điều khiển gương, hoặc nút **Gương X-quang** để quay lại) là atlas toàn thân xây dựng theo [Open Anatomy Atlas](https://cognitionlabsnuc.github.io/open-anatomy-atlas/) (Cognition Lab, Shiv Nadar University Chennai, MIT), viết lại bằng TypeScript + WebGL2 và kết hợp với gương X-quang:
 
 | Tính năng | Chi tiết |
 | --- | --- |

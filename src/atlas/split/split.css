@@ -1,27 +1,30 @@
 /* A structure taken apart into layers: names on the picture, the bar over it, the card beside it. */
 .split-overlay { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 2; }
 .split-lines { position: absolute; inset: 0; width: 100%; height: 100%; }
-.split-lines path { fill: none; stroke: color-mix(in srgb, var(--bone) 55%, transparent); stroke-width: 1; }
-.split-lines circle { fill: var(--film); stroke: var(--panel); stroke-width: 1; }
+.split-lines path { fill: none; stroke: color-mix(in srgb, var(--glass-ink) 75%, transparent); stroke-width: 1.2; }
+.split-lines circle { fill: var(--film); stroke: #fff; stroke-width: 1.5; }
+/* An edge of the other brightness, so a line shows over a dark layer and beside it. */
+.split-lines path:not(.split-flow, .split-head-mark) { filter: drop-shadow(0 0 0.8px var(--halo)) drop-shadow(0 0 0.8px var(--halo)); }
 .stage.film .split-lines path { stroke: rgba(230, 240, 250, 0.6); }
 
-/* Names lie on frosted glass: the picture shows through, the text stays readable. */
-.stage { --glass: linear-gradient(rgb(255 255 255 / 0.5), rgb(255 255 255 / 0.24)); --glass-edge: rgb(255 255 255 / 0.75); --glass-shine: rgb(255 255 255 / 0.85); --glass-ink: var(--bone); --num-lo: 0; --num-hi: 0.53; }
-[data-theme="dark"] .stage, .stage.film { --glass: linear-gradient(rgb(255 255 255 / 0.16), rgb(255 255 255 / 0.07)); --glass-edge: rgb(255 255 255 / 0.2); --glass-shine: rgb(255 255 255 / 0.26); --glass-ink: #eef3f8; --num-lo: 0.76; --num-hi: 1; }
-.split-tag, .split-callout, .split-link, .split-hint, .pin span { background: var(--glass); border: 1px solid var(--glass-edge); color: var(--glass-ink); -webkit-backdrop-filter: blur(12px) saturate(180%); backdrop-filter: blur(12px) saturate(180%); box-shadow: inset 0 1px 0 var(--glass-shine), 0 1px 5px rgb(20 35 55 / 0.1); }
+/* Names lie on thick frosted glass: a hint of the picture shows through, and the text reads as well over a dark
+   layer that fills the stage as beside it. Text keeps 4.5:1 against the glass over black and over white. */
+.stage { --glass: linear-gradient(rgb(255 255 255 / 0.9), rgb(250 252 255 / 0.85)); --glass-edge: rgb(255 255 255 / 0.95); --glass-shine: #fff; --glass-ink: #17202b; --glass-quiet: #465261; --glass-on: #065a8a; --halo: rgb(255 255 255 / 0.9); --num-lo: 0; --num-hi: 0.48; }
+[data-theme="dark"] .stage, .stage.film { --glass: linear-gradient(rgb(40 50 62 / 0.86), rgb(26 34 44 / 0.88)); --glass-edge: rgb(255 255 255 / 0.24); --glass-shine: rgb(255 255 255 / 0.22); --glass-ink: #f4f8fc; --glass-quiet: #c3ced9; --glass-on: #8adfff; --halo: rgb(0 0 0 / 0.75); --num-lo: 0.8; --num-hi: 1; }
+.split-tag, .split-callout, .split-link, .split-hint, .pin span { background: var(--glass); border: 1px solid var(--glass-edge); color: var(--glass-ink); -webkit-backdrop-filter: blur(18px) saturate(180%); backdrop-filter: blur(18px) saturate(180%); box-shadow: inset 0 1px 0 var(--glass-shine), 0 0 0 0.5px rgb(20 35 55 / 0.14), 0 2px 8px rgb(20 35 55 / 0.18); }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .split-tag, .split-callout, .split-link, .split-hint, .pin span { background: var(--panel); color: var(--bone); } }
-.split-tag { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 500; line-height: 1.3; white-space: nowrap; pointer-events: auto; }
+.split-tag { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 500; line-height: 1.3; white-space: nowrap; pointer-events: auto; }
 .split-tag i { color: color-mix(in srgb, var(--c) 55%, var(--glass-ink)); color: oklch(from var(--c) clamp(var(--num-lo), l, var(--num-hi)) calc(c * 1.5) h); font-style: normal; font-weight: 700; font-variant-numeric: tabular-nums; }
 .split-list i { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--film); color: var(--film-ink); font-style: normal; font-weight: 600; font-size: 12px; font-variant-numeric: tabular-nums; }
 .split-tag, .split-link, .split-callout { transition: color 0.26s ease, border-color 0.26s ease, box-shadow 0.26s ease; }
 .split-tag i, .split-list button { transition: opacity 0.26s ease, background-color 0.2s ease; }
 .split-tag:hover, .split-tag.on { border-color: var(--film); box-shadow: inset 0 1px 0 var(--glass-shine), 0 0 0 3px color-mix(in srgb, var(--film) 20%, transparent), 0 4px 14px rgb(20 35 55 / 0.16); }
-.split-tag.quiet, .split-callout.quiet { color: color-mix(in srgb, var(--glass-ink) 50%, transparent); }
-.split-tag.quiet i { opacity: 0.55; }
+.split-tag.quiet, .split-callout.quiet, .split-link.quiet { color: var(--glass-quiet); }
+.split-tag.quiet i { opacity: 0.85; }
 
-.split-callout { position: absolute; left: 0; top: 0; width: max-content; max-width: 200px; padding: 3px 8px; border-radius: 10px; font-size: 12px; line-height: 1.25; text-align: left; pointer-events: auto; }
+.split-callout { position: absolute; left: 0; top: 0; width: max-content; max-width: 200px; padding: 3px 8px; border-radius: 10px; font-size: 12.5px; font-weight: 500; line-height: 1.25; text-align: left; pointer-events: auto; }
 .split-callout.left { text-align: right; }
-.split-callout:hover, .split-callout.on { border-color: var(--film); color: var(--film); }
+.split-callout:hover, .split-callout.on { border-color: var(--film); color: var(--glass-on); box-shadow: inset 0 1px 0 var(--glass-shine), 0 0 0 2px color-mix(in srgb, var(--film) 55%, transparent), 0 3px 12px rgb(20 35 55 / 0.24); }
 
 .split-bar { position: absolute; z-index: 4; top: 12px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; max-width: calc(100% - 24px); padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: var(--shadow); }
 .split-bar svg, .split-card .primary svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
@@ -70,8 +73,8 @@
   .split-bar button.wide { height: 32px; }
 }
 @container stage (max-width: 620px) {
-  .split-tag { font-size: 11px; padding: 2px 7px; gap: 4px; }
-  .split-callout { max-width: 104px; font-size: 11.5px; padding: 2px 5px; }
+  .split-tag { font-size: 11.5px; padding: 2px 7px; gap: 4px; }
+  .split-callout { max-width: 104px; font-size: 12px; padding: 2px 5px; }
 }
 
 /* The side letters move to the top corners, clear of the names. */
@@ -85,13 +88,13 @@
 .split-lines .split-flow { stroke: var(--k); stroke-width: 1.8; stroke-dasharray: 7 4; animation: split-flow 0.9s linear infinite; }
 .split-lines .split-head-mark { fill: var(--k); stroke: none; }
 .split-lines .split-flow.on { stroke-width: 2.6; }
-.split-lines .quiet { stroke-opacity: 0.2; fill-opacity: 0.2; }
+.split-lines .quiet { stroke-opacity: 0.45; fill-opacity: 0.55; }
+.split-lines .split-flow.quiet, .split-lines .split-head-mark.quiet { stroke-opacity: 0.25; fill-opacity: 0.25; }
 .split-lines path, .split-lines circle { transition: stroke-opacity 0.26s ease, fill-opacity 0.26s ease, stroke-width 0.26s ease; }
 @keyframes split-flow { to { stroke-dashoffset: -11; } }
 @media (prefers-reduced-motion: reduce) { .split-lines .split-flow { animation: none; stroke-dasharray: none; } .split-overlay *, .split-list button { transition: none; } }
-.split-link { position: absolute; left: 0; top: 0; padding: 2px 8px; border-radius: 999px; color: color-mix(in srgb, var(--k) 58%, var(--glass-ink)); font-size: 11.5px; font-weight: 500; line-height: 1.3; white-space: nowrap; pointer-events: auto; }
+.split-link { position: absolute; left: 0; top: 0; padding: 2px 8px; border-radius: 999px; color: color-mix(in srgb, var(--k) 36%, var(--glass-ink)); font-size: 12px; font-weight: 500; line-height: 1.3; white-space: nowrap; pointer-events: auto; }
 .split-link:hover, .split-link.on { border-color: var(--k); }
-.split-link.quiet { color: color-mix(in srgb, var(--glass-ink) 55%, transparent); }
 [hidden].split-link { display: none; }
 .split-links-title { margin: 14px 0 6px; font-size: 14px; font-weight: 600; }
 .split-links { margin: 0; padding: 0; list-style: none; }

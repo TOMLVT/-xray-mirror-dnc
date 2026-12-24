@@ -73,6 +73,7 @@ interface Callout {
   line: SVGPathElement;
   dot: SVGCircleElement;
   side: "left" | "right";
+  w: number;
   h: number;
 }
 
@@ -1123,7 +1124,8 @@ export class SplitView {
       const [x, y] = pointOn(cv, v.bend.at);
       // On a narrow stage there is only room for the arrows; the card says what each one carries.
       v.el.hidden = small || x < 0 || x > w || y < 50 || y > h;
-      v.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+      const within = Math.max(v.w / 2 + 6, Math.min(w - v.w / 2 - 6, x)); // whole, also at the edge of the stage
+      v.el.style.transform = `translate(${within}px, ${y}px) translate(-50%, -50%)`;
       v.el.style.opacity = String(k);
     });
     if (busy) this.host.renderer.requestRender();
@@ -1247,10 +1249,10 @@ export class SplitView {
       dot.setAttribute("r", "3");
       this.lines.append(line, dot);
       this.overlay.append(b);
-      this.callouts.push({ ci, p: p[0], el: b, line, dot, side: "left", h: 20 });
+      this.callouts.push({ ci, p: p[0], el: b, line, dot, side: "left", w: 100, h: 20 });
     }
     this.callouts.forEach((c) => (c.el.textContent = this.host.nameOf(c.ci)));
-    this.callouts.forEach((c) => (c.h = c.el.offsetHeight));
+    this.measureCallouts();
   }
 
   /** After each picture: put the names where their layers are. */
@@ -1295,6 +1297,14 @@ export class SplitView {
     this.drawCallouts();
   }
 
+  private measureCallouts(): void {
+    for (const c of this.callouts) {
+      c.el.hidden = false;
+      c.w = c.el.offsetWidth;
+      c.h = c.el.offsetHeight;
+    }
+  }
+
   private drawCallouts(): void {
     if (!this.callouts.length) return;
     this.aimSoon();
@@ -1305,17 +1315,23 @@ export class SplitView {
     const d = this.shiftOf(p);
     const at2 = this.callouts.map((c) => r.project([c.p[0] + d[0], c.p[1] + d[1], c.p[2] + d[2]]) ?? [w / 2, h / 2]);
     // Half of the names go to each side, by where their part is, so the lines do not cross the picture.
-    const order = this.callouts.map((_, i) => i).sort((a, b) => at2[a][0] - at2[b][0]);
+    // A part that a zoom has taken off the stage takes its name along.
+    const seen = at2.map(([x, y]) => x > 4 && x < w - 4 && y > 60 && y < h - 8);
+    this.callouts.forEach((c, i) => {
+      c.el.hidden = !seen[i];
+      c.line.style.display = c.dot.style.display = seen[i] ? "" : "none";
+    });
+    const order = this.callouts.map((_, i) => i).filter((i) => seen[i]).sort((a, b) => at2[a][0] - at2[b][0]);
     order.forEach((i, k) => (this.callouts[i].side = k < order.length / 2 ? "left" : "right"));
     const box = this.screenBox(p) ?? [0, 0, w, h];
     const pad = w < 620 ? 8 : 22;
-    const max = w < 620 ? 104 : 200;
+    const widest = (side: "left" | "right"): number => Math.max(0, ...order.map((i) => this.callouts[i]).map((c) => (c.side === side ? c.w : 0)));
     const edge = {
-      left: Math.max(max + 8, box[0] - pad),
-      right: Math.min(w - max - 8, box[2] + pad),
+      left: Math.max(widest("left") + 8, box[0] - pad),
+      right: Math.min(w - widest("right") - 8, box[2] + pad),
     };
     for (const side of ["left", "right"] as const) {
-      const own = this.callouts.map((_, i) => i).filter((i) => this.callouts[i].side === side);
+      const own = this.callouts.map((_, i) => i).filter((i) => seen[i] && this.callouts[i].side === side);
       const ys = spreadLabels(own.map((i) => at2[i][1]), own.map((i) => this.callouts[i].h), 76, h - 78, 6);
       own.forEach((i, k) => {
         const c = this.callouts[i];
@@ -1324,7 +1340,12 @@ export class SplitView {
         c.el.classList.toggle("left", side === "left");
         c.el.classList.toggle("on", c.ci === this.part || c.ci === this.host.selection());
         const bend = side === "left" ? x + 14 : x - 14;
-        c.line.setAttribute("d", `M${x} ${ys[k]}H${bend}L${at2[i][0]} ${at2[i][1]}`);
+        const [px, py] = at2[i];
+        // The picture reaches behind the names when it is large: a part there is joined to the near edge of its name.
+        const behind = side === "left" ? px < bend : px > bend;
+        const from = side === "left" ? x - c.w : x;
+        const near = Math.max(from + 8, Math.min(from + c.w - 8, px));
+        c.line.setAttribute("d", behind ? `M${near} ${ys[k] + (Math.sign(py - ys[k]) * c.h) / 2}L${px} ${py}` : `M${x} ${ys[k]}H${bend}L${px} ${py}`);
         c.dot.setAttribute("cx", String(at2[i][0]));
         c.dot.setAttribute("cy", String(at2[i][1]));
       });
@@ -1349,7 +1370,7 @@ export class SplitView {
       });
       return [...arrows, ...names];
     }
-    return this.callouts.map((c) => {
+    return this.callouts.filter((c) => !c.el.hidden).map((c) => {
       const b = c.el.getBoundingClientRect();
       const y = b.top - base.top + b.height / 2;
       const x = c.side === "left" ? b.right - base.left : b.left - base.left;
@@ -1374,7 +1395,7 @@ export class SplitView {
     });
     this.nameLinks();
     for (const c of this.callouts) c.el.textContent = this.host.nameOf(c.ci);
-    this.callouts.forEach((c) => (c.h = c.el.offsetHeight));
+    this.measureCallouts();
     const l = this.active >= 0 ? this.plan.layers[this.active] : null;
     this.title.textContent = l ? `${this.active + 1}/${n} · ${this.nameOfLayer(l)}` : this.host.nameOf(this.plan.ci);
     this.sub.hidden = l !== null;

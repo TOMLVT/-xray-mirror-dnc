@@ -141,7 +141,7 @@ function applyI18n(): void {
     split?.refresh();
     split?.reframe();
   }
-  document.title = `${tr("app.title")} · X-Ray Mirror`;
+  document.title = `${tr("app.title")} · ${tr("app.sub")}`;
   for (const n of $$("[data-i18n]")) {
     const k = n.dataset.i18n!;
     if (hasKey(k)) n.textContent = tr(k);
@@ -2302,7 +2302,7 @@ function saveImage(): void {
   }
   ctx.font = `${Math.round(13 * s)}px ${face}`;
   ctx.fillStyle = dark ? "rgba(230,225,214,0.75)" : "rgba(30,40,50,0.7)";
-  ctx.fillText(`${atlas.index.attribution ?? ""} · ${tr("app.title")} — X-Ray Mirror (DNC)`, 24 * s, out.height - 18 * s);
+  ctx.fillText(`${atlas.index.attribution ?? ""} · ${tr("app.title")} — ${tr("app.sub")}`, 24 * s, out.height - 18 * s);
   const name = selection >= 0 ? atlas.concepts[selection].name.replace(/[^a-z0-9]+/gi, "-") : "view";
   const a = el("a", { href: out.toDataURL("image/png"), download: `anatomy-${name}.png` });
   document.body.appendChild(a);

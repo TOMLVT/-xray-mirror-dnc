@@ -80,9 +80,9 @@ svg { flex: none; }
   .brand-text b, .brand-text small { overflow: hidden; text-overflow: ellipsis; }
 }
 .brand img { width: 30px; height: 32px; object-fit: contain; }
-.brand-text { display: flex; flex-direction: column; gap: 2px; line-height: 1.15; }
-.brand-text b { font-size: 15px; font-weight: 500; letter-spacing: -0.005em; }
-.brand-text small { color: var(--muted); font-size: 9.5px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; }
+.brand-text { display: flex; flex-direction: column; line-height: 1.25; }
+.brand-text b { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+.brand-text small { color: var(--muted); font-size: 11.5px; font-weight: 500; line-height: 1.4; } /* tall enough for stacked Vietnamese accents */
 
 /* search: a soft rounded pill with a magnifier, like a system search field */
 .search { position: relative; flex: 1; max-width: 480px; min-width: 170px; }

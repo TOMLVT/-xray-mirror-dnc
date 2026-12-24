@@ -46,9 +46,7 @@
 [hidden].split-bar, [hidden].split-overlay, [hidden].split-tag, [hidden].split-hint, .split-bar [hidden] { display: none; }
 
 .split-card { margin: 0; }
-.split-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .split-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
-.split-head .primary { display: inline-flex; align-items: center; gap: 6px; flex: none; }
 .split-lead { margin: 6px 0 8px; color: var(--muted); font-size: 13px; }
 .split-list, .split-wall { margin: 0; padding: 0; }
 .split-list { list-style: none; }

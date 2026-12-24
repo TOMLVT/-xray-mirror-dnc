@@ -239,10 +239,10 @@ export class FilmPlayer {
     this.draw();
   }
 
-  private showList(): void {
-    this.stop();
+  /** The films as cards, for the list here and the one in the sidebar. */
+  private cards(pick: (id: string) => void): HTMLElement[] {
     const done = this.doneList();
-    this.panel.replaceChildren(
+    return [
       h("p", { class: "film-lead" }, this.tx(UI.lead)),
       ...(["procedure", "diagnosis"] as const).flatMap((group) => [
         h("h3", { class: "film-group" }, this.tx(UI[group])),
@@ -255,7 +255,7 @@ export class FilmPlayer {
             {},
             h(
               "button",
-              { type: "button", onclick: () => this.open(c.id) },
+              { type: "button", onclick: () => pick(c.id) },
               h("b", {}, this.tx(c.title)),
               h("span", {}, this.tx(c.teaser)),
               h("small", {}, this.tx(UI.length).replace("{s}", String(stepsOf(c).length)).replace("{n}", String(Math.round(c.end / PACE))), done.includes(c.id) ? ` · ${this.tx(UI.watched)}` : ""),
@@ -265,8 +265,17 @@ export class FilmPlayer {
         ),
       ]),
       h("p", { class: "note" }, this.tx(UI.simulated)),
-      this.sourceList(UI.method, METHOD_SOURCES),
-    );
+    ];
+  }
+
+  /** Fill the sidebar's list. */
+  renderMenu(into: HTMLElement, pick: (id: string) => void): void {
+    into.replaceChildren(...this.cards(pick));
+  }
+
+  private showList(): void {
+    this.stop();
+    this.panel.replaceChildren(...this.cards((id) => this.open(id)), this.sourceList(UI.method, METHOD_SOURCES));
     this.host.changed();
   }
 

@@ -135,7 +135,7 @@ function vertex(g: AtlasGeometry, i: number): Vec3 {
   return g.quant ? (q.map((x, a) => g.quant!.min[a] + (x / 65535) * g.quant!.extent[a]) as Vec3) : q;
 }
 const icon = (path: string): string => `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
-const ICONS = {
+export const ICONS = {
   split: '<path d="M12 3l8 4-8 4-8-4 8-4z"/><path d="M4 12l8 4 8-4M4 17l8 4 8-4"/>',
   join: '<path d="M12 3v6M9 6.5L12 9l3-2.5M12 21v-6M9 17.5l3-2.5 3 2.5M5 12h14"/>',
   prev: '<path d="M15 6l-6 6 6 6"/>',
@@ -1467,13 +1467,6 @@ export class SplitView {
       return;
     }
     const on = this.open && this.plan?.ci === plan!.ci;
-    const main = el("button", `primary small${on ? " on" : ""}`);
-    main.type = "button";
-    main.innerHTML = icon(on ? ICONS.join : ICONS.split);
-    main.append(el("span", "", this.tr(on ? "split.join" : "split.open")));
-    main.title = this.tr(on ? "split.joinTitle" : "split.openTitle");
-    main.addEventListener("click", () => this.host.toggle());
-    head.append(main);
     card.append(el("p", "split-lead", `${this.host.nameOf(plan!.ci)}: ${this.tr("split.count", { n: plan!.layers.length })}, ${this.orderText(plan!).toLowerCase()}.`));
     const ol = el("ol", "split-list");
     plan!.layers.forEach((l, i) => {

@@ -19,9 +19,11 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
 <body>
 <div id="app" data-left="closed" data-right="closed">
   <header class="topbar">
+    <button class="icon-btn square side-toggle" id="sideToggle" type="button" aria-controls="sidebar" aria-expanded="true">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/><path class="side-toggle-dir" d="M16.5 9.2L13.7 12l2.8 2.8"/></svg>
+    </button>
     <a class="brand" href="./atlas.html" aria-label="Anatomy">
       <img src="./assets/logo/dnc-logo.png" alt="" width="955" height="1024">
-      <span class="brand-text"><b data-i18n="app.title">Anatomy</b><small data-i18n="app.sub">3D Human Anatomy Atlas</small></span>
     </a>
 
     <button class="icon-btn only-narrow" id="btnPanels" type="button" aria-controls="sidebar" aria-expanded="false">
@@ -55,11 +57,34 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
   </header>
 
   <aside class="sidebar" id="sidebar">
-    <nav class="tabs" role="tablist">
-      <button class="tab on" data-tab="layers" role="tab" type="button" data-i18n="tab.layers">Layers</button>
-      <button class="tab" data-tab="tree" role="tab" type="button" data-i18n="tab.tree">Structures</button>
-      <button class="tab" data-tab="sections" role="tab" type="button" data-i18n="tab.sections">Sections</button>
+    <nav class="side-menu" id="sideMenu">
+      <button class="side-item" data-tab="layers" type="button" aria-controls="sidePage">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 12.2l9 5 9-5"/><path d="M3 16.4l9 5 9-5"/></svg>
+        <span data-i18n="tab.layers">Layers</span>
+        <svg class="side-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg>
+      </button>
+      <button class="side-item" data-tab="tree" type="button" aria-controls="sidePage">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="5" rx="1.4"/><rect x="14" y="9.5" width="7" height="5" rx="1.4"/><rect x="14" y="16.5" width="7" height="5" rx="1.4"/><path d="M6.5 8v9.5a1.5 1.5 0 0 0 1.5 1.5h6M6.5 12H14"/></svg>
+        <span data-i18n="tab.tree">Structures</span>
+        <svg class="side-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg>
+      </button>
+      <button class="side-item" data-tab="sections" type="button" aria-controls="sidePage">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10V6a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v4M6 14v4a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3v-4"/><path d="M2.5 12h19" stroke-dasharray="3 2.6"/></svg>
+        <span data-i18n="tab.sections">Sections</span>
+        <svg class="side-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg>
+      </button>
+      <button class="side-item" data-tab="films" type="button" aria-controls="sidePage">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M10 9v6l5-3z"/></svg>
+        <span data-i18n="mode.film">Clinical films</span>
+        <svg class="side-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg>
+      </button>
     </nav>
+
+    <div class="side-page" id="sidePage" role="region" aria-labelledby="sideTitle">
+    <button id="sideBack" class="side-back" type="button" data-i18n-title="side.back">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5.5L8.5 12l6.5 6.5"/></svg>
+      <span id="sideTitle"></span>
+    </button>
 
     <section class="pane" data-pane="layers">
       <div class="view-modes" role="group" aria-labelledby="sexTitle">
@@ -91,10 +116,6 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
           <span class="vmode-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 3v18M16 3v18M4 8h4M4 13h4M4 18h4M16 8h4M16 13h4M16 18h4"/></svg></span>
           <span class="vmode-txt"><b data-i18n="tool.film"></b></span>
           <span class="vmode-switch" aria-hidden="true"></span>
-        </button>
-        <button id="btnFilms" class="film-entry" type="button" data-i18n-title="film.entryTitle">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg>
-          <span data-i18n="film.entry"></span>
         </button>
       </div>
       <ul id="layerList" class="layer-list"></ul>
@@ -128,6 +149,9 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
       <input id="planePos" type="range" min="0" max="1000" value="500" disabled>
       <label class="check"><input id="planeFlip" type="checkbox" disabled> <span data-i18n="sections.flip">Keep the other side</span></label>
     </section>
+
+    <section class="pane films" id="filmMenu" data-pane="films" hidden></section>
+    </div>
   </aside>
 
   <main class="stage" id="stage">
@@ -207,9 +231,7 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
       <div class="tag-actions">
         <button id="actFocus" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"></svg><span>Focus</span></button>
         <button id="actIsolate" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"></svg><span>Isolate</span></button>
-        <button id="actLink" type="button" class="link-btn" data-i18n-title="insp.copyLink" aria-label="Copy link">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>
-        </button>
+        <button id="actSplit" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"></svg><span>Take apart</span></button>
       </div>
     </article>
 

@@ -15,7 +15,7 @@ import { packBits, parseSession, unpackBits, type AtlasSession, type SessionCame
 import { viName } from "./vi";
 import { FilmPlayer } from "./film/player";
 import { planFor, type Plan } from "./split/plan";
-import { SplitView, type Arrangement } from "./split/view";
+import { ICONS as SPLIT_ICONS, SplitView, type Arrangement } from "./split/view";
 import "./split/split.css";
 import { findReference, loadReference, moreText, referenceLinks, referenceText } from "./reference";
 
@@ -99,6 +99,7 @@ const VIEW_KEY = "xr_atlas_view2"; // "2": Basic became the default; earlier sav
 const ARRANGE_KEY = "xr_atlas_layers"; // how the layers of a structure are laid out
 const INSP_KEY = "xr_atlas_insp_w";
 const SIDE_KEY = "xr_atlas_side_w";
+const MINI_KEY = "xr_atlas_side_mini";
 /** First visit: X-ray on, solid (not film) colours. The user's later choice is remembered. */
 const DEFAULT_VIEW = { xray: false, film: false };
 
@@ -159,6 +160,10 @@ function applyI18n(): void {
   }
   for (const b of $$("[data-lang]")) b.classList.toggle("on", b.dataset.lang === locale);
   applyThemeLabel();
+  if (films) {
+    nameSidePage();
+    nameSideToggle();
+  }
 }
 
 function setLocale(next: Locale): void {
@@ -360,7 +365,7 @@ function saveSession(): void {
   // With the layers laid out the camera is theirs: keep the way of looking, and frame them anew.
   const { yaw, pitch, dist, target } = split.open ? { ...splitCamera, ...splitLook() } : renderer.goal;
   const scroll: Record<string, number> = { inspector: pendingScroll ?? $("#inspector").scrollTop };
-  const tab = $(".tab[data-tab].on").dataset.tab!;
+  const tab = sideTab;
   // Only the open pane has a scroll position; hidden ones read as 0.
   scroll[tab] = $(`.pane[data-pane="${tab}"]`).scrollTop;
   const s: AtlasSession = {
@@ -836,7 +841,7 @@ const ICON = {
   showAll: '<path d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7z"/><circle cx="12" cy="12" r="3"/>',
 };
 
-/** Labels, icons and pressed state of the inspector's Focus / Isolate buttons. */
+/** Labels, icons and pressed state of the inspector's Focus / Isolate / Take apart buttons. */
 function updateActions(): void {
   const set = (id: string, on: boolean, icon: string, label: AtlasKey, title: AtlasKey): void => {
     const b = $(id);
@@ -849,6 +854,9 @@ function updateActions(): void {
   set("#actFocus", focused, focused ? ICON.zoomOut : ICON.focus, focused ? "insp.zoomOut" : "insp.focus", focused ? "insp.zoomOutTitle" : "insp.focusTitle");
   const iso = isolateSnap !== null;
   set("#actIsolate", iso, iso ? ICON.showAll : ICON.isolate, iso ? "insp.showAll" : "insp.isolate", iso ? "insp.showAllTitle" : "insp.isolateTitle");
+  const apart = split.open;
+  set("#actSplit", apart, apart ? SPLIT_ICONS.join : SPLIT_ICONS.split, apart ? "split.join" : "split.open", apart ? "split.joinTitle" : "split.openTitle");
+  $("#actSplit").hidden = !planOf(cardSubject()); // some structures have no layers to show
 }
 
 function showInspector(): void {
@@ -2451,22 +2459,6 @@ function hideSelection(): void {
   clearSelection();
 }
 
-async function copyLink(): Promise<void> {
-  writeHash();
-  const btn = $("#actLink");
-  try {
-    await navigator.clipboard.writeText(location.href);
-    btn.classList.add("done");
-    btn.title = tr("insp.copied");
-    setTimeout(() => {
-      btn.classList.remove("done");
-      btn.title = tr("insp.copyLink");
-    }, 1400);
-  } catch {
-    /* clipboard blocked: the address bar already holds the link */
-  }
-}
-
 // ---- narrow screens: the two side panels become drawers ----
 function openDrawer(side: "left" | "right"): void {
   const app = $("#app");
@@ -2515,11 +2507,89 @@ function setSex(sex: Sex): void {
   void loadSource(source);
 }
 
+// ---- sidebar: a list of tools; pressing one slides its page in, the page's title slides back to the list ----
+let sideTab = "layers";
+
+const sideItem = (tab: string): HTMLElement | undefined => $$(".side-item").find((b) => b.dataset.tab === tab);
+
+/** Put a tool's controls on the page, whether or not the page is in view. */
 function showTab(tab: string): void {
-  if (!$$(".tab[data-tab]").some((t) => t.dataset.tab === tab)) return;
-  for (const t of $$(".tab[data-tab]")) t.classList.toggle("on", t.dataset.tab === tab);
+  if (!sideItem(tab)) return;
+  sideTab = tab;
   for (const p of $$(".pane")) p.hidden = p.dataset.pane !== tab;
+  nameSidePage();
   if (tab === "tree" && selection >= 0) revealInTree(selection);
+}
+
+/** The page's title, and the film list, which is written in the current language. */
+function nameSidePage(): void {
+  $("#sideTitle").textContent = sideItem(sideTab)!.textContent!.trim();
+  if (sideTab === "films") {
+    films.renderMenu($("#filmMenu"), (id) => openFilms(id));
+  }
+}
+
+/** The sidebar is folded down to its icons (never in the drawer of a narrow screen). */
+let sideMini = false;
+/** Counts the moves, so one that was overtaken by the next does not settle the layout. */
+let sideMove = 0;
+
+function nameSideToggle(): void {
+  const btn = $("#sideToggle");
+  btn.title = tr(sideMini ? "side.expand" : "side.collapse");
+  btn.setAttribute("aria-label", btn.title);
+  btn.setAttribute("aria-expanded", String(!sideMini));
+  // With only the icons left, their names come up on hover.
+  for (const b of $$(".side-item")) b.title = sideMini ? b.textContent!.trim() : "";
+}
+
+/**
+ * Fold the sidebar down to its icons, or unfold it. While it moves, the 3D view has its larger size and only shifts
+ * along; the layout (and the canvas) changes size once: before folding, or after unfolding.
+ */
+function setSideMini(mini: boolean, animate = true): void {
+  if (mini === sideMini) return;
+  sideMini = mini;
+  const move = ++sideMove;
+  const app = $("#app");
+  const settle = (roomy: boolean, moving: boolean): void => {
+    app.classList.add("side-still");
+    app.classList.toggle("side-roomy", roomy);
+    app.classList.toggle("side-moving", moving);
+    renderer.renderNow();
+    void getComputedStyle($("#stage")).getPropertyValue("--shift"); // take this as the start of the move
+    app.classList.remove("side-still");
+  };
+  if (!animate) {
+    app.classList.toggle("side-mini", mini);
+    settle(mini, false);
+  } else {
+    if (mini && !app.classList.contains("side-roomy")) settle(true, true);
+    app.classList.add("side-moving");
+    app.classList.toggle("side-mini", mini);
+    const moves = [...$("#sidebar").getAnimations(), ...$("#stage").getAnimations()];
+    void Promise.allSettled(moves.map((a) => a.finished)).then(() => {
+      if (move === sideMove) settle(sideMini, false);
+    });
+  }
+  nameSideToggle();
+}
+
+function toggleSideMini(): void {
+  setSideMini(!sideMini);
+  store.set(MINI_KEY, sideMini ? "1" : "");
+}
+
+function openSidePage(tab: string): void {
+  $("#sidebar").classList.add("in-page");
+  showTab(tab);
+  if (sideMini) toggleSideMini();
+  $("#sideBack").focus({ preventScroll: true });
+}
+
+function closeSidePage(): void {
+  $("#sidebar").classList.remove("in-page");
+  sideItem(sideTab)!.focus({ preventScroll: true });
 }
 
 function setTreeKind(kind: TreeKind): void {
@@ -2535,7 +2605,6 @@ function bindUI(): void {
   $("#modeExplore").addEventListener("click", () => setMode("explore"));
   $("#modeQuiz").addEventListener("click", () => setMode("quiz"));
   $("#modeFilm").addEventListener("click", () => openFilms());
-  $("#btnFilms").addEventListener("click", () => openFilms());
   for (const b of $$("[data-view]")) b.addEventListener("click", () => renderer.view(b.dataset.view as ViewName));
   $("#btnReset").addEventListener("click", resetAll);
   $("#btnBasic").addEventListener("click", () => {
@@ -2568,9 +2637,10 @@ function bindUI(): void {
   $("#btnInfo").addEventListener("click", () => ($("#app").dataset.right === "open" ? closeDrawers() : openDrawer("right")));
   $("#scrim").addEventListener("click", closeDrawers);
 
-  for (const t of $$(".tab[data-tab]")) {
-    t.addEventListener("click", () => showTab(t.dataset.tab!));
-  }
+  for (const b of $$(".side-item")) b.addEventListener("click", () => openSidePage(b.dataset.tab!));
+  $("#sideBack").addEventListener("click", closeSidePage);
+  $("#sideToggle").addEventListener("click", toggleSideMini);
+  window.matchMedia("(max-width: 900px)").addEventListener("change", (e) => setSideMini(!e.matches && store.get(MINI_KEY) === "1", false));
   $("#tree").addEventListener("keydown", treeKey);
   for (const b of $$("[data-tree]")) {
     b.addEventListener("click", () => {
@@ -2592,7 +2662,7 @@ function bindUI(): void {
 
   $("#actFocus").addEventListener("click", toggleFocus);
   $("#actIsolate").addEventListener("click", isolateSelection);
-  $("#actLink").addEventListener("click", () => void copyLink());
+  $("#actSplit").addEventListener("click", toggleSplit);
   $("#aiBtn").addEventListener("click", () => void explainWithAi());
 
   const s = $<HTMLInputElement>("#search");
@@ -2747,7 +2817,10 @@ function boot(): void {
           updateModeSwitches();
           for (const e of selection >= 0 && !unmarked && mode === "explore" ? atlas!.concepts[selection].el : []) renderer.selected[e] = 1;
         } else if (selection === split.plan!.ci) renderer.selected.fill(0);
-        if (mode === "explore" && selection >= 0) renderSplitCard();
+        if (mode === "explore" && selection >= 0) {
+          renderSplitCard();
+          updateActions();
+        }
         updateSplitHint();
         writeHash();
         touchSession();
@@ -2783,7 +2856,10 @@ function boot(): void {
         applyTheme(currentTheme());
       },
       leave: () => setMode("explore"),
-      changed: writeHash,
+      changed: () => {
+        writeHash();
+        nameSidePage(); // films watched to the end are marked in the list
+      },
       store,
     },
     $("#stage"),
@@ -2793,6 +2869,9 @@ function boot(): void {
   for (const p of PANES) bindPaneResizer(p);
   bindStage();
   bindUI();
+  nameSidePage();
+  nameSideToggle();
+  setSideMini(!isNarrow() && store.get(MINI_KEY) === "1", false);
   bindSession();
   const view = loadView();
   setXray(view.xray);

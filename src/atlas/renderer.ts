@@ -280,12 +280,7 @@ export class AtlasRenderer {
     new ResizeObserver(() => this.requestRender()).observe(canvas);
     const loop = (t: number): void => {
       if (this.anim) this.stepAnim(t);
-      if (this.dirty) {
-        this.dirty = false;
-        this.beforeDraw?.();
-        this.draw();
-        this.onFrame?.();
-      }
+      if (this.dirty) this.renderNow();
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
@@ -297,6 +292,14 @@ export class AtlasRenderer {
 
   requestRender(): void {
     this.dirty = true;
+  }
+
+  /** Draw at once, so a change of the canvas's size never shows the old picture stretched. */
+  renderNow(): void {
+    this.dirty = false;
+    this.beforeDraw?.();
+    this.draw();
+    this.onFrame?.();
   }
 
   setAtlas(elements: AtlasElement[], bbox: number[], geo: AtlasGeometry): void {

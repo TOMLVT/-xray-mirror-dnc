@@ -61,7 +61,9 @@ svg { flex: none; }
   display: grid;
   /* --side-cur: the left sidebar's live width (dragged value or the default); the top bar lines up with it too */
   --side-cur: var(--side-w, 300px);
-  grid-template-columns: var(--side-cur) minmax(0, 1fr) var(--insp-w, 350px);
+  --side-mini: 62px; /* folded down to the icons */
+  --side-col: var(--side-cur);
+  grid-template-columns: var(--side-col) minmax(0, 1fr) var(--insp-w, 350px);
   grid-template-rows: 56px minmax(0, 1fr) 30px;
   grid-template-areas: "top top top" "side stage insp" "status status status";
 }
@@ -71,18 +73,23 @@ svg { flex: none; }
   grid-area: top; display: flex; align-items: center; gap: 12px;
   padding: 0 12px; background: var(--panel); border-bottom: 1px solid var(--line); min-width: 0;
 }
-.brand { display: flex; align-items: center; gap: 9px; white-space: nowrap; color: inherit; text-decoration: none; flex: none; min-width: 0; overflow: hidden; }
-/* desktop: the brand spans exactly the sidebar column (minus the bar's 12px padding and 12px gap),
-   so the search field starts on the sidebar's edge line and follows it while the sidebar is dragged */
+.brand { flex: none; display: flex; }
+/* in one column with the sidebar's icons, as wide as their rows when folded; the logo then stands over their names */
+.icon-btn.square.side-toggle { display: none; width: 45px; height: 38px; margin: 0 -10px 0 -4px; border: 0; border-radius: 10px; color: var(--muted); }
+.icon-btn.square.side-toggle:hover { color: var(--bone); }
+.icon-btn.square.side-toggle svg { width: 21px; height: 21px; stroke-width: 1.7; }
+.side-toggle-dir { transform-origin: 15.1px 12px; transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1); }
+.side-mini .side-toggle-dir { transform: scaleX(-1); }
+.brand img { width: 38px; height: 40px; object-fit: contain; }
+/* desktop: the search field starts on the unfolded sidebar's edge line (105px: the fold button, the logo and the gaps)
+   and follows it while the sidebar is dragged; with the sidebar folded it moves in beside the logo */
 @media (min-width: 901px) {
-  .brand { width: calc(var(--side-cur) - 24px); }
-  .brand-text { min-width: 0; overflow: hidden; }
-  .brand-text b, .brand-text small { overflow: hidden; text-overflow: ellipsis; }
+  .icon-btn.square.side-toggle { display: inline-flex; }
+  .topbar .search { margin-left: calc(var(--side-cur) - 105px); }
+  .side-mini .topbar .search { margin-left: 0; }
+  .side-moving .topbar .search { transition: margin-left 0.4s cubic-bezier(0.22, 1, 0.36, 1); }
+  .side-still .topbar .search { transition: none; }
 }
-.brand img { width: 30px; height: 32px; object-fit: contain; }
-.brand-text { display: flex; flex-direction: column; line-height: 1.25; }
-.brand-text b { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
-.brand-text small { color: var(--muted); font-size: 11.5px; font-weight: 500; line-height: 1.4; } /* tall enough for stacked Vietnamese accents */
 
 /* search: a soft rounded pill with a magnifier, like a system search field */
 .search { position: relative; flex: 1; max-width: 480px; min-width: 170px; }
@@ -140,7 +147,58 @@ svg { flex: none; }
 .only-narrow { display: none; }
 
 /* ---------- sidebar ---------- */
-.sidebar { grid-area: side; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+.sidebar { grid-area: side; position: relative; z-index: 5; width: var(--side-cur); overflow: clip; background: var(--panel); border-right: 1px solid var(--line); min-height: 0; }
+/* two levels: the list of tools, and the page of one tool that slides in over it from the right */
+.side-menu, .side-page {
+  --slide: 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+  position: absolute; top: 0; bottom: 0; left: 0; width: 100%; padding-top: env(safe-area-inset-top); display: flex; flex-direction: column; background: var(--panel);
+  transition: transform var(--slide), opacity var(--slide), visibility 0s;
+}
+.side-menu { padding: calc(8px + env(safe-area-inset-top)) 8px 8px; gap: 2px; overflow: hidden auto; }
+.side-page { width: calc(var(--side-cur) - 1px); transform: translateX(100%); visibility: hidden; transition: transform var(--slide), visibility 0s linear 0.4s; }
+#app:not(.side-mini) .in-page .side-page { transform: none; visibility: visible; transition: transform var(--slide), visibility 0s; }
+#app:not(.side-mini) .in-page .side-menu { transform: translateX(-28%); opacity: 0; visibility: hidden; transition: transform var(--slide), opacity var(--slide), visibility 0s linear 0.4s; }
+.side-item {
+  flex: none; display: flex; align-items: center; gap: 14px; width: 100%; height: 50px; padding: 0 10px 0 12px;
+  border: 0; border-radius: 10px; background: none; color: var(--bone); font-size: 15px; font-weight: 500; text-align: left; overflow: hidden; transition: background-color 0.18s;
+}
+.side-item span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; transition: opacity 0.25s; }
+/* the system blue of iOS and macOS, light and dark */
+.side-item { --apple-blue: #0a84ff; }
+[data-theme="light"] .side-item { --apple-blue: #007aff; }
+.side-item svg { width: 21px; height: 21px; fill: none; stroke: var(--apple-blue); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; transition: stroke 0.18s, opacity 0.25s, transform 0.25s cubic-bezier(0.22, 1, 0.36, 1); }
+.side-item .side-go { width: 17px; height: 17px; stroke: var(--muted); stroke-width: 2; }
+.side-item:hover { background: var(--panel-2); }
+.side-item:hover .side-go { stroke: var(--apple-blue); transform: translateX(3px); }
+.side-back {
+  flex: none; display: flex; align-items: center; gap: 8px; height: 50px; padding: 0 14px 0 12px;
+  border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--bone); font-size: 16px; font-weight: 600; text-align: left; transition: background-color 0.18s;
+}
+.side-back svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1); }
+.side-back:hover { background: var(--panel-2); }
+.side-back:hover svg { transform: translateX(-3px); }
+.side-item:focus-visible, .side-back:focus-visible { outline-offset: -2px; }
+
+/* folded down to the icons */
+#app.side-mini .sidebar { width: var(--side-mini); }
+#app.side-mini .side-item span, #app.side-mini .side-item .side-go { opacity: 0; }
+#app.side-roomy { --side-col: var(--side-mini); }
+#app.side-roomy .side-resizer { display: none; }
+/* While it folds, the 3D view and all that lies over it shift by half the difference: the body stays in the middle of
+   what is left. The layout itself changes once, when nothing is seen to move (setSideMini in main.ts). */
+@property --shift { syntax: "<length>"; inherits: true; initial-value: 0px; }
+.stage { --shift: 0px; }
+#app.side-roomy:not(.side-mini) .stage { --shift: calc((var(--side-cur) - var(--side-mini)) / 2); }
+#app.side-moving .sidebar { transition: width 0.4s cubic-bezier(0.22, 1, 0.36, 1); }
+#app.side-moving .stage { transition: --shift 0.4s cubic-bezier(0.22, 1, 0.36, 1); }
+#app.side-still .sidebar, #app.side-still .stage { transition: none; }
+#app.side-moving .stage > * { translate: var(--shift); }
+#app.side-moving .om[data-edge="left"] { translate: var(--shift); }
+#app.side-moving .om[data-edge="right"] { translate: calc(var(--shift) * -1); }
+
+.pane.films { padding: 14px; gap: 14px; }
+.pane.films > * { flex: none; }
+
 .tabs { display: flex; border-bottom: 1px solid var(--line); }
 .tab { flex: 1; border: 0; background: none; padding: 11px 0 10px; color: var(--muted); border-bottom: 2px solid transparent; }
 .tab.on { color: var(--bone); border-bottom-color: var(--film); }
@@ -284,7 +342,7 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--film); }
 .chip:hover { border-color: var(--film); color: var(--film); background: color-mix(in srgb, var(--film) 8%, transparent); }
 
 .tag {
-  position: relative; background: var(--paper); color: var(--ink); border-radius: 6px 6px 6px 22px;
+  container: tag / inline-size; position: relative; background: var(--paper); color: var(--ink); border-radius: 6px 6px 6px 22px;
   padding: 20px 18px 16px 30px; box-shadow: var(--shadow); flex: none;
 }
 .tag-hole { position: absolute; left: 11px; top: 22px; width: 9px; height: 9px; border-radius: 50%; background: var(--panel); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5); }
@@ -301,16 +359,29 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--film); }
 .tag-path button { border: 0; background: none; padding: 0; color: var(--ink-soft); text-decoration: underline; text-decoration-color: rgba(42, 36, 32, 0.25); text-underline-offset: 2px; text-align: left; }
 .tag-path button:hover { color: var(--ink); }
 .tag-path li:last-child button { color: var(--ink); text-decoration: none; font-weight: 600; }
-.tag-actions { display: flex; gap: 6px; }
+/* as far from the card's left edge as from its right one: three equal buttons need the room */
+.tag-actions { display: flex; gap: 6px; margin-left: -12px; }
 .tag-actions button { flex: 1; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 4px; border-radius: var(--r-s); border: 1px solid rgba(42, 36, 32, 0.25); background: rgba(255, 255, 255, 0.35); color: var(--ink); font-size: 13px; }
 .tag-actions button span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tag-actions button svg { flex: none; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .tag-actions button:hover { background: rgba(255, 255, 255, 0.7); }
 .tag-actions button.on { background: var(--film-strong); border-color: var(--film-strong); color: #fff; }
 .tag-actions button.on:hover { filter: brightness(0.92); }
-.tag-actions .link-btn { flex: 0 0 36px; display: inline-flex; align-items: center; justify-content: center; }
-.tag-actions .link-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
-.tag-actions .link-btn.done { background: #cfe9df; border-color: #4aa58c; }
+@container tag (max-width: 312px) {
+  .tag-actions button { gap: 4px; padding: 6px 2px; font-size: 12.5px; }
+  .tag-actions button svg { width: 14px; height: 14px; }
+}
+/* too narrow for icon and name side by side: the icon goes on top. English names are longer. */
+@container tag (max-width: 264px) {
+  .tag-actions button { flex-direction: column; gap: 3px; padding: 7px 2px 6px; font-size: 12px; }
+  .tag-actions button svg { width: 17px; height: 17px; }
+  .tag-actions button span { white-space: normal; line-height: 1.2; }
+}
+@container tag (max-width: 297px) {
+  .tag-actions button:lang(en) { flex-direction: column; gap: 3px; padding: 7px 2px 6px; font-size: 12px; }
+  .tag-actions button:lang(en) svg { width: 17px; height: 17px; }
+  .tag-actions button:lang(en) span { white-space: normal; line-height: 1.2; }
+}
 
 .mirror-ref { border: 0; border-radius: var(--r-m); padding: 10px 12px; background: var(--panel-2); }
 .mirror-ref h3 { margin: 0 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--film); }
@@ -409,13 +480,12 @@ dialog::backdrop { background: rgba(8, 10, 14, 0.6); }
   .hide-mid { display: none; }
 }
 @media (max-width: 1150px) {
-  #app { --side-cur: var(--side-w, 250px); grid-template-columns: var(--side-cur) minmax(0, 1fr) var(--insp-w, 300px); }
-  .brand-text small { display: none; }
+  #app { --side-cur: var(--side-w, 250px); grid-template-columns: var(--side-col) minmax(0, 1fr) var(--insp-w, 300px); }
 }
 @media (max-width: 900px) {
   #app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) 26px; grid-template-areas: "top" "stage" "status"; }
   .topbar { flex-wrap: wrap; gap: 8px; padding: 8px max(10px, env(safe-area-inset-right)) 8px max(10px, env(safe-area-inset-left)); }
-  .brand-text { display: none; }
+  .brand img { width: 34px; height: 36px; }
   .search { order: 10; flex: 1 0 100%; max-width: none; }
   .tools { gap: 5px; }
   .tools .icon-btn span { display: none; }
@@ -427,6 +497,7 @@ dialog::backdrop { background: rgba(8, 10, 14, 0.6); }
     padding-top: env(safe-area-inset-top);
   }
   .sidebar { left: 0; transform: translateX(-102%); }
+  .side-page { width: 100%; }
   .inspector { right: 0; transform: translateX(102%); padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
   #app[data-left="open"] .sidebar { transform: none; }
   #app[data-right="open"] .inspector { transform: none; }
@@ -510,7 +581,7 @@ dialog::backdrop { background: rgba(8, 10, 14, 0.6); }
   .stage-nav .nav-reset::before { left: -4px; }
 }
 
-/* display-mode switches at the foot of the sidebar */
+/* display-mode switches on the Layers page */
 .view-modes { flex: none; margin: 0 14px 6px; padding: 14px 0 10px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; }
 .view-modes h3 { margin: 0 0 6px; font-size: 11.5px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
 .vmode {

@@ -4,6 +4,8 @@
 /* The picture gets the sidebar's room while the films are open. */
 #app[data-film] { grid-template-columns: 0 minmax(0, 1fr) var(--insp-w, 400px); }
 #app[data-film] .sidebar, #app[data-film] .side-resizer, #app[data-film] .stage-nav, #app[data-film] #btnPanels, #app[data-film] #btnInfo { display: none; }
+#app[data-film] .side-toggle { display: none; }
+@media (min-width: 901px) { #app[data-film] .search { margin-left: 0; } }
 
 .film-hud { position: absolute; inset: 0; z-index: 3; pointer-events: none; color: #eef3f8; --bad: #ff8d7a; --ok: #7fe0a0; --hint: #ffd95c; }
 .film-hud::after { content: ""; position: absolute; inset: 0; pointer-events: none; border: 3px solid transparent; transition: border-color 0.2s; }
@@ -111,11 +113,6 @@
 .film-panel .film-choices button.right { border-color: var(--good); background: color-mix(in srgb, var(--good) 16%, transparent); }
 .film-panel .film-choices button.wrong { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent); }
 .film-caution { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--panel-2); font-size: 13px; line-height: 1.5; }
-
-/* way in, under the display modes */
-.film-entry { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--film); border-radius: 8px; background: none; color: var(--film); text-align: left; }
-.film-entry:hover { background: color-mix(in srgb, var(--film) 10%, transparent); }
-.film-entry svg { width: 15px; height: 15px; fill: currentColor; }
 
 @media (max-width: 900px) {
   /* picture on top, lesson underneath: both stay in sight */

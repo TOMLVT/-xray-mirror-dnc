@@ -12,6 +12,7 @@ import { Atlas, HIDDEN_BY_DEFAULT, elementColor, sectionPlane, shuffle, type Rgb
 import { AtlasRenderer, type ViewName } from "./renderer";
 import { packBits, parseSession, unpackBits, type AtlasSession, type SessionQuiz } from "./session";
 import { viName } from "./vi";
+import { FilmPlayer } from "./film/player";
 import { findReference, loadReference, moreText, referenceLinks, referenceText } from "./reference";
 
 // ======================= DOM helpers =======================
@@ -96,6 +97,8 @@ const SIDE_KEY = "xr_atlas_side_w";
 /** First visit: X-ray on, solid (not film) colours. The user's later choice is remembered. */
 const DEFAULT_VIEW = { xray: false, film: false };
 
+type Mode = "explore" | "quiz" | "film";
+
 let settings = loadSettings(storage);
 // The atlas opens in Vietnamese unless the user has already chosen a language (here or in the mirror).
 let locale: Locale = storage?.getItem(STORAGE_KEY) ? settings.locale : "vi";
@@ -110,7 +113,8 @@ let isolateSnap: { hidden: Uint8Array; cat: Record<string, boolean> } | null = n
 /** The camera is framed on the selection, so "Focus" now zooms back out. */
 let focused = false;
 let treeKind: TreeKind = "partof";
-let mode: "explore" | "quiz" = "explore";
+let mode: Mode = "explore";
+let films: FilmPlayer;
 let loadToken = 0;
 const treeRows = new Map<number, HTMLElement[]>();
 const fmt = (n: number): string => n.toLocaleString(locale === "vi" ? "vi-VN" : "en-US");
@@ -157,6 +161,7 @@ function setLocale(next: Locale): void {
   showInspector();
   updateStatus();
   if (mode === "quiz" && !$("#quizRun").hidden) quizAsk(true);
+  if (mode === "film") films.refresh();
   if ($<HTMLDialogElement>("#settingsDialog").open) renderAtlasList();
 }
 
@@ -212,6 +217,7 @@ function writeHash(): void {
   const p = new URLSearchParams();
   if (loaded.source.id !== DEFAULT_SOURCE) p.set("atlas", loaded.source.id);
   if (selection >= 0 && mode === "explore") p.set("s", atlas.concepts[selection].id);
+  if (mode === "film") p.set("film", films.caseId ?? "");
   const h = p.toString();
   history.replaceState(null, "", h ? `#${h}` : location.pathname + location.search);
 }
@@ -255,6 +261,9 @@ async function loadSource(source: AtlasSource): Promise<void> {
 
 function useAtlas(data: LoadedAtlas): void {
   if (mode === "quiz") quizReset();
+  const film = hashParams().get("film") ?? (mode === "film" ? films.caseId : null);
+  const inFilm = film !== null || mode === "film";
+  if (mode === "film") setMode("explore");
   loaded = data;
   atlas = new Atlas(data.index);
   atlas.glossary = data.glossary;
@@ -293,6 +302,7 @@ function useAtlas(data: LoadedAtlas): void {
   if (last && (target < 0 || atlas.concepts[target].id === last.sel)) restoreSession(last);
   else if (target >= 0) select(target, { focus: true });
   else showInspector();
+  if (inFilm) openFilms(film);
   writeHash();
 }
 
@@ -321,7 +331,8 @@ function touchSession(): void {
 
 function saveSession(): void {
   clearTimeout(sessionTimer);
-  if (!atlas || !loaded) return;
+  // A film moves the camera and hides layers for its own ends: keep what was saved before it.
+  if (!atlas || !loaded || mode === "film") return;
   const { yaw, pitch, dist, target } = renderer.goal;
   const scroll: Record<string, number> = { inspector: pendingScroll ?? $("#inspector").scrollTop };
   const tab = $(".tab[data-tab].on").dataset.tab!;
@@ -787,9 +798,11 @@ function updateActions(): void {
 
 function showInspector(): void {
   const quizOn = mode === "quiz";
+  const filmOn = mode === "film";
   $("#quiz").hidden = !quizOn;
-  const has = Boolean(atlas) && !quizOn && selection >= 0;
-  $("#inspectEmpty").hidden = quizOn || has;
+  $("#film").hidden = !filmOn;
+  const has = Boolean(atlas) && mode === "explore" && selection >= 0;
+  $("#inspectEmpty").hidden = quizOn || filmOn || has;
   if (!has) $("#inspector").scrollTop = 0;
   $("#tag").hidden = !has;
   $("#wiki").hidden = !has;
@@ -1105,7 +1118,7 @@ function pickResult(i: number): void {
   input.value = "";
   renderResults();
   input.blur();
-  if (mode === "quiz") setMode("explore");
+  if (mode !== "explore") setMode("explore");
   select(ci, { focus: true });
 }
 
@@ -1381,24 +1394,45 @@ function quizFinish(): void {
 
 // ======================= modes, status, data =======================
 
-function setMode(m: "explore" | "quiz"): void {
+function setMode(m: Mode): void {
+  if (mode === "film" && m !== "film") {
+    films.close();
+    delete $("#app").dataset.film;
+  }
   mode = m;
-  $("#modeExplore").classList.toggle("on", m === "explore");
-  $("#modeQuiz").classList.toggle("on", m === "quiz");
-  $("#modeExplore").setAttribute("aria-selected", String(m === "explore"));
-  $("#modeQuiz").setAttribute("aria-selected", String(m === "quiz"));
+  for (const [id, own] of [["#modeExplore", "explore"], ["#modeQuiz", "quiz"], ["#modeFilm", "film"]] as const) {
+    $(id).classList.toggle("on", m === own);
+    $(id).setAttribute("aria-selected", String(m === own));
+  }
   $("#hoverTip").hidden = true;
   if (m === "quiz") {
     selection = -1;
     markTree();
     quizReset();
     if (isNarrow()) openDrawer("right");
+  } else if (m === "film") {
+    selection = -1;
+    renderer.selected.fill(0);
+    markTree();
+    closeDrawers();
+    $("#app").dataset.film = "";
   } else {
     renderer.selected.fill(0);
     setXray(quiz.userXray);
   }
   showInspector();
   writeHash();
+}
+
+/** Clinical films: the list, or one film by its id. */
+function openFilms(id: string | null = null): void {
+  if (!atlas) return;
+  if (mode !== "film") {
+    saveSession();
+    if (mode === "quiz") quizXray(false);
+    setMode("film");
+  }
+  films.open(id);
 }
 
 function updateStatus(): void {
@@ -1907,7 +1941,7 @@ function bindStage(): void {
       }
       return;
     }
-    if (mode === "quiz" || !atlas || e.pointerType === "touch") return; // hovering would give answers away
+    if (mode !== "explore" || !atlas || e.pointerType === "touch") return; // hovering would give quiz answers away, and cover a film
     clearTimeout(hoverTimer);
     hoverTimer = window.setTimeout(
       () => {
@@ -1942,7 +1976,9 @@ function bindStage(): void {
       const now = performance.now();
       const dbl = e.pointerType === "touch" && now - lastTap.t < 320 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30;
       lastTap = { t: now, x: e.clientX, y: e.clientY };
-      if (mode === "quiz") quizPick(i);
+      if (mode === "film") {
+        /* the film decides what is lit; turning the body is still free */
+      } else if (mode === "quiz") quizPick(i);
       else if (dbl) {
         if (i >= 0) select(atlas.conceptOf(i), { focus: true });
         else renderer.frame(visibleBox(), true, true);
@@ -1956,7 +1992,7 @@ function bindStage(): void {
   canvas.addEventListener("pointerup", end);
   canvas.addEventListener("pointercancel", end);
   canvas.addEventListener("dblclick", (e) => {
-    if (mode === "quiz" || !atlas) return;
+    if (mode !== "explore" || !atlas) return;
     const i = renderer.pick(e.clientX, e.clientY);
     if (i >= 0) select(atlas.conceptOf(i), { focus: true });
     else renderer.frame(visibleBox(), true, true);
@@ -2032,14 +2068,15 @@ function saveImage(): void {
   ctx.drawImage(src, 0, 0);
   const s = out.height / 900;
   const dark = renderer.style === "film" || currentTheme() === "dark";
+  const face = getComputedStyle(document.body).fontFamily; // the typeface chosen in the settings
   ctx.textBaseline = "bottom";
   if (selection >= 0) {
     const label = bothNames(selection);
-    ctx.font = `600 ${Math.round(26 * s)}px Charter, Georgia, serif`;
+    ctx.font = `600 ${Math.round(26 * s)}px ${face}`;
     ctx.fillStyle = dark ? "#efe8da" : "#1d2733";
     ctx.fillText(label, 24 * s, out.height - 44 * s);
   }
-  ctx.font = `${Math.round(13 * s)}px system-ui, sans-serif`;
+  ctx.font = `${Math.round(13 * s)}px ${face}`;
   ctx.fillStyle = dark ? "rgba(230,225,214,0.75)" : "rgba(30,40,50,0.7)";
   ctx.fillText(`${atlas.index.attribution ?? ""} · ${tr("app.title")} — X-Ray Mirror (DNC)`, 24 * s, out.height - 18 * s);
   const name = selection >= 0 ? atlas.concepts[selection].name.replace(/[^a-z0-9]+/gi, "-") : "view";
@@ -2169,6 +2206,8 @@ function bindUI(): void {
   $("#sexFemale").addEventListener("click", () => setSex(currentSex === "female" ? "male" : "female"));
   $("#modeExplore").addEventListener("click", () => setMode("explore"));
   $("#modeQuiz").addEventListener("click", () => setMode("quiz"));
+  $("#modeFilm").addEventListener("click", () => openFilms());
+  $("#btnFilms").addEventListener("click", () => openFilms());
   for (const b of $$("[data-view]")) b.addEventListener("click", () => renderer.view(b.dataset.view as ViewName));
   $("#btnReset").addEventListener("click", resetAll);
   $("#btnBasic").addEventListener("click", () => {
@@ -2257,6 +2296,12 @@ function bindUI(): void {
     if (document.querySelector("dialog[open]")) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key;
+    if (mode === "film") {
+      // Keys that change layers or the look would fight with the film.
+      if (films.key(e)) e.preventDefault();
+      else if (k === "?") openSettings("keys");
+      return;
+    }
     if (k === "/") {
       e.preventDefault();
       s.focus();
@@ -2301,11 +2346,15 @@ function bindUI(): void {
       void loadSource(want);
       return;
     }
+    if (p.has("film")) {
+      openFilms(p.get("film"));
+      return;
+    }
     const sid = p.get("s");
     const q = p.get("q");
     const target = sid ? atlas.findById(sid) : q ? (atlas.search(q, 1)[0] ?? -1) : -1;
     if (target < 0) return;
-    if (mode === "quiz") setMode("explore");
+    if (mode !== "explore") setMode("explore");
     if (target !== selection) select(target, { focus: true });
   });
 }
@@ -2327,8 +2376,29 @@ function boot(): void {
   renderer.onFrame = () => {
     positionPin();
     syncStageNav();
+    if (mode === "film") films.overlay();
     touchSession(); // whatever changes the picture is part of the view
   };
+  films = new FilmPlayer(
+    {
+      renderer,
+      body: () => (atlas && loaded ? { atlas, geometry: loaded.geometry } : null),
+      locale: () => locale,
+      explore: (ci) => {
+        setMode("explore");
+        select(ci, { focus: true });
+      },
+      showLayers: () => {
+        applyVisibility();
+        applyTheme(currentTheme());
+      },
+      leave: () => setMode("explore"),
+      changed: writeHash,
+      store,
+    },
+    $("#stage"),
+    $("#film"),
+  );
   bindStageNav();
   for (const p of PANES) bindPaneResizer(p);
   bindStage();

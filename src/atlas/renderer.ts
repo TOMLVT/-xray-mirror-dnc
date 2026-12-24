@@ -27,16 +27,42 @@ export interface Camera {
   fov: number;
 }
 
+/** Movement and colour of one mesh in a clinical film (see film/). Lengths in metres. */
+export interface ElementFx {
+  /** Scale about this point (a beating heart, a collapsing lung). */
+  pivot: [number, number, number];
+  scale: number;
+  shift: [number, number, number];
+  /** Above 0: the shift grows from none at the pivot's height to full this far below it (a bent trachea). */
+  shear: number;
+  /** Grow along the surface normals (distended veins, a stomach filling with air). */
+  inflate: number;
+  tint: Rgb;
+  tintAmount: number;
+  /** Tint only within this radius of a point: [x, y, z, r]. r = 0 tints the whole mesh. */
+  spot: [number, number, number, number];
+  /** Brightness in the film look. */
+  boost: number;
+  /** Pulses of light running away from (1) or towards (-1) flowFrom; 0 for none. */
+  flow: number;
+}
+
 const VS = `#version 300 es
 layout(location=0) in vec3 aPos;
 layout(location=1) in vec3 aNor;
 uniform mat4 uVP;
 uniform vec3 uQMin;
 uniform vec3 uQExt;
+uniform vec4 uPivot;
+uniform vec4 uShift;
+uniform float uInflate;
 out vec3 vN;
 out vec3 vW;
 void main() {
   vec3 p = uQMin + aPos * uQExt;
+  float bend = uShift.w > 0.0 ? clamp((uPivot.y - p.y) / uShift.w, 0.0, 1.0) : 1.0;
+  p = uPivot.xyz + (p - uPivot.xyz) * uPivot.w + uShift.xyz * bend;
+  if (uInflate != 0.0) p += normalize(aNor) * uInflate;
   vN = aNor;
   vW = p;
   gl_Position = uVP * vec4(p, 1.0);
@@ -55,19 +81,29 @@ uniform vec4 uClip;
 uniform bool uClipOn;
 uniform int uStyle;
 uniform float uGain;
+uniform float uBoost;
+uniform vec4 uSpot;
+uniform float uFlow;
+uniform vec4 uFlowFrom;
 out vec4 o;
 void main() {
   if (uClipOn && dot(vec4(vW, 1.0), uClip) > 0.0) discard;
   vec3 N = normalize(vN);
   vec3 V = normalize(uEye - vW);
   if (dot(N, V) < 0.0) N = -N;               // tolerate inconsistent winding
+  float sel = uSel;
+  if (uSpot.w > 0.0) sel *= 1.0 - smoothstep(uSpot.w * 0.55, uSpot.w, distance(vW, uSpot.xyz));
   if (uStyle == 1) {
     // X-ray film: grazing surfaces glow, like the mirror's additive shader.
     float f = 1.0 - abs(dot(N, V));
-    float glow = (0.05 + 0.85 * pow(f, 2.4)) * uGain;
+    float glow = (0.05 + 0.85 * pow(f, 2.4)) * uGain * uBoost;
     vec3 tint = mix(vec3(0.70, 0.86, 1.0), uColor, 0.28);
     vec3 c = tint * glow;
-    c = mix(c, uSelColor * (0.35 + f), uSel * 0.85);
+    c = mix(c, uSelColor * (0.35 + f) * uBoost, sel * 0.85);
+    if (uFlow != 0.0) {
+      float w = fract(distance(vW, uFlowFrom.xyz) * 9.0 - uFlow * uFlowFrom.w);
+      c += mix(tint, uSelColor, sel) * pow(w, 5.0) * 0.9;
+    }
     o = vec4(c, 1.0);
     return;
   }
@@ -81,7 +117,7 @@ void main() {
   vec3 c = uColor * (amb + d) + s;
   if (uClipOn && !gl_FrontFacing) c *= 0.72;  // cut faces read darker
   float rim = pow(1.0 - max(dot(N, V), 0.0), 2.2);
-  c = mix(c, uSelColor, uSel * 0.30) + uSel * rim * uSelColor * 0.85;
+  c = mix(c, uSelColor, sel * 0.30) + sel * rim * uSelColor * 0.85;
   o = vec4(c, uAlpha);
 }`;
 
@@ -201,9 +237,14 @@ export class AtlasRenderer {
   selected = new Uint8Array(0);
   colors = new Float32Array(0);
   onFrame: (() => void) | null = null;
+  /** Per-mesh movement and colour while a clinical film plays; null otherwise. */
+  fx: (ElementFx | undefined)[] | null = null;
+  /** Where blood flows from, and how far the pulses have run. */
+  flowFrom: [number, number, number, number] = [0, 0, 0, 0];
 
   private readonly main: Program;
   private readonly pickProg: Program;
+  private current: Program | null = null;
   private n = 0;
   private elements: AtlasElement[] = [];
   private sceneBox: number[] | null = null;
@@ -272,6 +313,7 @@ export class AtlasRenderer {
     this.buffers = [pb, nb, ib];
     this.quant = geo.quant ?? { min: [0, 0, 0], extent: [1, 1, 1] };
 
+    this.fx = null;
     this.elements = elements;
     this.n = elements.length;
     this.visible = new Uint8Array(this.n).fill(1);
@@ -419,7 +461,7 @@ export class AtlasRenderer {
     this.requestRender();
   }
 
-  animateTo(goal: Camera): void {
+  animateTo(goal: Camera, dur = 420): void {
     if (reduceMotion()) {
       Object.assign(this.camera, goal);
       this.anim = null;
@@ -432,7 +474,7 @@ export class AtlasRenderer {
       from: { ...this.camera, target: [...this.camera.target] },
       to: { ...goal, yaw: this.camera.yaw + dyaw },
       t0: null,
-      dur: 420,
+      dur,
     };
     this.requestRender();
   }
@@ -473,11 +515,48 @@ export class AtlasRenderer {
     gl.uniform3fv(prog.u.uQExt, this.quant.extent);
     if (prog.u.uEye) gl.uniform3fv(prog.u.uEye, eye);
     if (prog.u.uSelColor) gl.uniform3fv(prog.u.uSelColor, this.selColor);
+    if (prog.u.uFlowFrom) gl.uniform4fv(prog.u.uFlowFrom, this.flowFrom);
+    this.current = prog;
+    this.clearFx(prog.u);
+  }
+
+  private clearFx(u: Program["u"]): void {
+    const gl = this.gl;
+    gl.uniform4f(u.uPivot, 0, 0, 0, 1);
+    gl.uniform4f(u.uShift, 0, 0, 0, 0);
+    gl.uniform1f(u.uInflate, 0);
+    if (!u.uSelColor) return;
+    gl.uniform1f(u.uBoost, 1);
+    gl.uniform4f(u.uSpot, 0, 0, 0, 0);
+    gl.uniform1f(u.uFlow, 0);
   }
 
   private drawEl(i: number): void {
+    const gl = this.gl;
     const e = this.elements[i];
-    this.gl.drawElements(this.gl.TRIANGLES, e.n, this.gl.UNSIGNED_INT, e.o * 4);
+    const f = this.fx?.[i];
+    if (!f) {
+      gl.drawElements(gl.TRIANGLES, e.n, gl.UNSIGNED_INT, e.o * 4);
+      return;
+    }
+    const u = this.current!.u;
+    gl.uniform4f(u.uPivot, f.pivot[0], f.pivot[1], f.pivot[2], f.scale);
+    gl.uniform4f(u.uShift, f.shift[0], f.shift[1], f.shift[2], f.shear);
+    gl.uniform1f(u.uInflate, f.inflate);
+    const shaded = Boolean(u.uSelColor);
+    if (shaded) {
+      gl.uniform1f(u.uBoost, f.boost);
+      gl.uniform4fv(u.uSpot, f.spot);
+      gl.uniform1f(u.uFlow, f.flow);
+      gl.uniform1f(u.uSel, f.tintAmount);
+      gl.uniform3fv(u.uSelColor, f.tint);
+    }
+    gl.drawElements(gl.TRIANGLES, e.n, gl.UNSIGNED_INT, e.o * 4);
+    this.clearFx(u);
+    if (shaded) {
+      gl.uniform1f(u.uSel, 0);
+      gl.uniform3fv(u.uSelColor, this.selColor);
+    }
   }
 
   draw(): void {

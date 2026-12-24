@@ -61,6 +61,13 @@ Creative Commons Attribution-Share Alike 2.1 Japan.
   (CC BY-SA 4.0) and link to their article; texts marked `own` (Vietnamese) or `ownEn` (English) were written for this project. Articles were
   matched through identifiers in Wikidata (CC0): FMA, UBERON, TA98 and MeSH.
 - Pictures are loaded from Wikimedia Commons; each shows its author and licence and links to its file page.
+- The clinical films (`src/atlas/film/`) contain text written for this project, based on and linking to: the MSD Manual
+  Professional (procedure guides and disease chapters), StatPearls (NBK559090, NBK470572), the PUMA guideline (Chrimes
+  et al., Anaesthesia 2022), the 2025 ACC/AHA/ACEP/NAEMSP/SCAI ACS guideline, Wilkinson-Stokes et al. (Emerg Med J 2023),
+  PMC2700565, Sitzwohl et al. (BMJ 2010), the Difficult Airway Society guidelines (2015 text, 2025 Plan D chart),
+  NPSA/2011/PSA002, the HSSIB nasogastric tube report, the ASA 2020 central venous access guideline (via a digest),
+  Broadbent et al. (Anaesthesia 2000), Brame (CBE Life Sci Educ 2016) and Niekrenz & Spreckelsen (Med Educ Online
+  2024). The list per step is in `src/atlas/film/sources.ts`. No text, pictures or recordings from them are included.
 - The atlas renderer, data model and UI (`src/atlas/`) are adapted from **Open Anatomy Atlas** —
   MIT License, Copyright (c) 2026 Cognition Lab, Shiv Nadar University Chennai, and Open Anatomy Atlas
   contributors — https://github.com/CognitionLabSNUC/open-anatomy-atlas

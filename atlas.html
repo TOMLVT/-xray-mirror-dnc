@@ -92,6 +92,10 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
           <span class="vmode-txt"><b data-i18n="tool.film"></b></span>
           <span class="vmode-switch" aria-hidden="true"></span>
         </button>
+        <button id="btnFilms" class="film-entry" type="button" data-i18n-title="film.entryTitle">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg>
+          <span data-i18n="film.entry"></span>
+        </button>
       </div>
       <ul id="layerList" class="layer-list"></ul>
       <div class="pane-foot">
@@ -154,7 +158,9 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
     <nav class="tabs insp-tabs" role="tablist" aria-label="Mode">
       <button id="modeExplore" class="tab on" role="tab" aria-selected="true" type="button" data-i18n="mode.explore">Explore</button>
       <button id="modeQuiz" class="tab" role="tab" aria-selected="false" type="button" data-i18n="mode.quiz">Quiz</button>
+      <button id="modeFilm" class="tab" role="tab" aria-selected="false" type="button" data-i18n="mode.film" data-i18n-title="film.entryTitle">Clinical films</button>
     </nav>
+    <section id="film" class="film-panel" hidden></section>
     <div id="inspectEmpty" class="empty">
       <div class="empty-hero">
         <p data-i18n="insp.emptyLead"></p>
@@ -437,6 +443,35 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
                   <li><b><a href="https://obofoundry.org/ontology/uberon.html" target="_blank" rel="noopener">UBERON</a></b><span class="src-by" data-i18n="asrc.uberon.by"></span><p data-i18n="asrc.uberon.d"></p></li>
                   <li><b><a href="https://www.wikidata.org/" target="_blank" rel="noopener">Wikidata</a></b><span class="src-by" data-i18n="asrc.wd.by"></span><p data-i18n="asrc.wd.d"></p></li>
                 </ul>
+              </div>
+            </div>
+          </section>
+          <section class="src-sex" data-src-sex="film">
+            <h3><button id="srcBtnFilm" class="src-toggle" type="button" aria-expanded="false" aria-controls="srcBodyFilm">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9l5 3-5 3z"/></svg>
+              <span class="src-head"><span data-i18n="asrc.film"></span><small>MSD · PUMA · DAS · NPSA · ASA · ACC/AHA · StatPearls</small></span>
+              <svg class="src-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+            </button></h3>
+            <div id="srcBodyFilm" class="src-body" role="region" aria-labelledby="srcBtnFilm">
+              <div class="src-clip">
+                <p data-i18n="asrc.filmLead"></p>
+                <ul>
+                  <li><b><a href="https://www.ncbi.nlm.nih.gov/books/NBK559090/" target="_blank" rel="noopener">StatPearls</a></b><span class="src-by" data-i18n="asrc.statp.by"></span><p data-i18n="asrc.statp.d"></p></li>
+                  <li><b><a href="https://www.msdmanuals.com/professional" target="_blank" rel="noopener">MSD Manual</a></b><span class="src-by">Merck &amp; Co., Inc.</span><p data-i18n="asrc.msd.d"></p></li>
+                  <li><b><a href="https://www.ncbi.nlm.nih.gov/pmc/articles/PMC2700565/" target="_blank" rel="noopener">Ultrasound diagnosis of traumatic pneumothorax</a></b><span class="src-by">PMC2700565</span><p data-i18n="asrc.lus.d"></p></li>
+                  <li><b><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC9804892/" target="_blank" rel="noopener">PUMA</a></b><span class="src-by">Chrimes et al., Anaesthesia, 2022</span><p data-i18n="asrc.puma.d"></p></li>
+                  <li><b><a href="https://doi.org/10.1161/CIR.0000000000001309" target="_blank" rel="noopener">ACC/AHA/ACEP/NAEMSP/SCAI 2025</a></b><span class="src-by">Rao et al., Circulation, 2025</span><p data-i18n="asrc.acs.d"></p></li>
+                  <li><b><a href="https://emj.bmj.com/content/40/2/108" target="_blank" rel="noopener">Wilkinson-Stokes et al.</a></b><span class="src-by">Emergency Medicine Journal, 2023</span><p data-i18n="asrc.emj.d"></p></li>
+                  <li><b><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC2977961/" target="_blank" rel="noopener">Sitzwohl et al.</a></b><span class="src-by">BMJ, 2010</span><p data-i18n="asrc.sitz.d"></p></li>
+                  <li><b><a href="https://das.uk.com/guidelines/das_intubation_guidelines" target="_blank" rel="noopener">Difficult Airway Society 2015 · 2025</a></b><span class="src-by">British Journal of Anaesthesia, 2015 · 2026</span><p data-i18n="asrc.das.d"></p></li>
+                  <li><b><a href="https://rcr.ac.uk/media/2gzh5qgp/rcr-audits_reducing-the-harm-caused-by-misplaced-nasogastric-feeding-tubes-in-adults-children-and-infants_2011.pdf" target="_blank" rel="noopener">NPSA/2011/PSA002</a></b><span class="src-by">National Patient Safety Agency, NHS</span><p data-i18n="asrc.npsa.d"></p></li>
+                  <li><b><a href="https://www.hssib.org.uk/patient-safety-investigations/placement-of-nasogastric-tubes/investigation-report/" target="_blank" rel="noopener">Placement of nasogastric tubes</a></b><span class="src-by">HSSIB</span><p data-i18n="asrc.hssib.d"></p></li>
+                  <li><b><a href="https://doi.org/10.1097/ALN.0000000000002864" target="_blank" rel="noopener">ASA Central Venous Access 2020</a></b><span class="src-by">Anesthesiology, 2020</span><p data-i18n="asrc.asa.d"></p></li>
+                  <li><b><a href="https://www.ndm.ox.ac.uk/publication/108431" target="_blank" rel="noopener">Broadbent et al.</a></b><span class="src-by">Anaesthesia, 2000</span><p data-i18n="asrc.broad.d"></p></li>
+                  <li><b><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC5132380/" target="_blank" rel="noopener">Effective Educational Videos</a></b><span class="src-by">Brame, CBE Life Sciences Education, 2016</span><p data-i18n="asrc.brame.d"></p></li>
+                  <li><b><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC11017999" target="_blank" rel="noopener">Niekrenz &amp; Spreckelsen</a></b><span class="src-by">Medical Education Online, 2024</span><p data-i18n="asrc.niek.d"></p></li>
+                </ul>
+                <p class="src-acc"><strong data-i18n="asrc.acc.label"></strong> <span data-i18n="asrc.acc.film"></span></p>
               </div>
             </div>
           </section>

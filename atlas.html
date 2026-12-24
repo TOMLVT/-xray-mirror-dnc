@@ -249,7 +249,10 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
 
     <section id="wiki" class="wiki" hidden>
       <figure id="wikiFig" hidden>
-        <img id="wikiImg" alt="">
+        <button id="wikiZoom" class="wiki-zoom" type="button" data-i18n-title="wiki.zoom">
+          <img id="wikiImg" alt="">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="M15.7 15.7L21 21M10.5 7.5v6M7.5 10.5h6"/></svg>
+        </button>
         <figcaption><a id="wikiCredit" href="#" target="_blank" rel="noopener"></a></figcaption>
       </figure>
       <p id="wikiAbout" class="wiki-about" hidden></p>

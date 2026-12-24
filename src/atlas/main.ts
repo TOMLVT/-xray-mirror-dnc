@@ -17,6 +17,8 @@ import { FilmPlayer } from "./film/player";
 import { planFor, type Plan } from "./split/plan";
 import { ICONS as SPLIT_ICONS, SplitView, type Arrangement } from "./split/view";
 import "./split/split.css";
+import { ImageViewer } from "./imageViewer";
+import "./imageViewer.css";
 import { findReference, loadReference, moreText, referenceLinks, referenceText } from "./reference";
 
 // ======================= DOM helpers =======================
@@ -934,6 +936,8 @@ function showInspector(): void {
 
 let wikiToken = 0;
 /** Description, picture and sources of a structure, from the checked reference data. */
+let viewer: ImageViewer | null = null;
+
 async function loadWiki(ci: number): Promise<void> {
   const tok = ++wikiToken;
   const a = atlas!;
@@ -972,10 +976,11 @@ async function loadWiki(ci: number): Promise<void> {
   const shown = referenceText(article, locale);
   text.textContent = shown.text;
   text.lang = shown.lang;
+  const plain = (article.n ?? article.t).replace(/\s*\([^)]*\)/g, "");
+  const vi = viName(plain.toLowerCase());
+  const title = locale === "vi" && vi.complete ? vi.text : plain;
   if (!hit.exact) {
-    const plain = (article.n ?? article.t).replace(/\s*\([^)]*\)/g, "");
-    const vi = viName(plain.toLowerCase());
-    about.textContent = tr("wiki.larger", { title: locale === "vi" && vi.complete ? vi.text : plain });
+    about.textContent = tr("wiki.larger", { title });
     about.hidden = false;
   }
   src.textContent = tr((shown.lang === "vi" ? article.own : article.ownEn) ? "wiki.own" : shown.lang !== locale ? "wiki.fallbackEn" : "wiki.fromWikipedia");
@@ -1005,6 +1010,8 @@ async function loadWiki(ci: number): Promise<void> {
     const credit = $<HTMLAnchorElement>("#wikiCredit");
     credit.href = article.img.p;
     credit.textContent = tr("wiki.credit", { by: article.img.by || "Wikimedia Commons", licence: article.img.l });
+    const { u: src, p: page } = article.img;
+    $("#wikiZoom").onclick = () => (viewer ??= new ImageViewer(tr)).open({ src, page, title, credit: credit.textContent! });
   }
 }
 

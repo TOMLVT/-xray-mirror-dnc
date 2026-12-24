@@ -47,6 +47,35 @@ const PHRASES: Record<string, string> = {
   "globus pallidus": "nhân cầu nhạt",
   "substantia nigra": "chất đen",
   "septum pellucidum": "vách trong suốt",
+  // Couinaud's segments
+  "hepatovenous segment i": "hạ phân thùy gan I",
+  "hepatovenous segment ii": "hạ phân thùy gan II",
+  "hepatovenous segment iii": "hạ phân thùy gan III",
+  "hepatovenous segment iv": "hạ phân thùy gan IV",
+  "hepatovenous segment iva": "hạ phân thùy gan IVa",
+  "hepatovenous segment ivb": "hạ phân thùy gan IVb",
+  "hepatovenous segment v": "hạ phân thùy gan V",
+  "hepatovenous segment vi": "hạ phân thùy gan VI",
+  "hepatovenous segment vii": "hạ phân thùy gan VII",
+  "hepatovenous segment viii": "hạ phân thùy gan VIII",
+  "thoracic segment": "đoạn ngực",
+  "abdominal segment": "đoạn bụng",
+  "muscle organ": "cơ",
+  "bone organ": "xương",
+  "lateral ventricle": "não thất bên", // always the brain's
+  "interventricular foramen": "lỗ gian não thất",
+  "interatrial septum": "vách gian nhĩ",
+  "trabecula carnea": "bè cơ",
+  "pectinate muscle": "cơ lược",
+  "crista terminalis": "mào tận",
+  "supraventricular crest": "mào trên tâm thất",
+  "septomarginal trabecula": "bè vách bờ",
+  "atrioventricular bundle": "bó nhĩ thất",
+  "conducting system": "hệ dẫn truyền",
+  "dentate gyrus": "hồi răng",
+  "thalamic reticular nucleus": "nhân lưới đồi thị",
+  "dural venous sinus": "xoang tĩnh mạch màng cứng",
+  "peripheral nerve": "thần kinh ngoại biên",
   "ansa cervicalis": "quai cổ",
   "dorsalis pedis": "mu chân",
   "palpebrae superioris": "mi trên",
@@ -521,6 +550,8 @@ function phrase(words: string[], category?: string): { text: string; complete: b
   // "branch of left X to left Y": say the side once.
   const side = [...new Set(out.filter((p) => p.side).map((p) => p.vi))].join(" ");
   const rest = out.filter((p) => !p.side);
+  // "hepatic artery proper": the last word qualifies the noun before it.
+  if (rest.length > 1 && rest[rest.length - 1].en === "proper") rest.unshift(rest.pop()!);
   const latin = rest.length > 0 && LATIN_HEADS.has(rest[0].en.split(" ")[0]);
   let ordered = latin ? rest : rest.slice().reverse();
   // Numbers stay at the end: "myocardial zone 4" -> "vùng cơ tim 4".

@@ -19,6 +19,16 @@ Creative Commons Attribution-Share Alike 2.1 Japan.
   International (https://creativecommons.org/licenses/by/4.0/). Source: https://lifesciencedb.jp/bp3d/ ,
   as packaged by Open Anatomy Atlas. Changes: meshes simplified with meshoptimizer to about 23% of
   the triangles, positions quantised to 16 bits and normals to 8 bits; names, FMA IDs and hierarchy unchanged.
+- `public/atlas/bp3d-catalog/` — the catalogue of the **BodyParts3D/Anatomography** site (14 data versions, both trees),
+  "BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International"
+  (https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html ; the site's own pages still show CC BY-SA 2.1 Japan).
+  Source: https://lifesciencedb.jp/bp3d/ , read with `tools/build-bp3d-catalog.mjs`. Names, ids, volumes, positions and
+  densities are unchanged; Vietnamese names are added by the app. The names and definitions in it come from the
+  **Foundational Model of Anatomy** (FMA), University of Washington. Pictures of the models are not bundled: the page
+  loads them from the source site.
+- The list of FMA ids with an STL file in `public/atlas/bp3d-catalog/index.json` is taken from
+  https://github.com/Kevin-Mattheus-Moerman/BodyParts3D (BodyParts3D 3.0 as STL; data CC BY-SA 2.1 Japan, code MIT),
+  which was also used to cross-check names. Its files are linked, not bundled.
 - `public/atlas/bp3d43-lite/glossary.json` — Latin names and definitions from the **Z-Anatomy** glossary,
   CC BY-SA 4.0; definition texts come from Wikipedia (CC BY-SA) and link to their source articles.
 - `public/atlas/hra-vhf-lite/index.json`, `meshes.bin` — derived from the **Human Reference Atlas (HRA)

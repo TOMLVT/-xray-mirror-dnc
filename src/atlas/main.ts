@@ -14,6 +14,8 @@ import { AtlasRenderer, type ViewName } from "./renderer";
 import { packBits, parseSession, unpackBits, type AtlasSession, type SessionCamera, type SessionQuiz } from "./session";
 import { viName } from "./vi";
 import { FilmPlayer } from "./film/player";
+import { CatalogView } from "./catalog/view";
+import "./catalog/catalog.css";
 import { planFor, type Plan } from "./split/plan";
 import { ICONS as SPLIT_ICONS, SplitView, type Arrangement } from "./split/view";
 import "./split/split.css";
@@ -108,7 +110,7 @@ const PAGE_KEY = "xr_atlas_side_page";
 /** First visit: X-ray on, solid (not film) colours. The user's later choice is remembered. */
 const DEFAULT_VIEW = { xray: false, film: false };
 
-type Mode = "explore" | "quiz" | "film";
+type Mode = "explore" | "quiz" | "film" | "catalog";
 
 let settings = loadSettings(storage);
 // The atlas opens in Vietnamese unless the user has already chosen a language (here or in the mirror).
@@ -130,6 +132,7 @@ let focused = false;
 let treeKind: TreeKind = "partof";
 let mode: Mode = "explore";
 let films: FilmPlayer;
+let catalog: CatalogView;
 let loadToken = 0;
 const treeRows = new Map<number, HTMLElement[]>();
 const fmt = (n: number): string => n.toLocaleString(locale === "vi" ? "vi-VN" : "en-US");
@@ -186,6 +189,7 @@ function setLocale(next: Locale): void {
   updateStatus();
   if (mode === "quiz" && !$("#quizRun").hidden) quizAsk(true);
   if (mode === "film") films.refresh();
+  if (mode === "catalog") catalog.refresh();
   if ($<HTMLDialogElement>("#settingsDialog").open) renderAtlasList();
 }
 
@@ -239,6 +243,7 @@ function hashParams(): URLSearchParams {
 
 function writeHash(): void {
   if (!atlas || !loaded) return;
+  if (pendingCatalog !== null) return; // the page the address names is still to be opened
   const p = new URLSearchParams();
   if (loaded.source.id !== DEFAULT_SOURCE) p.set("atlas", loaded.source.id);
   if (mode === "explore" && split.open) {
@@ -247,6 +252,7 @@ function writeHash(): void {
     p.set("layers", split.active < 0 ? "all" : String(split.active + 1));
   } else if (selection >= 0 && mode === "explore") p.set("s", atlas.concepts[selection].id);
   if (mode === "film") p.set("film", films.caseId ?? "");
+  if (mode === "catalog") p.set("catalog", catalog.address);
   const h = p.toString();
   history.replaceState(null, "", h ? `#${h}` : location.pathname + location.search);
 }
@@ -295,7 +301,11 @@ function useAtlas(data: LoadedAtlas): void {
   if (mode === "quiz") quizReset();
   const film = p.get("film") ?? (mode === "film" ? films.caseId : null);
   const inFilm = film !== null || mode === "film";
+  // The catalogue does not depend on the atlas: it steps aside while the new one is put in place.
+  const inCatalog = !inFilm && (mode === "catalog" || pendingCatalog !== null);
+  const catalogAt = pendingCatalog;
   if (mode === "film") setMode("explore");
+  else if (mode === "catalog") leaveCatalog(true);
   loaded = data;
   atlas = new Atlas(data.index);
   atlas.glossary = data.glossary;
@@ -336,7 +346,9 @@ function useAtlas(data: LoadedAtlas): void {
   else showInspector();
   if (layers && target >= 0 && !inFilm && mode === "explore" && !split.open) openSplit(target, Number(layers) - 1);
   else if (layers && target >= 0 && split.open && split.plan!.ci === target) split.show((Number(layers) || 0) - 1); // the address knows better which layer
+  pendingCatalog = null;
   if (inFilm) openFilms(film);
+  else if (inCatalog) openCatalog(catalogAt || null);
   writeHash();
 }
 
@@ -366,7 +378,7 @@ function touchSession(): void {
 function saveSession(): void {
   clearTimeout(sessionTimer);
   // A film moves the camera and hides layers for its own ends: keep what was saved before it.
-  if (!atlas || !loaded || mode === "film") return;
+  if (!atlas || !loaded || mode === "film" || mode === "catalog") return;
   // With the layers laid out the camera is theirs: keep the way of looking, and frame them anew.
   const { yaw, pitch, dist, target } = split.open ? { ...splitCamera, ...splitLook() } : renderer.goal;
   const scroll: Record<string, number> = { inspector: pendingScroll ?? $("#inspector").scrollTop };
@@ -457,6 +469,10 @@ function bindSession(): void {
 
 function applyVisibility(): void {
   if (!atlas) return;
+  if (mode === "catalog") {
+    paintCatalogModel(false);
+    return;
+  }
   const v = renderer.visible;
   let hidden = 0;
   const mirrorsOn = $<HTMLInputElement>("#mirrorToggle").checked;
@@ -878,10 +894,12 @@ function updateActions(): void {
 function showInspector(): void {
   const quizOn = mode === "quiz";
   const filmOn = mode === "film";
+  const catalogOn = mode === "catalog";
   $("#quiz").hidden = !quizOn;
+  $("#catalogDetail").hidden = !catalogOn;
   $("#film").hidden = !filmOn;
   const has = Boolean(atlas) && mode === "explore" && selection >= 0;
-  $("#inspectEmpty").hidden = quizOn || filmOn || has;
+  $("#inspectEmpty").hidden = quizOn || filmOn || catalogOn || has;
   if (!has) $("#inspector").scrollTop = 0;
   $("#tag").hidden = !has;
   $("#wiki").hidden = !has;
@@ -1541,6 +1559,7 @@ function setMode(m: Mode): void {
     films.close();
     delete $("#app").dataset.film;
   }
+  if (mode === "catalog" && m !== "catalog") leaveCatalog();
   if (m !== "explore") split.close(false);
   mode = m;
   for (const [id, own] of [["#modeExplore", "explore"], ["#modeQuiz", "quiz"], ["#modeFilm", "film"]] as const) {
@@ -1559,8 +1578,13 @@ function setMode(m: Mode): void {
     markTree();
     closeDrawers();
     $("#app").dataset.film = "";
-  } else {
+  } else if (m === "catalog") {
+    selection = -1;
     renderer.selected.fill(0);
+    markTree();
+    closeDrawers();
+  } else {
+    paintMark();
     setXray(quiz.userXray);
   }
   showInspector();
@@ -1576,6 +1600,94 @@ function openFilms(id: string | null = null): void {
     setMode("film");
   }
   films.open(id);
+}
+
+// ---- the BodyParts3D catalogue: a page of its own over the 3D view (catalog/) ----
+/** The place in the catalogue a link or a reload asks for ("" for wherever it was), until the atlas is there. */
+let pendingCatalog: string | null = null;
+/** What Explore showed before the catalogue opened. */
+let beforeCatalog: { selection: number; camera: SessionCamera } | null = null;
+/** The model from the catalogue in the 3D view: mesh names, and whether the body stays around it. */
+let catalogModel: { elements: string[]; inBody: boolean } | null = null;
+/** Its meshes are those of BodyParts3D 4.3, so only that atlas can show them. */
+const CATALOG_ATLASES: ReadonlySet<string> = new Set(["bp3d43-lite", "bp3d43"]);
+
+function openCatalog(address: string | null = null): void {
+  if (!atlas) {
+    pendingCatalog = address ?? "";
+    return;
+  }
+  if (mode !== "catalog") {
+    if (mode === "film") setMode("explore");
+    saveSession();
+    if (mode === "quiz") quizXray(false);
+    split.close(false);
+    const { yaw, pitch, dist, target } = renderer.goal;
+    beforeCatalog = { selection: mode === "explore" ? selection : -1, camera: { yaw, pitch, dist, target } };
+    setMode("catalog");
+  }
+  if (sideTab !== "catalog" || !$("#sidebar").classList.contains("in-page")) {
+    $("#sidebar").classList.add("in-page");
+    showTab("catalog");
+    tabStore.set(PAGE_KEY, "catalog");
+  }
+  catalog.open(address);
+}
+
+/** Put Explore back as it was; setMode calls this on the way out. `resume`: it opens again in a moment. */
+function leaveCatalog(resume = false): void {
+  mode = "explore";
+  catalog.close(resume);
+  delete $("#app").dataset.catalog;
+  if (sideTab === "catalog") {
+    $("#sidebar").classList.remove("in-page");
+    tabStore.set(PAGE_KEY, "");
+  }
+  $("#hoverTip").hidden = true;
+  renderer.selected.fill(0);
+  setXray(quiz.userXray);
+  updatePlane();
+  applyVisibility();
+  if (beforeCatalog) {
+    renderer.jump(beforeCatalog.camera);
+    selection = beforeCatalog.selection;
+    markTree();
+  }
+  beforeCatalog = null;
+  showInspector();
+  paintMark();
+}
+
+function showCatalogModel(model: typeof catalogModel): void {
+  catalogModel = model;
+  if (!model || !loaded) return;
+  if (!CATALOG_ATLASES.has(loaded.source.id)) {
+    // useAtlas opens the catalogue again when the male body is there, and that comes back here.
+    void loadSource(sourceById(DEFAULT_BY_SEX.male)!);
+    return;
+  }
+  paintCatalogModel(true);
+}
+
+function paintCatalogModel(frame: boolean): void {
+  if (!atlas || !catalogModel || !loaded || !CATALOG_ATLASES.has(loaded.source.id)) return;
+  const wanted = new Set(catalogModel.elements);
+  const { inBody } = catalogModel;
+  const els: number[] = [];
+  atlas.elements.forEach((e, i) => {
+    const on = wanted.has(e.k);
+    if (on) els.push(i);
+    renderer.visible[i] = on || (inBody && !HIDDEN_BY_DEFAULT.has(e.t)) ? 1 : 0;
+    renderer.selected[i] = on && inBody ? 1 : 0;
+  });
+  renderer.xray = inBody;
+  renderer.clip.on = false;
+  updateSlideRange();
+  if (frame && els.length) {
+    if (inBody) frameWithContext(els, 2.2);
+    else renderer.frame(atlas.bbox(els), true);
+  }
+  renderer.requestRender();
 }
 
 function updateStatus(): void {
@@ -2118,7 +2230,7 @@ function bindStage(): void {
       }
       return;
     }
-    if (mode !== "explore" || !atlas || e.pointerType === "touch") return; // hovering would give quiz answers away, and cover a film
+    if ((mode !== "explore" && mode !== "catalog") || !atlas || e.pointerType === "touch") return; // hovering would give quiz answers away, and cover a film
     clearTimeout(splitTimer);
     hoverAt = { x: e.clientX, y: e.clientY };
     // With the layers apart they follow the pointer as it moves; otherwise names wait until it rests.
@@ -2141,7 +2253,7 @@ function bindStage(): void {
         // Resting the pointer on an isolated structure takes it apart, until it is put back by hand.
         if (splitReady()) splitTimer = window.setTimeout(() => splitReady() && !drag && openSplit(isolated), 260);
         const ci = atlas.conceptOf(i);
-        tip.textContent = bothNames(ci);
+        tip.textContent = (mode === "catalog" && catalog.elementName(atlas.elements[i].k)) || bothNames(ci);
         tip.style.left = `${x - r.left}px`;
         tip.style.top = `${y - r.top}px`;
         tip.hidden = false;
@@ -2170,7 +2282,9 @@ function bindStage(): void {
       if (mode === "film") {
         /* the film decides what is lit; turning the body is still free */
       } else if (mode === "quiz") quizPick(i);
-      else if (split.open) {
+      else if (mode === "catalog") {
+        if (i >= 0) catalog.pickElement(atlas.elements[i].k);
+      } else if (split.open) {
         // First a layer, then a part of it. A click beside them goes back the same way.
         const s = canvas.getBoundingClientRect();
         const layer = split.active < 0 ? split.layerUnder(i, e.clientX - s.left, e.clientY - s.top) : -1;
@@ -2217,6 +2331,12 @@ function bindStage(): void {
 
 function resetAll(): void {
   if (!atlas) return;
+  if (mode === "catalog") {
+    renderer.camera.yaw = 0;
+    renderer.camera.pitch = 0.05;
+    paintCatalogModel(true);
+    return;
+  }
   split.close(false);
   userHidden.fill(0);
   isolateSnap = null;
@@ -2604,14 +2724,17 @@ function toggleSideMini(): void {
 }
 
 function openSidePage(tab: string): void {
+  if (mode === "catalog" && tab !== "catalog") setMode("explore");
   $("#sidebar").classList.add("in-page");
   showTab(tab);
   tabStore.set(PAGE_KEY, tab);
   if (sideMini) toggleSideMini();
   $("#sideBack").focus({ preventScroll: true });
+  if (tab === "catalog") openCatalog();
 }
 
 function closeSidePage(): void {
+  if (mode === "catalog") setMode("explore");
   $("#sidebar").classList.remove("in-page");
   tabStore.set(PAGE_KEY, "");
   sideItem(sideTab)!.focus({ preventScroll: true });
@@ -2737,6 +2860,11 @@ function bindUI(): void {
     if (document.querySelector("dialog[open]")) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key;
+    if (mode === "catalog") {
+      if (catalog.key(e)) e.preventDefault();
+      else if (k === "?") openSettings("keys");
+      return;
+    }
     if (mode === "film") {
       // Keys that change layers or the look would fight with the film.
       if (films.key(e)) e.preventDefault();
@@ -2796,6 +2924,10 @@ function bindUI(): void {
     }
     if (p.has("film")) {
       openFilms(p.get("film"));
+      return;
+    }
+    if (p.has("catalog")) {
+      openCatalog(p.get("catalog"));
       return;
     }
     const sid = p.get("s");
@@ -2893,6 +3025,30 @@ function boot(): void {
     $("#stage"),
     $("#film"),
   );
+  catalog = new CatalogView(
+    {
+      locale: () => locale,
+      show: showCatalogModel,
+      inAtlas: (fma) => (atlas?.findById(`FMA${fma}`) ?? -1) >= 0,
+      explore: (fma) => {
+        const ci = atlas?.findById(`FMA${fma}`) ?? -1;
+        setMode("explore");
+        if (ci >= 0) select(ci, { focus: true });
+      },
+      zoom: (img) => (viewer ??= new ImageViewer(tr)).open(img),
+      changed: () => {
+        if (mode !== "catalog") return;
+        $("#app").dataset.catalog = $("#catalogStage").classList.contains("bp-over3d") ? "model" : "list";
+        writeHash();
+      },
+      narrow: isNarrow,
+      drawer: (side) => (side ? openDrawer(side) : closeDrawers()),
+      store,
+    },
+    $("#catalogPane"),
+    $("#catalogStage"),
+    $("#catalogDetail"),
+  );
   bindStageNav();
   for (const p of PANES) bindPaneResizer(p);
   bindStage();
@@ -2900,6 +3056,9 @@ function boot(): void {
   const page = tabStore.get(PAGE_KEY) ?? "";
   $("#sidebar").classList.toggle("in-page", Boolean(sideItem(page)));
   showTab(sideItem(page) ? page : sideTab);
+  const linked = hashParams();
+  if (linked.has("catalog")) pendingCatalog = linked.get("catalog");
+  else if (page === "catalog" && !linked.has("s") && !linked.has("film")) pendingCatalog = "";
   nameSideToggle();
   setSideMini(!isNarrow() && store.get(MINI_KEY) === "1", false);
   bindSession();

@@ -68,6 +68,11 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
         <span data-i18n="tab.tree">Structures</span>
         <svg class="side-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg>
       </button>
+      <button class="side-item" data-tab="catalog" type="button" aria-controls="sidePage">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><path d="M17 13.2l3.5 1.9v3.9L17 20.9l-3.5-1.9v-3.9z"/></svg>
+        <span data-i18n="tab.catalog">Model library</span>
+        <svg class="side-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg>
+      </button>
       <button class="side-item" data-tab="sections" type="button" aria-controls="sidePage">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10V6a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v4M6 14v4a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3v-4"/><path d="M2.5 12h19" stroke-dasharray="3 2.6"/></svg>
         <span data-i18n="tab.sections">Sections</span>
@@ -151,6 +156,8 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
     </section>
 
     <section class="pane films" id="filmMenu" data-pane="films" hidden></section>
+
+    <section class="pane catalog" id="catalogPane" data-pane="catalog" hidden></section>
     </div>
   </aside>
   <script>
@@ -186,6 +193,7 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
       </div>
       <button id="btnReset" class="nav-reset" type="button" data-i18n-title="tool.resetTitle" aria-label="Reset"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/></svg></button>
     </div>
+    <section id="catalogStage" class="bp-stage" data-i18n-title="tab.catalog" aria-label="Model library" hidden></section>
     <div class="scrim" id="scrim" hidden></div>
   </main>
 
@@ -198,6 +206,7 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
       <button id="modeFilm" class="tab" role="tab" aria-selected="false" type="button" data-i18n="mode.film" data-i18n-title="film.entryTitle">Clinical films</button>
     </nav>
     <section id="film" class="film-panel" hidden></section>
+    <section id="catalogDetail" class="bp-detail" hidden></section>
     <div id="inspectEmpty" class="empty">
       <div class="empty-hero">
         <p data-i18n="insp.emptyLead"></p>
@@ -479,7 +488,7 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
           <section class="src-sex" data-src-sex="male">
             <h3><button id="srcBtnMale" class="src-toggle" type="button" aria-expanded="false" aria-controls="srcBodyMale">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="14" r="5.5"/><path d="M14 10l6-6M15 4h5v5"/></svg>
-              <span class="src-head"><span data-i18n="asrc.male"></span><small>BodyParts3D · TARO · Z-Anatomy</small></span>
+              <span class="src-head"><span data-i18n="asrc.male"></span><small>BodyParts3D · TARO · Z-Anatomy · STL (GitHub)</small></span>
               <svg class="src-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
             </button></h3>
             <div id="srcBodyMale" class="src-body" role="region" aria-labelledby="srcBtnMale">
@@ -489,6 +498,8 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
                   <li><b><a href="https://lifesciencedb.jp/bp3d/" target="_blank" rel="noopener">BodyParts3D 4.3</a></b><span class="src-by" data-i18n="asrc.bp3d.by"></span><p data-i18n="asrc.bp3d.d"></p><p class="src-acc"><strong data-i18n="asrc.acc.label"></strong> <span data-i18n="asrc.acc.bp3d"></span></p></li>
                   <li><b><a href="https://doi.org/10.1093/nar/gkn613" target="_blank" rel="noopener">TARO</a></b><span class="src-by" data-i18n="asrc.taro.by"></span><p data-i18n="asrc.taro.d"></p></li>
                   <li><b><a href="https://www.z-anatomy.com/" target="_blank" rel="noopener">Z-Anatomy</a></b><span class="src-by" data-i18n="asrc.zan.by"></span><p data-i18n="asrc.zan.d"></p></li>
+                  <li><b><a href="https://lifesciencedb.jp/bp3d/" target="_blank" rel="noopener">BodyParts3D / Anatomography</a></b><span class="src-by" data-i18n="asrc.cat.by"></span><p data-i18n="asrc.cat.d"></p><p class="src-acc"><strong data-i18n="asrc.acc.label"></strong> <span data-i18n="asrc.cat.acc"></span></p></li>
+                  <li><b><a href="https://github.com/Kevin-Mattheus-Moerman/BodyParts3D" target="_blank" rel="noopener">Kevin-Mattheus-Moerman/BodyParts3D</a></b><span class="src-by" data-i18n="asrc.stl.by"></span><p data-i18n="asrc.stl.d"></p></li>
                 </ul>
               </div>
             </div>

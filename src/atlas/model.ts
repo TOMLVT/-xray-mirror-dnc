@@ -377,7 +377,8 @@ export function shuffle<T>(a: T[], rand: () => number = Math.random): T[] {
 export function sectionPlane(kind: "axial" | "coronal" | "sagittal", bbox: number[], t: number, flip: boolean): [number, number, number, number] {
   const axis = { axial: 1, coronal: 2, sagittal: 0 }[kind];
   const pos = bbox[axis] + (bbox[axis + 3] - bbox[axis]) * Math.max(0, Math.min(1, t));
-  const s = flip ? -1 : 1;
+  // The kept part shows its cut face to the usual viewpoint: from the feet (axial), the front, the left.
+  const s = (axis === 1) !== flip ? -1 : 1;
   const n: [number, number, number, number] = [0, 0, 0, -s * pos];
   n[axis] = s;
   return n;

@@ -97,7 +97,7 @@ describe("helpers", () => {
 
   it("places section planes inside the body box", () => {
     const b = [-0.3, 0, -0.15, 0.3, 1.7, 0.15];
-    expect(sectionPlane("axial", b, 0.5, false)).toEqual([0, 1, 0, -0.85]);
+    expect(sectionPlane("axial", b, 0.5, true)).toEqual([0, 1, 0, -0.85]);
     expect(sectionPlane("sagittal", b, 0, true)).toEqual([-1, 0, 0, -0.3]);
     expect(sectionPlane("coronal", b, 2, false)[3]).toBeCloseTo(-0.15);
   });

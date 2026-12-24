@@ -68,6 +68,9 @@ Creative Commons Attribution-Share Alike 2.1 Japan.
   NPSA/2011/PSA002, the HSSIB nasogastric tube report, the ASA 2020 central venous access guideline (via a digest),
   Broadbent et al. (Anaesthesia 2000), Brame (CBE Life Sci Educ 2016) and Niekrenz & Spreckelsen (Med Educ Online
   2024). The list per step is in `src/atlas/film/sources.ts`. No text, pictures or recordings from them are included.
+- The right/left convention (side letters, viewpoint of each section, and its help page) follows DICOM PS3.3 C.7.6.1.1.1
+  (NEMA), RadioGyan ("Axial vs Coronal vs Sagittal Plane"), Learning Neuroradiology (University of Wisconsin) and
+  WikiLectures ("Orientation of the X-ray image"). The text and drawings were made for this project; none are copied.
 - The atlas renderer, data model and UI (`src/atlas/`) are adapted from **Open Anatomy Atlas** —
   MIT License, Copyright (c) 2026 Cognition Lab, Shiv Nadar University Chennai, and Open Anatomy Atlas
   contributors — https://github.com/CognitionLabSNUC/open-anatomy-atlas

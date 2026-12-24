@@ -9,6 +9,7 @@ import { at, categoryLabel, hasKey, type AtlasKey } from "./i18n";
 import { ATLAS_SOURCES, DEFAULT_BY_SEX, DEFAULT_SOURCE, fetchAtlas, sourceById, type AtlasSource, type LoadedAtlas, type Sex } from "./loader";
 import { mirrorEntry } from "./mirrorLink";
 import { Atlas, HIDDEN_BY_DEFAULT, elementColor, sectionPlane, shuffle, type Rgb, type TreeKind } from "./model";
+import { edgeSides, type Edges, type Side } from "./orientation";
 import { AtlasRenderer, type ViewName } from "./renderer";
 import { packBits, parseSession, unpackBits, type AtlasSession, type SessionQuiz } from "./session";
 import { viName } from "./vi";
@@ -126,7 +127,10 @@ const isNarrow = (): boolean => window.matchMedia("(max-width: 900px)").matches;
 
 function applyI18n(): void {
   document.documentElement.lang = locale;
-  if (renderer) updateModeSwitches();
+  if (renderer) {
+    updateModeSwitches();
+    showPlaneView();
+  }
   document.title = `${tr("app.title")} · X-Ray Mirror`;
   for (const n of $$("[data-i18n]")) {
     const k = n.dataset.i18n!;
@@ -947,6 +951,26 @@ function positionPin(): void {
   pin.style.top = `${p[1]}px`;
 }
 
+// ======================= orientation: which side of the patient is where =======================
+
+/** The edges to letter. Head and feet go without saying in an upright view. */
+function shownEdges(): [keyof Edges, Side][] {
+  const { yaw, pitch } = renderer.camera;
+  const e = edgeSides(yaw, pitch);
+  return (e.top === "H" ? (["left", "right"] as const) : (["left", "right", "top", "bottom"] as const)).map((k) => [k, e[k]]);
+}
+
+let orientKey = "";
+
+function syncOrientation(): void {
+  const shown = new Map(shownEdges());
+  const key = `${atlas !== null}|${[...shown.values()].join("")}`;
+  if (key === orientKey) return;
+  orientKey = key;
+  $("#orient").hidden = !atlas;
+  for (const mark of $$("#orient [data-edge]")) mark.textContent = shown.get(mark.dataset.edge as keyof Edges) ?? "";
+}
+
 // ======================= AI explanation =======================
 
 interface Explanation {
@@ -1127,6 +1151,36 @@ function pickResult(i: number): void {
 type PlaneKind = "none" | "axial" | "coronal" | "sagittal";
 const planeKind = (): PlaneKind => ($$<HTMLInputElement>('input[name="plane"]').find((r) => r.checked)?.value as PlaneKind) ?? "none";
 
+/** The plane the camera was last turned to face. */
+let facedPlane: PlaneKind = "none";
+
+/** Say how the chosen section is viewed, in the words of the convention. */
+function showPlaneView(): void {
+  const kind = planeKind();
+  $("#planeView").hidden = kind === "none";
+  $("#planeView").textContent = kind === "none" ? "" : tr(`orient.${kind}`);
+}
+
+const planeHeight = (b: number[]): number => b[1] + ((b[4] - b[1]) * Number($<HTMLInputElement>("#planePos").value)) / 1000;
+
+/** Turn to the usual side for reading a section: from the feet, the front, or the patient's left. */
+function facePlane(kind: PlaneKind): void {
+  const before = facedPlane;
+  facedPlane = kind;
+  if (!atlas) return;
+  const b = atlas.index.bbox;
+  if (kind === "axial") {
+    const tanV = Math.tan(renderer.camera.fov / 2);
+    const aspect = renderer.canvas.clientWidth / Math.max(1, renderer.canvas.clientHeight);
+    const dist = Math.max((b[5] - b[2]) / 2 / tanV, (b[3] - b[0]) / 2 / (tanV * aspect)) * 1.15;
+    renderer.animateTo({ ...renderer.camera, yaw: 0, pitch: -1.45, dist, target: [(b[0] + b[3]) / 2, planeHeight(b), (b[2] + b[5]) / 2] });
+  } else if (before === "axial") {
+    // Back from under the body: stand it up and fit it again.
+    renderer.frame(b, true, true);
+    renderer.animateTo({ ...renderer.goal, yaw: kind === "sagittal" ? Math.PI / 2 : 0, pitch: 0.02 });
+  } else if (kind !== "none") renderer.view(kind === "sagittal" ? "left" : "front");
+}
+
 function setPlane(kind: PlaneKind): void {
   for (const r of $$<HTMLInputElement>('input[name="plane"]')) r.checked = r.value === kind;
   const off = kind === "none";
@@ -1134,9 +1188,9 @@ function setPlane(kind: PlaneKind): void {
   $<HTMLInputElement>("#planeFlip").disabled = off;
   if (!off) {
     $<HTMLInputElement>("#planePos").value = "500";
-    renderer.view(kind === "sagittal" ? "left" : "front");
-    if (kind === "axial") renderer.animateTo({ ...renderer.camera, yaw: 0.35, pitch: 0.75, target: [...renderer.camera.target] });
   }
+  facePlane(kind);
+  showPlaneView();
   updatePlane();
 }
 
@@ -1488,7 +1542,7 @@ function renderAtlasList(): void {
 }
 
 // ---- settings: one dialog, a grouped list of sections on the left and the open section on the right ----
-type SettingsSection = "general" | "image" | "data" | "keys" | "about";
+type SettingsSection = "general" | "image" | "data" | "orient" | "keys" | "about";
 
 /** Opens or shuts one body's group in the About page's data sources. */
 function toggleSources(section: HTMLElement, open: boolean): void {
@@ -1742,7 +1796,7 @@ function updateSlideRange(): void {
 
 const NAV_STEPS = 1000;
 
-/** The rail at the stage's right edge: zoom buttons and a head-to-feet height slider. */
+/** The bar along the stage's bottom edge: a feet-to-head height slider, zoom buttons and viewpoints. */
 function bindStageNav(): void {
   const rail = $<HTMLInputElement>("#navHeight");
   rail.addEventListener("pointerdown", updateSlideRange);
@@ -2069,6 +2123,17 @@ function saveImage(): void {
   const s = out.height / 900;
   const dark = renderer.style === "film" || currentTheme() === "dark";
   const face = getComputedStyle(document.body).fontFamily; // the typeface chosen in the settings
+  // Side letters, as on a film: a picture that leaves the app still says which side is which.
+  ctx.fillStyle = dark ? "rgba(200,208,216,0.6)" : "rgba(92,107,122,0.6)";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = `600 ${Math.round(30 * s)}px ${face}`;
+  for (const [edge, side] of shownEdges()) {
+    const x = edge === "left" ? 36 * s : edge === "right" ? out.width - 36 * s : out.width / 2;
+    const y = edge === "top" ? 36 * s : edge === "bottom" ? out.height - 60 * s : out.height / 2;
+    ctx.fillText(side, x, y);
+  }
+  ctx.textAlign = "left";
   ctx.textBaseline = "bottom";
   if (selection >= 0) {
     const label = bothNames(selection);
@@ -2218,6 +2283,12 @@ function bindUI(): void {
   $("#btnFilm").addEventListener("click", () => setFilm(renderer.style !== "film"));
   bindSettings();
   $("#statusLab").addEventListener("click", () => openSettings("about"));
+  $("#orientSources").addEventListener("click", () => {
+    showSettingsSection("about");
+    for (const s of $$("[data-src-sex]")) toggleSources(s, s.dataset.srcSex === "orient");
+    $('[data-src-sex="orient"]').scrollIntoView({ block: "start" });
+    $("#srcBtnOrient").focus({ preventScroll: true });
+  });
   $("#btnShowHidden").addEventListener("click", () => {
     userHidden.fill(0);
     isolateSnap = null;
@@ -2242,7 +2313,14 @@ function bindUI(): void {
   }
 
   for (const r of $$<HTMLInputElement>('input[name="plane"]')) r.addEventListener("change", () => setPlane(r.value as PlaneKind));
-  $("#planePos").addEventListener("input", updatePlane);
+  $("#planePos").addEventListener("input", () => {
+    updatePlane();
+    // Seen end-on, the view goes along with the cut, so slices keep their size as they do on CT.
+    if (atlas && planeKind() === "axial" && Math.abs(renderer.camera.pitch) > 1) {
+      renderer.slideRange = null;
+      renderer.setHeight(planeHeight(atlas.index.bbox));
+    }
+  });
   $("#planeFlip").addEventListener("change", updatePlane);
 
   $("#actFocus").addEventListener("click", toggleFocus);
@@ -2375,6 +2453,7 @@ function boot(): void {
   });
   renderer.onFrame = () => {
     positionPin();
+    syncOrientation();
     syncStageNav();
     if (mode === "film") films.overlay();
     touchSession(); // whatever changes the picture is part of the view

@@ -3,6 +3,7 @@ import type { AnatomyMeta, LayerKey, Locale, Settings, TrackingMetrics, Vec2, Vl
 import type { ViewTransform } from "../core/viewZoom";
 import { bodyRigWanted, LAYER_KEYS } from "../core/settings";
 import { structureName } from "../core/anatomy";
+import { t } from "../i18n";
 import { ORGAN_SYSTEMS, ORGAN_SYSTEM_KEYS } from "../core/organs";
 import { BONES, FRAG, HAND_CONNECTIONS, VERT } from "./shaders";
 import { bodyDetection } from "../core/detection";
@@ -1048,6 +1049,42 @@ export class MirrorEngine {
     }
   }
 
+  /**
+   * L and R in the top corners. In a mirror the subject's left is on the left of the screen, the reverse
+   * of a film, so the picture (and any snapshot of it) has to say so. They swap when the body is seen
+   * from behind and go away in profile, where neither side is left or right.
+   */
+  private drawSideMarks(g: CanvasRenderingContext2D): void {
+    const L = this.bodyRig.point(POSE.leftShoulder);
+    const R = this.bodyRig.point(POSE.rightShoulder);
+    let facing = Math.cos(this.orbitYaw);
+    if (L && R) {
+      const lx = this.lp.copy(L).applyMatrix4(this.orbitHand).x;
+      const rx = this.lp.copy(R).applyMatrix4(this.orbitHand).x;
+      facing = (lx - rx) / Math.max(1, 38 * this.bodyRig.pxPerCm);
+    }
+    if (Math.abs(facing) < 0.25) return;
+    const leftFirst = facing > 0;
+    const face = "system-ui,-apple-system,Segoe UI,Roboto,sans-serif";
+    g.save();
+    g.setTransform(this.pr, 0, 0, this.pr, 0, 0);
+    g.textBaseline = "top";
+    g.fillStyle = "#fff";
+    g.shadowColor = "rgba(0,0,0,.85)";
+    g.shadowBlur = 6;
+    for (const atLeft of [true, false]) {
+      const isLeft = atLeft === leftFirst;
+      const x = atLeft ? 16 : this.W - 16;
+      g.textAlign = atLeft ? "left" : "right";
+      g.font = `700 28px ${face}`;
+      g.fillText(isLeft ? "L" : "R", x, 62);
+      if (this.W < 560) continue; // on a phone the label columns need the room under the letters
+      g.font = `600 13px ${face}`;
+      g.fillText(t(this.locale, isLeft ? "side.left" : "side.right"), x, 94);
+    }
+    g.restore();
+  }
+
   private drawLabels(g: CanvasRenderingContext2D, lens: ScreenLens | null): void {
     this.frameNo++;
     let hx = this.W / 2;
@@ -1421,6 +1458,7 @@ export class MirrorEngine {
       g.arc(lens.x, lens.y, lens.r, 0, 6.3);
       g.stroke();
     }
+    this.drawSideMarks(g);
     if (S.labels) {
       g.save();
       g.setTransform(this.pr, 0, 0, this.pr, 0, 0); // labels are laid out in screen pixels

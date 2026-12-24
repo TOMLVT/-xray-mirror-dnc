@@ -654,6 +654,10 @@ export class FilmPlayer {
     const ht = this.stage.clientHeight;
     this.marks.setAttribute("viewBox", `0 0 ${w} ${ht}`);
 
+    // The side letters sit beside the caption box, or in a strip above it when it fills the width.
+    const beside = this.dock.offsetLeft >= SIDE_MARK.width;
+    this.stage.style.setProperty("--side-mark-bottom", `${beside ? 14 : ht - this.dock.offsetTop + 6}px`);
+
     const from = beatAt(this.film.beats, "prop", this.t);
     const kind = from?.prop ?? "none";
     const path = typeof kind === "object" ? kind.path.map((a) => scene.place(a)).filter((p): p is Vec3 => p !== null) : kind === "none" ? [] : kind === "needle" ? scene.needle(0.07, 0.025) : scene.needle(0.12, 0.05);
@@ -680,7 +684,7 @@ export class FilmPlayer {
     });
     const shown = seen.filter((s) => s !== null);
     const ddxBottom = this.narrow.matches || !this.film.ddx ? 56 : this.ddx.offsetTop + this.ddx.offsetHeight + 12;
-    const placed = layoutLabels(shown, w, { left: ddxBottom, right: 56 }, this.dock.offsetTop - 10);
+    const placed = layoutLabels(shown, w, { left: ddxBottom, right: 56 }, this.dock.offsetTop - 10 - (beside ? 0 : SIDE_MARK.height));
     this.lines.textContent = "";
     placed.forEach((l, i) => {
       const { box, height } = shown[i];
@@ -691,6 +695,9 @@ export class FilmPlayer {
     });
   }
 }
+
+/** Room for one side letter (see .om in atlas.css), px. */
+const SIDE_MARK = { width: 62, height: 36 };
 
 /** A smooth curve through screen points. */
 function smooth(p: [number, number][]): string {

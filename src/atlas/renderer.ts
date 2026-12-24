@@ -414,7 +414,8 @@ export class AtlasRenderer {
 
   view(name: ViewName): void {
     const yaw = { front: 0, back: Math.PI, left: Math.PI / 2, right: -Math.PI / 2 }[name];
-    this.animateTo({ ...this.camera, yaw, pitch: 0.02, target: [...this.camera.target] });
+    const to = this.goal; // a move still under way keeps its zoom and place
+    this.animateTo({ ...to, yaw, pitch: 0.02, target: [...to.target] });
   }
 
   /** Orbit-camera goal so the box fills the view. */

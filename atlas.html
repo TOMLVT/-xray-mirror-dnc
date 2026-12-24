@@ -36,7 +36,7 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
     </div>
 
     <div class="tools">
-      <a class="icon-btn mirror-link" href="./index.html" data-i18n-title="nav.mirrorTitle">
+      <a class="icon-btn mirror-link" href="./index.html" hidden data-i18n-title="nav.mirrorTitle">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 10l4.55-2.27A1 1 0 0 1 21 8.6v6.78a1 1 0 0 1-1.45.9L15 14"/><rect x="3" y="6" width="12" height="12" rx="2"/></svg>
         <span data-i18n="nav.mirror">X-ray mirror</span>
       </a>
@@ -123,6 +123,7 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
         <label><input type="radio" name="plane" value="coronal"> <span data-i18n="sections.coronal">Coronal</span></label>
         <label><input type="radio" name="plane" value="sagittal"> <span data-i18n="sections.sagittal">Sagittal</span></label>
       </div>
+      <p id="planeView" class="note plane-view" hidden></p>
       <label class="slider-label" for="planePos"><span data-i18n="sections.position">Position</span> <b id="planePosVal"></b></label>
       <input id="planePos" type="range" min="0" max="1000" value="500" disabled>
       <label class="check"><input id="planeFlip" type="checkbox" disabled> <span data-i18n="sections.flip">Keep the other side</span></label>
@@ -131,21 +132,27 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
 
   <main class="stage" id="stage">
     <canvas id="viewport" tabindex="0" aria-label="3D anatomy view"></canvas>
+    <div id="orient" class="orient" aria-hidden="true" hidden>
+      <b class="om" data-edge="left"></b><b class="om" data-edge="right"></b><b class="om" data-edge="top"></b><b class="om" data-edge="bottom"></b>
+    </div>
     <div id="pin" class="pin" hidden><span></span></div>
     <div id="hoverTip" class="hover-tip" hidden></div>
     <div id="loading" class="loading"><span id="loadingText">Loading atlas</span><div class="bar"><div id="loadingBar"></div></div></div>
     <div class="stage-nav" role="group" data-i18n-title="nav3d.group">
-      <button id="navZoomIn" type="button" data-i18n-title="nav3d.zoomIn" aria-label="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
-      <span class="nav-end" aria-hidden="true" data-i18n="nav3d.top">Head</span>
-      <input id="navHeight" type="range" min="0" max="1000" value="500" data-i18n-title="nav3d.height" aria-label="Height">
       <span class="nav-end" aria-hidden="true" data-i18n="nav3d.bottom">Feet</span>
-      <button id="navZoomOut" type="button" data-i18n-title="nav3d.zoomOut" aria-label="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
-      <button id="navFit" type="button" data-i18n-title="nav3d.fit" aria-label="Fit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
-      <div class="nav-views" role="group" aria-label="Viewpoint">
-        <button type="button" data-view="front" data-i18n-title="view.frontTitle" aria-label="Front"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15M6 13l6 6 6-6"/></svg></button>
-        <button type="button" data-view="back" data-i18n-title="view.backTitle" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M6 11l6-6 6 6"/></svg></button>
-        <button type="button" data-view="left" data-i18n-title="view.leftTitle" aria-label="Left"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5M11 6l-6 6 6 6"/></svg></button>
-        <button type="button" data-view="right" data-i18n-title="view.rightTitle" aria-label="Right"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></button>
+      <input id="navHeight" type="range" min="0" max="1000" value="500" data-i18n-title="nav3d.height" aria-label="Height">
+      <span class="nav-end" aria-hidden="true" data-i18n="nav3d.top">Head</span>
+      <div class="nav-zoom">
+        <button id="navZoomOut" type="button" data-i18n-title="nav3d.zoomOut" aria-label="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+        <button id="navZoomIn" type="button" data-i18n-title="nav3d.zoomIn" aria-label="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+        <button id="navFit" type="button" data-i18n-title="nav3d.fit" aria-label="Fit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+      </div>
+      <div class="nav-views" role="group" data-i18n-title="view.group" aria-label="Viewpoint">
+        <span class="nav-end" aria-hidden="true" data-i18n="view.from">View from</span>
+        <button type="button" data-view="front" data-i18n-title="view.frontTitle" aria-label="Front"><b>A</b><small data-i18n="view.front">Front</small></button>
+        <button type="button" data-view="back" data-i18n-title="view.backTitle" aria-label="Back"><b>P</b><small data-i18n="view.back">Back</small></button>
+        <button type="button" data-view="left" data-i18n-title="view.leftTitle" aria-label="Left"><b>L</b><small data-i18n="view.left">Left</small></button>
+        <button type="button" data-view="right" data-i18n-title="view.rightTitle" aria-label="Right"><b>R</b><small data-i18n="view.right">Right</small></button>
       </div>
       <button id="btnReset" class="nav-reset" type="button" data-i18n-title="tool.resetTitle" aria-label="Reset"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/></svg></button>
     </div>
@@ -288,6 +295,7 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
       <h3 data-i18n="set.grpData">Data</h3>
       <button type="button" data-set="data"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="2.8"/><path d="M5 6v12c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8V6M5 12c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8"/></svg><span data-i18n="data.title">Anatomical data</span></button>
       <h3 data-i18n="set.grpHelp">Help</h3>
+      <button type="button" data-set="orient"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><path d="M12 9v11M4 14h4M16 14h4M6 11.5L3.5 14 6 16.5M18 11.5l2.5 2.5-2.5 2.5"/></svg><span data-i18n="orient.title">Right and left</span></button>
       <button type="button" data-set="keys"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg><span data-i18n="help.title">Keyboard shortcuts</span></button>
       <button type="button" data-set="about"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg><span data-i18n="tool.about">About</span></button>
     </nav>
@@ -362,6 +370,50 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
         <header><h2 data-i18n="data.title">Anatomical data</h2><p data-i18n="data.lead"></p></header>
         <ul id="atlasList" class="atlas-list"></ul>
         <p id="dlError" class="note warn"></p>
+      </section>
+
+      <section class="set-panel" data-panel="orient" hidden>
+        <header><h2 data-i18n="orient.title">Right and left</h2><p data-i18n="orient.lead"></p></header>
+        <div class="set-card block">
+          <b data-i18n="orient.two">Two ways to show the same body</b>
+          <div class="orient-pair">
+            <figure><svg class="orient-fig" viewBox="0 0 200 170" aria-hidden="true">
+              <text class="of-side" x="18" y="32">R</text><text class="of-side" x="182" y="32">L</text>
+              <g ><circle class="of-body" cx="100" cy="24" r="15"/><path class="of-body" d="M92 38v8c-22 3-42 8-44 30v84h104V76c-2-22-22-27-44-30v-8"/>
+              <path class="of-lung" d="M92 58c-16 0-28 20-28 52 10-6 20-6 28-2zM108 58c16 0 28 20 28 52-10-6-20-6-28-2z"/>
+              <path class="of-liver" d="M62 116c14-9 36-8 54-2-6 12-26 22-54 22z"/>
+              <path class="of-heart" d="M94 82c8-8 20-6 28 4 7 9 8 18 4 22-10 2-24 0-30-7-5-6-6-14-2-19z"/></g>
+            </svg><figcaption><b data-i18n="orient.film.t"></b><span data-i18n="orient.film.d"></span></figcaption></figure>
+            <figure><svg class="orient-fig" viewBox="0 0 200 170" aria-hidden="true">
+              <text class="of-side" x="18" y="32">L</text><text class="of-side" x="182" y="32">R</text>
+              <g transform="matrix(-1 0 0 1 200 0)"><circle class="of-body" cx="100" cy="24" r="15"/><path class="of-body" d="M92 38v8c-22 3-42 8-44 30v84h104V76c-2-22-22-27-44-30v-8"/>
+              <path class="of-lung" d="M92 58c-16 0-28 20-28 52 10-6 20-6 28-2zM108 58c16 0 28 20 28 52-10-6-20-6-28-2z"/>
+              <path class="of-liver" d="M62 116c14-9 36-8 54-2-6 12-26 22-54 22z"/>
+              <path class="of-heart" d="M94 82c8-8 20-6 28 4 7 9 8 18 4 22-10 2-24 0-30-7-5-6-6-14-2-19z"/></g>
+            </svg><figcaption><b data-i18n="orient.mirror.t"></b><span data-i18n="orient.mirror.d"></span></figcaption></figure>
+          </div>
+          <p class="orient-key"><i class="k-heart"></i><span data-i18n="orient.key.heart"></span><i class="k-liver"></i><span data-i18n="orient.key.liver"></span></p>
+        </div>
+        <div class="set-card block">
+          <b data-i18n="orient.letters">Letters at the edges of the picture</b>
+          <dl class="orient-letters">
+            <div><dt>R</dt><dd><b data-i18n="side.R"></b><span data-i18n="orient.en.R"></span></dd></div><div><dt>L</dt><dd><b data-i18n="side.L"></b><span data-i18n="orient.en.L"></span></dd></div><div><dt>A</dt><dd><b data-i18n="side.A"></b><span data-i18n="orient.en.A"></span></dd></div><div><dt>P</dt><dd><b data-i18n="side.P"></b><span data-i18n="orient.en.P"></span></dd></div><div><dt>H</dt><dd><b data-i18n="side.H"></b><span data-i18n="orient.en.H"></span></dd></div><div><dt>F</dt><dd><b data-i18n="side.F"></b><span data-i18n="orient.en.F"></span></dd></div>
+          </dl>
+          <p data-i18n="orient.lettersNote"></p>
+        </div>
+        <div class="set-card block">
+          <b data-i18n="orient.planes">Sections</b>
+          <dl class="orient-planes">
+            <dt data-i18n="sections.axial"></dt><dd data-i18n="orient.axial"></dd>
+            <dt data-i18n="sections.coronal"></dt><dd data-i18n="orient.coronal"></dd>
+            <dt data-i18n="sections.sagittal"></dt><dd data-i18n="orient.sagittal"></dd>
+          </dl>
+        </div>
+        <div class="set-card block">
+          <b data-i18n="orient.check">Before naming a side</b>
+          <p data-i18n="orient.checkText"></p>
+          <p><button id="orientSources" class="text-btn" type="button" data-i18n="orient.sources">Sources</button></p>
+        </div>
       </section>
 
       <section class="set-panel" data-panel="keys" hidden>
@@ -442,6 +494,24 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
                   <li><b><a href="https://www.ebi.ac.uk/ols4/ontologies/fma" target="_blank" rel="noopener">Foundational Model of Anatomy (FMA)</a></b><span class="src-by" data-i18n="asrc.fma.by"></span><p data-i18n="asrc.fma.d"></p></li>
                   <li><b><a href="https://obofoundry.org/ontology/uberon.html" target="_blank" rel="noopener">UBERON</a></b><span class="src-by" data-i18n="asrc.uberon.by"></span><p data-i18n="asrc.uberon.d"></p></li>
                   <li><b><a href="https://www.wikidata.org/" target="_blank" rel="noopener">Wikidata</a></b><span class="src-by" data-i18n="asrc.wd.by"></span><p data-i18n="asrc.wd.d"></p></li>
+                </ul>
+              </div>
+            </div>
+          </section>
+          <section class="src-sex" data-src-sex="orient">
+            <h3><button id="srcBtnOrient" class="src-toggle" type="button" aria-expanded="false" aria-controls="srcBodyOrient">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><path d="M12 9v11M4 14h4M16 14h4M6 11.5L3.5 14 6 16.5M18 11.5l2.5 2.5-2.5 2.5"/></svg>
+              <span class="src-head"><span data-i18n="orient.title"></span><small>DICOM · RadioGyan · University of Wisconsin · WikiLectures</small></span>
+              <svg class="src-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+            </button></h3>
+            <div id="srcBodyOrient" class="src-body" role="region" aria-labelledby="srcBtnOrient">
+              <div class="src-clip">
+                <p data-i18n="asrc.orientLead"></p>
+                <ul>
+                  <li><b><a href="https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.7.6.html#sect_C.7.6.1.1.1" target="_blank" rel="noopener">DICOM PS3.3, C.7.6.1.1.1 Patient Orientation</a></b><span class="src-by">NEMA</span><p data-i18n="asrc.dicom.d"></p></li>
+                  <li><b><a href="https://radiogyan.com/articles/etymology-of-imaging-planes" target="_blank" rel="noopener">Axial vs Coronal vs Sagittal Plane</a></b><span class="src-by">RadioGyan</span><p data-i18n="asrc.radiogyan.d"></p></li>
+                  <li><b><a href="https://sites.google.com/a/wisc.edu/neuroradiology/image-acquisition/the-basics" target="_blank" rel="noopener">Learning Neuroradiology: The Basics</a></b><span class="src-by">University of Wisconsin</span><p data-i18n="asrc.wisc.d"></p></li>
+                  <li><b><a href="https://www.wikilectures.eu/w/Orientation_of_the_X-ray_image" target="_blank" rel="noopener">Orientation of the X-ray image</a></b><span class="src-by">WikiLectures</span><p data-i18n="asrc.wikilec.d"></p></li>
                 </ul>
               </div>
             </div>

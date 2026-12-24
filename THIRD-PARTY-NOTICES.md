@@ -68,8 +68,8 @@ Creative Commons Attribution-Share Alike 2.1 Japan.
   NPSA/2011/PSA002, the HSSIB nasogastric tube report, the ASA 2020 central venous access guideline (via a digest),
   Broadbent et al. (Anaesthesia 2000), Brame (CBE Life Sci Educ 2016) and Niekrenz & Spreckelsen (Med Educ Online
   2024). The list per step is in `src/atlas/film/sources.ts`. No text, pictures or recordings from them are included.
-- The layers of a structure taken apart (`src/atlas/split/`): which parts form a layer, their order and their short notes
-  were written for this project, based on and linking to **OpenStax, Anatomy & Physiology 2e** (Betts et al., Rice
+- The layers of a structure taken apart (`src/atlas/split/`): which parts form a layer, their order, their short notes
+  and the arrows between them were written for this project, based on and linking to **OpenStax, Anatomy & Physiology 2e** (Betts et al., Rice
   University, CC BY 4.0, free at https://openstax.org/books/anatomy-and-physiology-2e/pages/1-introduction ) and two
   Wikipedia articles (CC BY-SA 4.0): https://en.wikipedia.org/wiki/Bronchopulmonary_segment and
   https://en.wikipedia.org/wiki/Liver_segment . The sections used are listed in `src/atlas/split/sources.ts`. No text or

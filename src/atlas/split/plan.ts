@@ -1,5 +1,6 @@
 // Works out how a structure comes apart: which meshes form which layer, and in what order.
 import { baseName, type Atlas, type Rgb } from "../model";
+import { LINKS, TISSUE_LINKS, type LinkKind, type LinkSpec } from "./links";
 import { RECIPES, TISSUES, WALLS, type Bi, type Order, type Recipe, type WallText } from "./recipes";
 import type { SplitSource } from "./sources";
 
@@ -12,10 +13,19 @@ export interface PlanLayer {
   color: Rgb;
 }
 
+/** An arrow from one layer to another, by their places in the plan. */
+export interface PlanLink {
+  from: number;
+  to: number;
+  kind: LinkKind;
+  text: Bi;
+}
+
 export interface Plan {
   ci: number;
   order: Order;
   layers: PlanLayer[];
+  links: PlanLink[];
   sources: SplitSource[];
   /** Meshes the source files under this structure although they lie on the other side of the body. */
   strays: number[];
@@ -29,6 +39,12 @@ const OTHER: Bi = { vi: "Phần khác", en: "Other parts" };
 const GREY: Rgb = [0.66, 0.68, 0.7];
 
 const elementName = (atlas: Atlas, e: number): string => atlas.concepts[atlas.elements[e].c].name.toLowerCase();
+
+/** The arrows whose two ends are both among these layers. */
+function linksOf(layers: PlanLayer[], specs: LinkSpec[] = []): PlanLink[] {
+  const at = (id: string): number => layers.findIndex((l) => l.id === id);
+  return specs.map(({ from, to, kind, text }) => ({ from: at(from), to: at(to), kind, text })).filter((l) => l.from >= 0 && l.to >= 0);
+}
 
 /**
  * BodyParts3D has copies of some right finger and toe bones lying in the left hand and foot. In a
@@ -62,7 +78,7 @@ function byRecipe(atlas: Atlas, ci: number, els: number[], r: Recipe): Plan | nu
   if (rest.length) {
     found.push({ id: "other", label: { text: OTHER }, note: null, els: rest, color: GREY });
   }
-  return { ci, order: r.order, layers: found, sources: r.sources, strays: [], colors };
+  return { ci, order: r.order, layers: found, links: linksOf(found, LINKS[r.id]), sources: r.sources, strays: [], colors };
 }
 
 function byTissue(atlas: Atlas, els: number[]): PlanLayer[] {
@@ -122,10 +138,10 @@ function layersOf(atlas: Atlas, ci: number, els: number[]): Plan | null {
   const tissues = byTissue(atlas, els);
   // Only a region of the body has an outside and an inside in this sense; a set of vessels does not.
   const region = tissues.some((l) => ["skin", "fascia", "muscle"].includes(l.id)) && tissues.some((l) => l.id === "bone" || l.id === "organ");
-  const tissuePlan: Plan = { ci, order: region ? "depth" : "kind", layers: tissues, sources: region ? ["skin", "muscle"] : [], strays: [], colors: new Map() };
+  const tissuePlan: Plan = { ci, order: region ? "depth" : "kind", layers: tissues, links: region ? linksOf(tissues, TISSUE_LINKS) : [], sources: region ? ["skin", "muscle"] : [], strays: [], colors: new Map() };
   if (tissues.length >= 3) return tissuePlan;
   const parts = byPart(atlas, ci, els);
-  if (parts.length >= 2 && parts.length <= MAX_LAYERS) return { ci, order: "region", layers: parts, sources: [], strays: [], colors: new Map() };
+  if (parts.length >= 2 && parts.length <= MAX_LAYERS) return { ci, order: "region", layers: parts, links: [], sources: [], strays: [], colors: new Map() };
   return tissues.length === 2 ? tissuePlan : null;
 }
 

@@ -1,15 +1,21 @@
-// A structure taken apart into its layers. Level one shows every layer side by side, numbered in
-// anatomical order; level two shows one layer with its parts named. Layers move in the plane of the
-// screen, so turning the view spins each one in place and they never slide over each other.
+// A structure taken apart into its layers. Level one shows every layer, numbered in anatomical order,
+// one behind the other and joined by arrows (what flows where) or side by side in a grid; level two
+// shows one layer with its parts named. Layers move in the plane of the screen, so turning the view
+// spins each one in place and the arrangement stays.
+import { bendLinks, curve, drawCurve, pointOn, type Bend, type Rect } from "./curves";
+import { DARK, LIT, TIED, darken, shades, towards } from "./hover";
 import type { Locale } from "../../core/types";
 import { at, categoryLabel, type AtlasKey } from "../i18n";
 import { elementColor, type Atlas, type Rgb } from "../model";
 import type { AtlasGeometry, AtlasRenderer } from "../renderer";
-import { layoutLayers, spreadLabels, type Area } from "./layout";
+import { layoutLayers, outline, placeNames, routeLinks, spreadLabels, stackLayers, type Area, type Outline, type Route, type Stack } from "./layout";
+import type { LinkKind } from "./links";
 import { wallFor, type Plan, type PlanLayer } from "./plan";
 import { SPLIT_SOURCES, type SplitSource } from "./sources";
 
 type Vec3 = [number, number, number];
+
+export type Arrangement = "stack" | "grid";
 
 export interface SplitHost {
   renderer: AtlasRenderer;
@@ -25,6 +31,9 @@ export interface SplitHost {
   elsewhere(source: string, id: string): void;
   /** Which meshes are shown may have changed. */
   refreshVisibility(): void;
+  /** How the user likes all the layers laid out. */
+  arrangement(): Arrangement;
+  setArrangement(a: Arrangement): void;
   changed(): void;
 }
 
@@ -35,6 +44,8 @@ export interface SplitMark {
   y: number;
   align: "left" | "right" | "center";
   line?: [number, number, number, number];
+  /** An arrow: its line and its head as SVG paths, and its colour. */
+  path?: { line: string; head: string; color: string };
 }
 
 interface Piece {
@@ -46,8 +57,13 @@ interface Piece {
   now: { x: number; y: number; k: number };
   from: { x: number; y: number; k: number };
   to: { x: number; y: number; k: number };
-  /** Half-height of the tallest layer in the row, so the names in a row line up. */
+  /** Half-height of the tallest layer in the row, so the names in a row line up, and what it is on its way to. */
   drop: number;
+  dropTo: number;
+  /** Points on its surface, for its outline. */
+  pts: Vec3[];
+  /** Where the user has put it, like `to`; null while it lies where the layout placed it. */
+  put: { x: number; y: number } | null;
 }
 
 interface Callout {
@@ -60,10 +76,46 @@ interface Callout {
   h: number;
 }
 
+interface LinkView {
+  el: HTMLButtonElement;
+  line: SVGPathElement;
+  head: SVGPathElement;
+  w: number;
+  h: number;
+  /** Between layers that lie anywhere: the bend chosen, and the one drawn on its way there. */
+  goal: Bend | null;
+  bend: Bend | null;
+}
+
+const LINK_COLOR: Record<LinkKind, string> = {
+  oxy: "#d8402f",
+  deoxy: "#4a72d6",
+  portal: "#8060c4",
+  air: "#1f9db8",
+  bile: "#5c9c36",
+  urine: "#c9971a",
+  food: "#b8713a",
+  milk: "#c0679a",
+  signal: "#8a62c8",
+  light: "#dc9a12",
+  force: "#74808d",
+};
+/** The stack is seen from a little to the side and above, the way its layers step back. */
+const TILT_YAW = 0.42;
+const TILT_PITCH = 0.2;
+/** On a stage narrower than this the layers are always in a grid: a stack would be too small to read. */
+const NARROW = 620;
+
 /** A long lens, so the layers at the sides are seen from the same direction as the one in the middle. */
 const LENS = (12 * Math.PI) / 180;
 const DURATION = 620;
 const STAGGER = 45;
+/** Hovering: how quickly light and size follow (ms), how much larger, and how long it holds over a gap (ms). */
+const GLIDE = 95;
+const SWELL = 0.07;
+const LINGER = 120;
+/** How dark the other parts of a layer looked at on its own go. */
+const PART_DARK = 0.75;
 const reduceMotion = (): boolean => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 const ease = (k: number): number => 1 - Math.pow(1 - k, 3);
 const css = (c: Rgb): string => `rgb(${c.map((v) => Math.round(v * 255)).join(",")})`;
@@ -75,12 +127,20 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""):
   if (text) n.textContent = text;
   return n;
 }
+/** A vertex of the atlas in metres. */
+function vertex(g: AtlasGeometry, i: number): Vec3 {
+  const v = i * g.positionSize;
+  const q: Vec3 = [g.positions[v], g.positions[v + 1], g.positions[v + 2]];
+  return g.quant ? (q.map((x, a) => g.quant!.min[a] + (x / 65535) * g.quant!.extent[a]) as Vec3) : q;
+}
 const icon = (path: string): string => `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
 const ICONS = {
   split: '<path d="M12 3l8 4-8 4-8-4 8-4z"/><path d="M4 12l8 4 8-4M4 17l8 4 8-4"/>',
   join: '<path d="M12 3v6M9 6.5L12 9l3-2.5M12 21v-6M9 17.5l3-2.5 3 2.5M5 12h14"/>',
   prev: '<path d="M15 6l-6 6 6 6"/>',
   next: '<path d="M9 6l6 6-6 6"/>',
+  undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a5.5 5.5 0 0 1 0 11h-3"/>',
+  stack: '<rect x="3.5" y="8" width="9.5" height="12.5" rx="1.6"/><path d="M7.5 5.2h7.7a1.6 1.6 0 0 1 1.6 1.6v10.4M11.3 2.6h7.4a1.6 1.6 0 0 1 1.6 1.6v10"/>',
   grid: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.2"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.2"/>',
 };
 
@@ -103,6 +163,27 @@ export class SplitView {
   private aimed = "";
   private aimTimer = 0;
   private range: [number, number] = [0, 1];
+  /** Size of each name on the picture, in CSS pixels. */
+  private tagSizes: { w: number; h: number }[] = [];
+  /** The lines from the names to their layers. */
+  private leads: SVGPathElement[] = [];
+  /** Whether the layers stand one behind the other now (not in a grid, nor one on its own). */
+  private stacked = false;
+  /** The view the stack chose for itself, to tell whether the user has turned it since. */
+  private posed: [number, number] | null = null;
+  private links: LinkView[] = [];
+  private linkHover = -1;
+
+  // What the pointer brings out, on its way from one state to the next.
+  /** The part pointed at in a layer looked at on its own, or -1. */
+  private part = -1;
+  private leaveTimer = 0;
+  private glideRaf = 0;
+  private glideAt = 0;
+  /** How dark each mesh is and is to be. */
+  private dark = { now: new Float32Array(0), to: new Float32Array(0) };
+  /** How far each layer has come to the front (0 to 1), and is to. */
+  private lift: { now: number; to: number }[] = [];
 
   private readonly bar = el("div", "split-bar");
   private readonly overlay = el("div", "split-overlay");
@@ -111,7 +192,7 @@ export class SplitView {
   private readonly title = el("b");
   private readonly sub = el("small");
   private readonly slider = el("input");
-  private readonly btn: Record<"prev" | "next" | "all" | "join", HTMLButtonElement>;
+  private readonly btn: Record<"prev" | "next" | "layout" | "reset" | "all" | "join", HTMLButtonElement>;
 
   constructor(
     private readonly host: SplitHost,
@@ -128,7 +209,12 @@ export class SplitView {
     this.btn = {
       prev: button("sq", ICONS.prev, () => this.step(-1)),
       next: button("sq", ICONS.next, () => this.step(1)),
-      all: button("wide", ICONS.grid, () => this.show(-1)),
+      layout: button("sq", ICONS.grid, () => {
+        this.host.setArrangement(this.host.arrangement() === "stack" ? "grid" : "stack");
+        this.putBack();
+      }),
+      reset: button("sq", ICONS.undo, () => this.putBack()),
+      all: button("wide", ICONS.split, () => this.show(-1)),
       join: button("wide main", ICONS.join, () => this.host.toggle()),
     };
     this.btn.all.append(el("span"));
@@ -142,7 +228,7 @@ export class SplitView {
     });
     const text = el("div", "split-title");
     text.append(this.title, this.sub);
-    this.bar.append(this.btn.prev, text, this.btn.next, this.slider, this.btn.all, this.btn.join);
+    this.bar.append(this.btn.prev, text, this.btn.next, this.slider, this.btn.reset, this.btn.layout, this.btn.all, this.btn.join);
     this.bar.setAttribute("role", "group");
     this.lines.setAttribute("class", "split-lines");
     this.lines.setAttribute("aria-hidden", "true");
@@ -178,7 +264,11 @@ export class SplitView {
     if (!body) return;
     this.plan = plan;
     this.active = Math.max(-1, Math.min(plan.layers.length - 1, active));
-    this.hover = -1;
+    this.hover = this.linkHover = this.part = -1;
+    this.carried = this.swap = -1;
+    this.depth = plan.layers.map((_, i) => i).reverse();
+    this.lift = plan.layers.map(() => ({ now: 0, to: 0 }));
+    this.dark = { now: new Float32Array(body.atlas.elements.length), to: new Float32Array(body.atlas.elements.length) };
     this.spread = 1;
     this.slider.value = "100";
     const b = body.atlas.bbox(plan.layers.flatMap((l) => l.els))!;
@@ -197,13 +287,23 @@ export class SplitView {
         from: rest(),
         to: rest(),
         drop: 0,
+        dropTo: 0,
+        pts: this.samples(layer.els),
+        put: null,
       };
     });
     this.host.renderer.offsets = new Float32Array(body.atlas.elements.length * 3);
     this.bar.hidden = this.overlay.hidden = false;
     this.stage.classList.add("splitting");
     this.buildTags();
+    this.buildLinks();
     this.host.renderer.setLens(LENS);
+    const axes = this.axes();
+    const off = this.host.renderer.camera.target.map((v, a) => v - this.anchor[a]);
+    const along = (d: Vec3): number => off.reduce((t, v, a) => t + v * d[a], 0);
+    this.pan = { x: along(axes.right), y: along(axes.up) };
+    this.posed = null;
+    this.pose();
     this.refresh(); // the names first: the layout leaves room for them
     this.arrange();
     this.refresh();
@@ -218,10 +318,15 @@ export class SplitView {
       if (!animate) this.finishClose();
       return;
     }
+    this.stacked = false;
+    this.carried = this.swap = -1;
+    this.host.renderer.stack = null;
+    this.host.renderer.over = [];
     this.closing = done ?? ((): void => undefined);
     this.overlay.hidden = this.bar.hidden = true;
     this.active = -1;
-    this.hover = -1;
+    clearTimeout(this.leaveTimer);
+    this.hover = this.linkHover = this.part = -1;
     this.host.refreshVisibility();
     this.paint();
     if (!animate || reduceMotion()) {
@@ -240,14 +345,22 @@ export class SplitView {
     const done = this.closing;
     cancelAnimationFrame(this.raf);
     this.raf = 0;
+    cancelAnimationFrame(this.glideRaf);
+    this.glideRaf = 0;
+    clearTimeout(this.leaveTimer);
     this.closing = null;
     this.plan = null;
     this.pieces = [];
     this.clearCallouts();
-    for (const t of this.tags.splice(0)) t.remove();
+    for (const t of [...this.tags.splice(0), ...this.leads.splice(0)]) t.remove();
+    this.clearLinks();
+    this.stacked = false;
     this.host.renderer.offsets = null;
+    this.host.renderer.stack = null;
+    this.host.renderer.over = [];
+    this.host.renderer.swell = this.host.renderer.glow = null;
     this.host.renderer.setLens();
-    this.stage.classList.remove("splitting");
+    this.stage.classList.remove("splitting", "stacked");
     const body = this.host.body();
     if (body) for (let i = 0; i < body.atlas.elements.length; i++) this.host.renderer.setColor(i, elementColor(body.atlas, i));
     this.host.renderer.requestRender();
@@ -259,7 +372,7 @@ export class SplitView {
   show(i: number): void {
     if (!this.plan || this.closing || i === this.active) return;
     this.active = i;
-    this.setHover(-1);
+    this.point(-1);
     for (const p of this.pieces) p.now = { x: p.now.x * this.spread, y: p.now.y * this.spread, k: p.now.k * this.spread };
     this.spread = 1;
     this.slider.value = "100";
@@ -288,10 +401,40 @@ export class SplitView {
   /** The layer whose place on screen is under a point of the stage, or -1. Thin vessels are hard to hit exactly. */
   layerNear(x: number, y: number): number {
     if (!this.open || this.active >= 0) return -1;
-    return this.pieces.findIndex((p) => {
+    const holds = (p: Piece): boolean => {
       const b = this.screenBox(p);
       return b !== null && x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3];
+    };
+    // The one pointed at keeps the pointer where places overlap.
+    return this.hover >= 0 && holds(this.pieces[this.hover]) ? this.hover : this.pieces.findIndex(holds);
+  }
+
+  /** The layer under a point: what the pointer is on, given the mesh in front there (-1 for none). */
+  layerUnder(e: number, x: number, y: number): number {
+    return e < 0 ? this.layerNear(x, y) : this.layerAt(e);
+  }
+
+  /** The layers as drawn now, by points on their surface. */
+  private outlines(): Outline[] {
+    const r = this.host.renderer;
+    const axes = this.axes();
+    return this.pieces.map((p) => {
+      const d = this.shiftOf(p, axes);
+      return outline(p.pts.map((q) => r.project([q[0] + d[0], q[1] + d[1], q[2] + d[2]]) ?? [0, 0]));
     });
+  }
+
+  /** Points spread over the meshes of a layer, enough to know its outline. */
+  private samples(els: number[]): Vec3[] {
+    const { atlas, geometry: g } = this.host.body()!;
+    const total = els.reduce((t, e) => t + atlas.elements[e].n, 0);
+    const step = Math.max(1, Math.floor(total / 500));
+    const pts: Vec3[] = [];
+    for (const e of els) {
+      const m = atlas.elements[e];
+      for (let k = m.o; k < m.o + m.n; k += step) pts.push(vertex(g, g.indices[k]));
+    }
+    return pts;
   }
 
   /** Left, top, right and bottom of a layer on the stage, in CSS pixels. */
@@ -318,11 +461,44 @@ export class SplitView {
     return this.layerOf.get(e) !== this.active;
   }
 
+  /** The pointer is on a mesh, or beside them all (-1), at a point of the stage. */
+  over(e: number, x: number, y: number): void {
+    if (!this.open || this.raf) return; // layers sliding past a resting pointer are not pointed at
+    if (this.active >= 0) {
+      const on = e >= 0 && this.layerAt(e) === this.active;
+      this.point(-1, -1, on ? this.host.body()!.atlas.conceptOf(e) : -1, !on);
+    } else this.setHover(this.layerUnder(e, x, y));
+  }
+
+  /** Point at a layer; -1 to stop pointing. */
   setHover(i: number): void {
-    if (i === this.hover || !this.plan) return;
-    this.hover = i;
+    this.point(i, -1, -1, i < 0);
+  }
+
+  /** Point at a layer, an arrow or a part. `later`: wait a moment, so that crossing a gap does not flash. */
+  private point(layer: number, link = -1, part = -1, later = false): void {
+    if (!this.plan) return;
+    if (later) {
+      if (this.leaveTimer || (this.hover < 0 && this.linkHover < 0 && this.part < 0)) return;
+      this.leaveTimer = window.setTimeout(() => this.point(-1), LINGER);
+      return;
+    }
+    clearTimeout(this.leaveTimer);
+    this.leaveTimer = 0;
+    if (layer === this.hover && link === this.linkHover && part === this.part) return;
+    this.hover = layer;
+    this.linkHover = link;
+    this.part = part;
+    const i = layer;
     this.paint();
-    this.tags.forEach((t, k) => t.classList.toggle("on", k === i));
+    this.markLinks();
+    const dark = shades(this.pieces.length, this.plan.links, layer, link);
+    [...this.tags, ...this.leads].forEach((t, k) => t.classList.toggle("quiet", dark[k % dark.length] === DARK));
+    this.tags.forEach((t, k) => t.classList.toggle("on", k === i || (link >= 0 && dark[k] === LIT)));
+    for (const c of this.callouts) for (const n of [c.el, c.line, c.dot]) {
+      n.classList.toggle("on", c.ci === part || c.ci === this.host.selection());
+      n.classList.toggle("quiet", part >= 0 && c.ci !== part);
+    }
     for (const row of this.panel.querySelectorAll<HTMLElement>("[data-layer]")) row.classList.toggle("hover", Number(row.dataset.layer) === i);
   }
 
@@ -339,17 +515,87 @@ export class SplitView {
       bottom: detail ? 84 : 78,
       side: detail ? (small ? 118 : Math.min(250, w * 0.25)) : small ? 12 : 44,
       label: detail ? 0 : 46,
-      gap: small ? 8 : 18,
+      gap: small ? 8 : !detail && this.plan?.links.length ? 40 : 18, // room for the arrows
     };
+  }
+
+  /** Whether all the layers are to be stacked: not in the film or X-ray look, which have no front and back. */
+  private get stacks(): boolean {
+    const r = this.host.renderer;
+    return this.host.arrangement() === "stack" && r.style === "solid" && !r.xray && this.stage.clientWidth >= NARROW;
+  }
+
+  /** Turn the body the way the stack steps back, from the side of it that faces the viewer. */
+  private pose(): void {
+    if (!this.stacks) return;
+    const g = this.host.renderer.goal;
+    const quarter = Math.PI / 2;
+    // From a view it leans to already, keep to the same side.
+    const base = Math.round((g.yaw - (this.leaning() ? TILT_YAW : 0)) / quarter) * quarter;
+    this.posed = [base + TILT_YAW, TILT_PITCH];
+  }
+
+  /** Whether the view is still the one the stack chose, so closing it may go back to the one before. */
+  leaning(): boolean {
+    const g = this.host.renderer.goal;
+    return this.posed !== null && Math.abs(g.yaw - this.posed[0]) < 1e-3 && Math.abs(g.pitch - this.posed[1]) < 1e-3;
+  }
+
+  /** Try the stack at growing heights kept for the arrows, until they all fit under it. */
+  private stackUp(area: Area): { scale: number; cells: { x: number; y: number }[] } | null {
+    const n = this.pieces.length;
+    // Seen from the slant the stack takes, or from the same slant of another side.
+    const wide = (p: Piece): number => 2 * Math.max(Math.cos(TILT_YAW) * p.half[0] + Math.sin(TILT_YAW) * p.half[2], Math.sin(TILT_YAW) * p.half[0] + Math.cos(TILT_YAW) * p.half[2]) * 0.96;
+    const box = {
+      w: Math.max(...this.pieces.map(wide)),
+      h: 2 * Math.max(...this.pieces.map((p) => p.half[1])),
+    };
+    const links = this.plan!.links.map((l, i) => ({ from: l.from, to: l.to, w: this.links[i].w, h: this.links[i].h }));
+    let room = links.length ? 30 : 0;
+    let last: Stack | null = null;
+    for (let k = 0; ; k++) {
+      // Room for a name over each layer; less of it when there are many.
+      const st: Stack | null = stackLayers(n, box, { ...area, side: 22, bottom: area.bottom + room }, n > 6 ? 86 : 100) ?? last;
+      if (!st) return null;
+      const shapes = st.cells.map((c, i) => {
+        const [x, y] = [area.w / 2 + c.x, area.h / 2 - c.y];
+        const [w, h] = [wide(this.pieces[i]) / st.scale / 2, this.pieces[i].half[1] / st.scale];
+        return outline([[x - w, y - h], [x + w, y - h], [x - w, y + h], [x + w, y + h]]);
+      });
+      const low = Math.max(0, ...routeLinks(shapes, links, area.w).map((q, i) => q.y + links[i].h / 2));
+      const over = low - (area.h - area.bottom);
+      // Out of room: a low arrow may then run under the bar at the bottom, which slides away.
+      if (over <= 1 || k === 6 || st === last) {
+        this.stacked = true;
+        return st;
+      }
+      last = st;
+      room += over;
+    }
   }
 
   private arrange(): void {
     const r = this.host.renderer;
+    this.stacked = false;
+    r.stack = null;
     const shown = this.active < 0 ? this.pieces : [this.pieces[this.active]];
     const area = this.area(this.active >= 0);
     // The width a layer sweeps as it turns lies between its width and its depth; allow for the wider.
     const boxes = shown.map((p) => ({ w: 2 * Math.max(p.half[0], p.half[2], 0.0005) * 1.06, h: 2 * Math.max(p.half[1], 0.0005) * 1.04, min: this.active < 0 ? this.tagWidth(p) : 0 }));
-    const { scale, cells } = layoutLayers(boxes, area);
+    const put = this.active < 0 && this.moved;
+    const stack = this.active < 0 && !put && this.stacks ? this.stackUp(area) : null;
+    if (put) this.stacked = this.stacks;
+    this.stage.classList.toggle("stacked", this.stacked);
+    this.btn.layout.hidden = this.active >= 0 || area.w < NARROW;
+    let { scale, cells } = stack ? { scale: stack.scale, cells: stack.cells.map((c, i) => ({ ...c, row: i })) } : layoutLayers(boxes, area);
+    // Layers the user has placed stay there: only the view is fitted round them.
+    let to = { x: 0, y: 0 };
+    if (put) {
+      const [l, right, b, t] = this.extent(shown.map((p) => p.put!));
+      scale = Math.max((right - l) / Math.max(40, area.w - 2 * area.side), (t - b) / Math.max(40, area.h - area.top - area.bottom - area.label), 1e-6);
+      cells = shown.map((p, i) => ({ x: p.put!.x, y: p.put!.y, row: i }));
+      to = { x: (l + right) / 2, y: (b + t) / 2 };
+    }
     const tan = Math.tan(r.camera.fov / 2);
     const depth = Math.max(...shown.map((p) => Math.max(p.half[0], p.half[2])));
     // The near half of a deep layer looks bigger than the plane it is measured in: step back for it.
@@ -359,14 +605,38 @@ export class SplitView {
       p.from = { ...p.now };
       p.to = { x: 0, y: 0, k: 1 };
     }
-    shown.forEach((p, i) => (p.to = { x: cells[i].x * perPx, y: cells[i].y * perPx, k: 1 }));
-    shown.forEach((p, i) => (p.drop = Math.max(...shown.filter((_, j) => cells[j].row === cells[i].row).map((q) => q.half[1]))));
-    const ys = shown.map((p) => [p.to.y - p.half[1], p.to.y + p.half[1]]);
-    this.range = [this.anchor[1] + Math.min(0, ...ys.map((y) => y[0])), this.anchor[1] + Math.max(0, ...ys.map((y) => y[1]))];
-    r.animateTo({ ...r.goal, dist, target: [...this.anchor] }, DURATION);
+    const unit = put ? 1 : perPx;
+    shown.forEach((p, i) => (p.to = { x: cells[i].x * unit, y: cells[i].y * unit, k: 1 }));
+    if (put) to.y -= ((area.bottom - area.top) / 2 + (this.stacked ? -area.label / 2 : area.label / 2)) * perPx;
+    this.panTo = to;
+    if (!put) shown.forEach((p, i) => (p.drop = p.dropTo = Math.max(...shown.filter((_, j) => cells[j].row === cells[i].row).map((q) => q.half[1]))));
+    this.measure(shown);
+    this.panFrom = { ...this.pan };
+    this.held = false;
+    const [yaw, pitch] = stack && this.posed ? this.posed : [r.goal.yaw, r.goal.pitch];
+    if (!this.keepView) r.animateTo({ ...r.goal, yaw, pitch, dist, target: [...this.anchor] }, DURATION);
+    else r.animateTo({ ...r.goal, dist, target: [...this.anchor] }, DURATION);
     this.buildCallouts();
     this.paint();
     this.animate();
+  }
+
+  /** Left, right, bottom and top of layers lying at some places, in metres from the anchor. */
+  private extent(at: { x: number; y: number }[], of = this.pieces): [number, number, number, number] {
+    const side = of.map((p) => Math.max(p.half[0], p.half[2]));
+    return [
+      Math.min(...at.map((c, i) => c.x - side[i])),
+      Math.max(...at.map((c, i) => c.x + side[i])),
+      Math.min(...at.map((c, i) => c.y - of[i].half[1])),
+      Math.max(...at.map((c, i) => c.y + of[i].half[1])),
+    ];
+  }
+
+  /** How far the view may move over the layers where they are going. */
+  private measure(shown: Piece[]): void {
+    this.bounds = this.extent(shown.map((p) => p.to), shown);
+    const ys = this.slanted ? shown.map((p) => p.to.y) : [this.bounds[2], this.bounds[3]];
+    this.range = [this.anchor[1] + Math.min(0, ...ys), this.anchor[1] + Math.max(0, ...ys)];
   }
 
   private tagWidth(p: Piece): number {
@@ -378,9 +648,170 @@ export class SplitView {
     return w;
   }
 
-  /** Fit the layers in the view again (after a resize, or on request). */
+  /** Fit the layers in the view again (after a resize, or on request), from where they are seen now. */
   reframe(): void {
-    if (this.open) this.arrange();
+    if (!this.open) return;
+    this.keepView = true;
+    this.arrange();
+    this.keepView = false;
+  }
+  private keepView = false;
+
+  // ---- moving over the layers ----
+
+  /** Where the middle of the stage is, from the middle of the layers: right and up on the screen, in metres. */
+  private pan = { x: 0, y: 0 };
+  private panFrom = { x: 0, y: 0 };
+  private panTo = { x: 0, y: 0 };
+  /** The user has moved it: an animation under way no longer does. */
+  private held = false;
+  /** How far it may go: left, right, down and up. */
+  private bounds: [number, number, number, number] = [0, 0, 0, 0];
+
+  private perPx(): number {
+    const { dist, fov } = this.host.renderer.camera;
+    return (2 * dist * Math.tan(fov / 2)) / Math.max(1, this.stage.clientHeight);
+  }
+
+  private moveTo(x: number, y: number): void {
+    const [l, r, b, t] = this.bounds;
+    this.held = true;
+    this.pan = { x: Math.max(l, Math.min(r, x)), y: Math.max(b, Math.min(t, y)) };
+    this.host.renderer.requestRender();
+  }
+
+  /** Drag the layers across the stage, by pixels. */
+  moveBy(dx: number, dy: number): void {
+    const k = this.perPx();
+    this.moveTo(this.pan.x - dx * k, this.pan.y + dy * k);
+  }
+
+  /** Scroll from layer to layer: along the slant of the stack, or down the grid. */
+  scrollBy(px: number): void {
+    const [a, z] = [this.pieces[0].to, this.pieces[this.pieces.length - 1].to];
+    const d = Math.hypot(z.x - a.x, z.y - a.y);
+    if (!this.slanted || d < 1e-6) this.moveBy(0, -px);
+    else this.moveBy((-px * (z.x - a.x)) / d, (px * (z.y - a.y)) / d);
+  }
+
+  /** The bar at the bottom: from the first layer of the stack (0) to the last (1), else from bottom to top. */
+  moveToFraction(f: number): void {
+    const [a, z] = [this.pieces[0].to, this.pieces[this.pieces.length - 1].to];
+    if (this.slanted) this.moveTo(a.x + (z.x - a.x) * f, a.y + (z.y - a.y) * f);
+    else this.moveTo(this.pan.x, this.range[0] - this.anchor[1] + (this.range[1] - this.range[0]) * f);
+  }
+
+  /** Zoom so that what is under a point of the stage stays under it. */
+  zoomAt(factor: number, x: number, y: number): void {
+    const before = this.perPx();
+    this.host.renderer.zoom(factor);
+    const k = before - this.perPx();
+    this.moveTo(this.pan.x + (x - this.stage.clientWidth / 2) * k, this.pan.y - (y - this.stage.clientHeight / 2) * k);
+  }
+
+  // ---- taking a layer somewhere else ----
+
+  /** The layer in the user's hand and the one it would change places with, or -1. */
+  private carried = -1;
+  private swap = -1;
+  private carriedFrom = { x: 0, y: 0, depth: 0 };
+  /** The layers from the back to the front. */
+  private depth: number[] = [];
+
+  /** Whether the user has placed the layers by hand. */
+  private get moved(): boolean {
+    return this.pieces.some((p) => p.put);
+  }
+
+  /** Whether the layers climb in one slanting row, as the stack lays them. */
+  private get slanted(): boolean {
+    return this.stacked && !this.moved;
+  }
+
+  /** Take hold of a layer. False when there is none to take, or it is on its way somewhere. */
+  grab(i: number): boolean {
+    const p = this.pieces[i];
+    if (!this.open || !p || this.active >= 0 || this.raf || this.spread < 0.2) return false;
+    this.point(i);
+    this.carried = i;
+    p.dropTo = p.half[1]; // out of its row, the name comes up close
+    this.carriedFrom = { x: p.now.x, y: p.now.y, depth: this.depth.indexOf(i) };
+    this.depth.push(...this.depth.splice(this.carriedFrom.depth, 1));
+    this.paint();
+    return true;
+  }
+
+  /** Move the layer held by some pixels. Close over the middle of another one, the two will change places. */
+  carry(dx: number, dy: number): void {
+    const p = this.pieces[this.carried];
+    if (!p) return;
+    const k = this.perPx() / this.spread;
+    p.now.x += dx * k;
+    p.now.y -= dy * k;
+    p.to = { ...p.now };
+    let near = -1;
+    let least = Infinity;
+    this.pieces.forEach((q, i) => {
+      if (q === p) return;
+      const d = Math.hypot(q.now.x - p.now.x, q.now.y - p.now.y) / k;
+      const size = (Math.max(q.half[0], q.half[2]) + q.half[1]) / k;
+      if (d < Math.max(20, Math.min(56, size * 0.3)) && d < least) [near, least] = [i, d];
+    });
+    if (near !== this.swap) {
+      this.swap = near;
+      this.paint();
+    }
+    this.host.renderer.requestRender();
+  }
+
+  /** Let go of the layer: it stays there, or changes places with the one under it. */
+  drop(): void {
+    const p = this.pieces[this.carried];
+    if (!p) return;
+    const q = this.pieces[this.swap];
+    if (q) {
+      p.to = { ...q.to };
+      q.dropTo = q.half[1];
+      q.to = { x: this.carriedFrom.x, y: this.carriedFrom.y, k: 1 };
+      // Their places in depth change too, so a stack stays a stack.
+      this.depth.splice(this.depth.indexOf(this.carried), 1);
+      this.depth.splice(this.carriedFrom.depth, 0, this.carried);
+      const [a, b] = [this.depth.indexOf(this.carried), this.depth.indexOf(this.swap)];
+      [this.depth[a], this.depth[b]] = [this.depth[b], this.depth[a]];
+    }
+    for (const o of this.pieces) {
+      o.put = { x: o.to.x, y: o.to.y };
+      o.from = { ...o.now };
+    }
+    this.carried = this.swap = -1;
+    this.held = true;
+    this.measure(this.pieces);
+    this.btn.reset.hidden = false;
+    this.point(-1, -1, -1, true);
+    this.paint();
+    this.animate();
+  }
+
+  /** Every layer back where the layout places it. */
+  private putBack(): void {
+    for (const p of this.pieces) p.put = null;
+    this.depth = this.pieces.map((_, i) => i).reverse();
+    this.pose();
+    this.rearrange();
+  }
+
+  /** Back to the view and the size the layers opened in. */
+  refit(): void {
+    this.pose();
+    this.rearrange();
+  }
+
+  /** Lay the layers out anew in the arrangement asked for. */
+  private rearrange(): void {
+    if (!this.open) return;
+    this.point(-1);
+    this.arrange();
+    this.refresh();
   }
 
   /** Heights the up/down slider may reach while the layers are laid out. */
@@ -400,6 +831,7 @@ export class SplitView {
         if (k < 1) busy = true;
         const e = ease(k);
         for (const a of ["x", "y", "k"] as const) p.now[a] = p.from[a] + (p.to[a] - p.from[a]) * e;
+        if (i === 0 && !this.held) this.pan = { x: this.panFrom.x + (this.panTo.x - this.panFrom.x) * e, y: this.panFrom.y + (this.panTo.y - this.panFrom.y) * e };
       });
       this.host.renderer.requestRender();
       if (busy) this.raf = requestAnimationFrame(tick);
@@ -431,10 +863,44 @@ export class SplitView {
     const off = this.host.renderer.offsets;
     if (!off || !this.plan) return;
     const axes = this.axes();
+    // The camera follows the layers' own plane, so a turn of the view does not shift them.
+    if (!this.closing) this.host.renderer.camera.target = [0, 1, 2].map((a) => this.anchor[a] + axes.right[a] * this.pan.x + axes.up[a] * this.pan.y) as Vec3;
     for (const p of this.pieces) {
       const d = this.shiftOf(p, axes);
       for (const e of p.layer.els) off.set(d, e * 3);
     }
+    this.swell();
+    if (this.stacked || (this.active < 0 && this.moved) || this.carried >= 0) this.order();
+    else {
+      this.host.renderer.stack = null;
+      this.host.renderer.over = [];
+    }
+  }
+
+  /** The layers pointed at are drawn a little larger, about their own middle. */
+  private swell(): void {
+    const r = this.host.renderer;
+    if (!this.lift.some((l) => l.now > 0)) {
+      r.swell = null;
+      return;
+    }
+    r.swell ??= new Float32Array(this.dark.now.length * 4);
+    const z = r.swell;
+    for (let k = 3; k < z.length; k += 4) z[k] = 1;
+    this.pieces.forEach((p, i) => {
+      for (const e of p.layer.els) z.set([...p.c, 1 + SWELL * this.lift[i].now], e * 4);
+    });
+  }
+
+  /** Which layer is painted over which: the first in front, but one pointed at fades in before all. */
+  private order(): void {
+    const order = this.depth;
+    const r = this.host.renderer;
+    r.stack = order.filter((i) => this.lift[i].now < 1).map((i) => this.pieces[i].layer.els);
+    r.over = order
+      .filter((i) => this.lift[i].now > 0)
+      .sort((a, b) => this.lift[a].now - this.lift[b].now)
+      .map((i) => ({ els: this.pieces[i].layer.els, alpha: this.lift[i].now }));
   }
 
   /** How far a mesh has been moved. */
@@ -445,41 +911,249 @@ export class SplitView {
 
   // ---- colours ----
 
+  /** Set out for the light and shade that what is pointed at asks for. */
   private paint(): void {
     const body = this.host.body();
     if (!body || !this.plan) return;
-    const r = this.host.renderer;
-    const bg: Rgb = r.style === "film" ? [0, 0, 0] : r.background;
+    const dark = shades(this.pieces.length, this.plan.links, this.hover, this.linkHover);
+    const any = this.hover >= 0 || this.linkHover >= 0;
+    // While a layer is moved the others stay easy to see, the one it would change places with most of all.
+    if (this.carried >= 0) dark.forEach((_, i) => (dark[i] = i === this.carried || i === this.swap ? LIT : TIED));
     this.pieces.forEach((p, i) => {
-      const dim = this.hover >= 0 && this.active < 0 && i !== this.hover;
+      this.lift[i].to = any && dark[i] === LIT ? 1 : 0;
+      for (const e of p.layer.els) this.dark.to[e] = this.part >= 0 ? (body.atlas.conceptOf(e) === this.part ? LIT : PART_DARK) : dark[i];
+    });
+    this.color();
+    if (reduceMotion()) this.glide(Infinity);
+    else if (!this.glideRaf) {
+      this.glideAt = performance.now();
+      this.glideRaf = requestAnimationFrame(this.glideTick);
+    }
+  }
+
+  private readonly glideTick = (): void => {
+    const t = performance.now();
+    const ms = Math.min(50, t - this.glideAt);
+    this.glideAt = t;
+    this.glideRaf = this.glide(ms) ? requestAnimationFrame(this.glideTick) : 0;
+  };
+
+  /** Move light, shade and size on by some milliseconds; false once they are there. */
+  private glide(ms: number): boolean {
+    let busy = false;
+    const { now, to } = this.dark;
+    this.pieces.forEach((p, i) => {
+      const l = this.lift[i];
+      l.now = towards(l.now, l.to, ms, GLIDE);
+      if (l.now !== l.to) busy = true;
       for (const e of p.layer.els) {
-        const c = this.plan!.colors.get(e) ?? elementColor(body.atlas, e);
-        r.setColor(e, dim ? (c.map((v, a) => v * 0.35 + bg[a] * 0.65) as Rgb) : c);
+        now[e] = towards(now[e], to[e], ms, GLIDE);
+        if (Math.abs(now[e] - to[e]) > 1e-3) busy = true;
       }
     });
+    this.color();
+    return busy;
+  }
+
+  private color(): void {
+    const body = this.host.body();
+    if (!body || !this.plan) return;
+    const r = this.host.renderer;
+    // On a dark stage the shade stops earlier, or the layers would sink into it.
+    const floor = r.background[0] + r.background[1] + r.background[2] > 1.5 ? 0.5 : 0.46;
+    r.glow ??= new Float32Array(this.dark.now.length).fill(1);
+    for (const p of this.pieces) {
+      for (const e of p.layer.els) {
+        const d = this.dark.now[e];
+        r.setColor(e, darken(this.plan.colors.get(e) ?? elementColor(body.atlas, e), d, floor));
+        r.glow[e] = 1 - 0.7 * d;
+      }
+    }
     r.requestRender();
   }
 
   /** The theme or the film look changed. */
   repaint(): void {
-    if (this.plan) this.paint();
+    if (!this.plan) return;
+    this.paint();
+    if (this.open && this.active < 0 && this.stacks !== this.stacked) this.reframe();
   }
 
   // ---- names on the picture ----
 
   private buildTags(): void {
-    for (const t of this.tags.splice(0)) t.remove();
-    this.pieces.forEach((_, i) => {
+    for (const t of [...this.tags.splice(0), ...this.leads.splice(0)]) t.remove();
+    this.pieces.forEach((p, i) => {
+      const lead = document.createElementNS(SVG, "path");
+      lead.setAttribute("class", "split-lead-line");
+      this.lines.append(lead);
+      this.leads.push(lead);
       const b = el("button", "split-tag");
       b.type = "button";
       b.append(el("i", "", String(i + 1)), el("span"));
-      b.addEventListener("click", () => this.show(i));
+      b.style.setProperty("--c", css(p.layer.color));
+      this.dragByTag(b, i);
       b.addEventListener("pointerenter", () => this.setHover(i));
       b.addEventListener("pointerleave", () => this.setHover(-1));
       b.addEventListener("focus", () => this.setHover(i));
       b.addEventListener("blur", () => this.setHover(-1));
       this.overlay.append(b);
       this.tags.push(b);
+    });
+  }
+
+  /** A layer can be taken by its name too, which is easier for a small one. Without a move it is a click. */
+  private dragByTag(b: HTMLButtonElement, i: number): void {
+    let at: { x: number; y: number; id: number } | null = null;
+    let moving = false;
+    b.addEventListener("pointerdown", (e) => {
+      moving = false;
+      if (e.button || at) return;
+      at = { x: e.clientX, y: e.clientY, id: e.pointerId };
+      b.setPointerCapture(e.pointerId);
+    });
+    b.addEventListener("pointermove", (e) => {
+      if (at?.id !== e.pointerId) return;
+      const [dx, dy] = [e.clientX - at.x, e.clientY - at.y];
+      if (!moving) {
+        if (Math.hypot(dx, dy) < (e.pointerType === "touch" ? 8 : 4) || !this.grab(i)) return;
+        moving = true;
+      }
+      this.carry(dx, dy);
+      at.x = e.clientX;
+      at.y = e.clientY;
+    });
+    const end = (e: PointerEvent): void => {
+      if (at?.id !== e.pointerId) return;
+      at = null;
+      if (moving) this.drop();
+    };
+    b.addEventListener("pointerup", end);
+    b.addEventListener("pointercancel", end);
+    b.addEventListener("click", () => {
+      if (!moving) this.show(i);
+      moving = false;
+    });
+  }
+
+  // ---- arrows between the layers ----
+
+  private clearLinks(): void {
+    for (const l of this.links.splice(0)) {
+      l.el.remove();
+      l.line.remove();
+      l.head.remove();
+    }
+  }
+
+  private buildLinks(): void {
+    this.clearLinks();
+    this.plan!.links.forEach((l, i) => {
+      const line = document.createElementNS(SVG, "path");
+      const head = document.createElementNS(SVG, "path");
+      line.setAttribute("class", "split-flow");
+      head.setAttribute("class", "split-head-mark");
+      const b = el("button", "split-link");
+      b.type = "button";
+      for (const n of [line, head, b]) n.style.setProperty("--k", LINK_COLOR[l.kind]);
+      const over = (on: boolean): void => {
+        this.point(-1, on ? i : -1, -1, !on);
+      };
+      b.addEventListener("pointerenter", () => over(true));
+      b.addEventListener("pointerleave", () => over(false));
+      b.addEventListener("focus", () => over(true));
+      b.addEventListener("blur", () => over(false));
+      b.addEventListener("click", () => this.show(l.to));
+      this.lines.append(line, head);
+      this.overlay.append(b);
+      this.links.push({ el: b, line, head, w: 0, h: 0, goal: null, bend: null });
+    });
+  }
+
+  private nameLinks(): void {
+    this.links.forEach((v, i) => {
+      const l = this.plan!.links[i];
+      v.el.textContent = l.text[this.host.locale()];
+      v.el.title = `${this.nameOfLayer(this.pieces[l.from].layer)} → ${this.nameOfLayer(this.pieces[l.to].layer)}`;
+      v.el.hidden = false;
+      v.w = v.el.offsetWidth;
+      v.h = v.el.offsetHeight;
+    });
+  }
+
+  /** Bring out the arrows of the layer pointed at, and quieten the rest. */
+  private markLinks(): void {
+    this.links.forEach((v, i) => {
+      const l = this.plan!.links[i];
+      const on = this.linkHover === i || (this.hover >= 0 && (l.from === this.hover || l.to === this.hover));
+      const quiet = !on && (this.linkHover >= 0 || this.hover >= 0);
+      for (const n of [v.el, v.line, v.head]) {
+        n.classList.toggle("on", on);
+        n.classList.toggle("quiet", quiet);
+      }
+    });
+  }
+
+  /** Arrows between layers that lie side by side or where the user put them: curves round what is in the way. */
+  private drawCurves(shapes: Outline[], names: (Rect | null)[], k: number): void {
+    const [w, h] = [this.stage.clientWidth, this.stage.clientHeight];
+    const small = w < NARROW;
+    const links = this.plan!.links.map((l, i) => ({ from: l.from, to: l.to, w: small ? 1 : this.links[i].w, h: small ? 1 : this.links[i].h }));
+    // Choosing the bends takes a while: only when something has moved, and not for every picture of a move.
+    const t = performance.now();
+    const lie = [w, h, ...shapes.flatMap((o) => [o.l, o.t, o.r, o.b]), ...names.flatMap((n) => n ?? [0]), ...links.map((l) => l.w)].map(Math.round).join();
+    const known = this.links.every((v) => v.goal);
+    const wait = known && lie !== this.lie && t - this.lieAt < 90;
+    const same = wait || (known && lie === this.lie);
+    if (!same) [this.lie, this.lieAt] = [lie, t];
+    const goals = same ? this.links.map((v) => v.goal!) : bendLinks(shapes, names, links, [6, small ? 104 : 66, w - 6, h - 12], this.links.map((v) => v.goal));
+    const ms = Math.min(50, t - this.curvesAt);
+    this.curvesAt = t;
+    let busy = wait;
+    this.links.forEach((v, i) => {
+      const goal = (v.goal = goals[i]);
+      const was = v.bend && !reduceMotion() ? v.bend : goal;
+      v.bend = { bow: towards(was.bow, goal.bow, ms, GLIDE), at: towards(was.at, goal.at, ms, GLIDE) };
+      if (v.bend.bow !== goal.bow || v.bend.at !== goal.at) busy = true;
+      const cv = curve(shapes[links[i].from], shapes[links[i].to], v.bend.bow);
+      const d = drawCurve(cv);
+      v.line.style.display = v.head.style.display = "";
+      v.line.setAttribute("d", d.line);
+      v.head.setAttribute("d", d.head);
+      const [x, y] = pointOn(cv, v.bend.at);
+      // On a narrow stage there is only room for the arrows; the card says what each one carries.
+      v.el.hidden = small || x < 0 || x > w || y < 50 || y > h;
+      v.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+      v.el.style.opacity = String(k);
+    });
+    if (busy) this.host.renderer.requestRender();
+  }
+  private curvesAt = 0;
+  /** How everything lay when the bends were last chosen. */
+  private lie = "";
+  private lieAt = 0;
+
+  private drawLinks(shapes: Outline[] | null, names: (Rect | null)[]): void {
+    const show = shapes !== null && this.spread > 0.6;
+    const k = Math.max(0, Math.min(1, (Math.min(...this.pieces.map((p) => p.now.k)) - 0.8) / 0.2));
+    this.lines.style.opacity = this.active < 0 ? String(k) : "";
+    if (show && !this.slanted) {
+      this.drawCurves(shapes, names, k);
+      return;
+    }
+    for (const v of this.links) v.goal = v.bend = null;
+    const routes: Route[] = show ? routeLinks(shapes, this.plan!.links.map((l, i) => ({ from: l.from, to: l.to, w: this.links[i].w, h: this.links[i].h })), this.stage.clientWidth) : [];
+    this.links.forEach((v, i) => {
+      v.el.hidden = !show || !routes[i].seen;
+      v.line.style.display = v.head.style.display = show ? "" : "none";
+      if (!show) return;
+      const q = routes[i];
+      const s = Math.sign(q.x2 - q.x1) || 1;
+      const c = Math.min(9, Math.abs(q.x2 - q.x1) / 2);
+      v.line.setAttribute("d", `M${q.x1} ${q.y1 + 4}V${q.y - c}q0 ${c} ${s * c} ${c}H${q.x2 - s * c}q${s * c} 0 ${s * c} ${-c}V${q.y2 + 11}`);
+      v.head.setAttribute("d", `M${q.x2} ${q.y2 + 3}l-5 9h10z`);
+      v.el.style.transform = `translate(${q.tx}px, ${q.y}px) translate(-50%, -50%)`;
+      v.el.style.opacity = String(k);
     });
   }
 
@@ -500,11 +1174,7 @@ export class SplitView {
     const m = atlas.elements[e];
     const step = Math.max(1, Math.floor(m.n / 600));
     const pts: Vec3[] = [];
-    for (let k = m.o; k < m.o + m.n; k += step) {
-      const v = g.indices[k] * g.positionSize;
-      const q = [g.positions[v], g.positions[v + 1], g.positions[v + 2]];
-      pts.push((g.quant ? q.map((x, a) => g.quant!.min[a] + (x / 65535) * g.quant!.extent[a]) : q) as Vec3);
-    }
+    for (let k = m.o; k < m.o + m.n; k += step) pts.push(vertex(g, g.indices[k]));
     const mean = [0, 1, 2].map((a) => pts.reduce((t, p) => t + p[a], 0) / pts.length);
     const far = (p: Vec3): number => Math.hypot(p[0] - mean[0], p[1] - mean[1], p[2] - mean[2]);
     return pts.sort((a, b) => far(a) - far(b));
@@ -571,6 +1241,7 @@ export class SplitView {
       const b = el("button", "split-callout");
       b.type = "button";
       b.addEventListener("click", () => this.host.select(ci));
+      for (const [ev, on] of [["pointerenter", true], ["focus", true], ["pointerleave", false], ["blur", false]] as const) b.addEventListener(ev, () => this.point(-1, -1, on ? ci : -1, !on));
       const line = document.createElementNS(SVG, "path");
       const dot = document.createElementNS(SVG, "circle");
       dot.setAttribute("r", "3");
@@ -580,9 +1251,7 @@ export class SplitView {
     }
     this.callouts.forEach((c) => (c.el.textContent = this.host.nameOf(c.ci)));
     this.callouts.forEach((c) => (c.h = c.el.offsetHeight));
-    this.hiddenParts = parts.size - chosen.length;
   }
-  private hiddenParts = 0;
 
   /** After each picture: put the names where their layers are. */
   draw(): void {
@@ -591,15 +1260,38 @@ export class SplitView {
     const axes = this.axes();
     const pitch = Math.abs(Math.sin(r.camera.pitch));
     const settled = this.spread > 0.6;
+    const shapes = this.stacked || (this.active < 0 && this.links.length) ? this.outlines() : null;
+    const boxes: (Rect | null)[] = this.pieces.map(() => null);
+    const names = shapes && this.stacked && settled ? placeNames(shapes, this.tagSizes, this.stage.clientWidth, 70) : null;
     this.tags.forEach((t, i) => {
       const p = this.pieces[i];
+      if (p.drop !== p.dropTo) {
+        p.drop = Math.abs(p.drop - p.dropTo) < 2e-4 || reduceMotion() ? p.dropTo : p.drop + (p.dropTo - p.drop) * 0.16;
+        r.requestRender();
+      }
       const drop = p.drop * Math.cos(r.camera.pitch) + Math.max(p.half[0], p.half[2]) * pitch;
       const at3 = [0, 1, 2].map((a) => this.anchor[a] + (axes.right[a] * p.now.x + axes.up[a] * p.now.y) * this.spread - axes.up[a] * drop);
       const s = this.active < 0 && settled ? r.project(at3) : null;
-      t.hidden = !s;
-      if (s) t.style.transform = `translate(${s[0]}px, ${s[1] + 6}px) translateX(-50%)`;
-      t.style.opacity = String(Math.max(0, Math.min(1, (p.now.k - 0.7) / 0.3)));
+      // A layer moved off the stage takes its name along.
+      const o = shapes?.[i];
+      const gone = o !== undefined && (o.r < 4 || o.l > this.stage.clientWidth - 4 || o.b < 60 || o.t > this.stage.clientHeight - 4);
+      t.hidden = !s || gone;
+      const lead = this.leads[i];
+      lead.style.display = s && names && !gone && shapes![i].high(names[i].px) > names[i].y ? "" : "none";
+      if (s && shapes && names) {
+        const { x, y, px } = names[i];
+        const top = shapes[i].high(px);
+        t.style.transform = `translate(${x}px, ${y}px) translateY(-100%)`;
+        if (!gone) boxes[i] = [x, y - this.tagSizes[i].h, x + this.tagSizes[i].w, y];
+        lead.setAttribute("d", `M${px} ${y}V${top + 3}m-2.5 0a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0`);
+      } else if (s) {
+        t.style.transform = `translate(${s[0]}px, ${s[1] + 6}px) translateX(-50%)`;
+        const { w, h } = this.tagSizes[i];
+        if (!gone) boxes[i] = [s[0] - w / 2, s[1] + 6, s[0] + w / 2, s[1] + 6 + h];
+      }
+      t.style.opacity = lead.style.opacity = String(Math.max(0, Math.min(1, (p.now.k - 0.9) / 0.1)));
     });
+    this.drawLinks(shapes, boxes);
     this.drawCallouts();
   }
 
@@ -630,7 +1322,7 @@ export class SplitView {
         const x = edge[side];
         c.el.style.transform = side === "left" ? `translate(${x}px, ${ys[k]}px) translate(-100%, -50%)` : `translate(${x}px, ${ys[k]}px) translate(0, -50%)`;
         c.el.classList.toggle("left", side === "left");
-        c.el.classList.toggle("on", c.ci === this.host.selection());
+        c.el.classList.toggle("on", c.ci === this.part || c.ci === this.host.selection());
         const bend = side === "left" ? x + 14 : x - 14;
         c.line.setAttribute("d", `M${x} ${ys[k]}H${bend}L${at2[i][0]} ${at2[i][1]}`);
         c.dot.setAttribute("cx", String(at2[i][0]));
@@ -644,11 +1336,18 @@ export class SplitView {
     if (!this.open) return [];
     const base = this.stage.getBoundingClientRect();
     if (this.active < 0) {
-      return this.tags.flatMap((t, i) => {
+      const arrows = this.links.flatMap((v, i): SplitMark[] => {
+        if (v.el.hidden) return [];
+        const b = v.el.getBoundingClientRect();
+        const path = { line: v.line.getAttribute("d")!, head: v.head.getAttribute("d")!, color: LINK_COLOR[this.plan!.links[i].kind] };
+        return [{ text: v.el.textContent ?? "", x: b.left - base.left + b.width / 2, y: b.top - base.top + b.height / 2, align: "center", path }];
+      });
+      const names = this.tags.flatMap((t, i) => {
         if (t.hidden) return [];
         const b = t.getBoundingClientRect();
         return [{ text: `${i + 1}. ${this.nameOfLayer(this.pieces[i].layer)}`, x: b.left - base.left + b.width / 2, y: b.top - base.top + b.height / 2, align: "center" as const }];
       });
+      return [...arrows, ...names];
     }
     return this.callouts.map((c) => {
       const b = c.el.getBoundingClientRect();
@@ -668,16 +1367,18 @@ export class SplitView {
       const name = this.nameOfLayer(this.pieces[i].layer);
       t.lastElementChild!.textContent = name;
       t.title = this.tr("split.openLayer", { name });
+      const was = t.hidden;
+      t.hidden = false;
+      this.tagSizes[i] = { w: t.offsetWidth, h: t.offsetHeight };
+      t.hidden = was;
     });
+    this.nameLinks();
     for (const c of this.callouts) c.el.textContent = this.host.nameOf(c.ci);
     this.callouts.forEach((c) => (c.h = c.el.offsetHeight));
     const l = this.active >= 0 ? this.plan.layers[this.active] : null;
     this.title.textContent = l ? `${this.active + 1}/${n} · ${this.nameOfLayer(l)}` : this.host.nameOf(this.plan.ci);
-    this.sub.textContent = l
-      ? this.hiddenParts > 0
-        ? this.tr("split.moreParts", { n: this.hiddenParts })
-        : this.tr("split.partsHint")
-      : `${this.tr("split.count", { n })} · ${this.orderText(this.plan)}`;
+    this.sub.hidden = l !== null;
+    this.sub.textContent = l ? "" : `${this.tr("split.count", { n })} · ${this.orderText(this.plan)}`;
     const label = (b: HTMLButtonElement, key: AtlasKey): void => {
       const text = this.tr(key);
       b.title = text;
@@ -688,8 +1389,14 @@ export class SplitView {
     label(this.btn.prev, "split.prev");
     label(this.btn.next, "split.next");
     label(this.btn.all, "split.all");
+    const stacked = this.host.arrangement() === "stack";
+    this.btn.layout.innerHTML = icon(stacked ? ICONS.grid : ICONS.stack);
+    label(this.btn.layout, stacked ? "split.toGrid" : "split.toStack");
+    label(this.btn.reset, "split.putBack");
+    this.btn.reset.hidden = Boolean(l) || !this.moved;
     label(this.btn.join, "split.join");
     this.btn.all.hidden = !l;
+
     this.slider.hidden = Boolean(l);
     this.slider.title = this.tr("split.spread");
     this.slider.setAttribute("aria-label", this.tr("split.spread"));
@@ -776,6 +1483,18 @@ export class SplitView {
       ol.append(li);
     });
     card.append(ol);
+    if (plan!.links.length) {
+      card.append(el("h4", "split-links-title", this.tr("split.links")));
+      const ul = el("ul", "split-links");
+      for (const l of plan!.links) {
+        const li = el("li");
+        li.style.setProperty("--k", LINK_COLOR[l.kind]);
+        const ends = el("b", "", `${this.nameOfLayer(plan!.layers[l.from])} → ${this.nameOfLayer(plan!.layers[l.to])}`);
+        li.append(ends, el("span", "d", l.text[this.host.locale()]));
+        ul.append(li);
+      }
+      card.append(ul);
+    }
     sources(plan!.sources);
   }
 }

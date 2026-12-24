@@ -2,7 +2,10 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { mirrorNameVi } from "../src/atlas/mirrorLink";
 import { Atlas, type AtlasIndex } from "../src/atlas/model";
-import { layoutLayers, spreadLabels, type Area, type Box } from "../src/atlas/split/layout";
+import { bendLinks, curve, pointOn, type Rect } from "../src/atlas/split/curves";
+import { DARK, LIT, TIED, darken, shades, towards } from "../src/atlas/split/hover";
+import { layoutLayers, outline, placeNames, routeLinks, spreadLabels, stackLayers, type Area, type Box, type Outline } from "../src/atlas/split/layout";
+import { LINKS } from "../src/atlas/split/links";
 import { MAX_LAYERS, planFor, straysOf, wallFor, type Plan } from "../src/atlas/split/plan";
 import { RECIPES, WALLS } from "../src/atlas/split/recipes";
 import { SPLIT_SOURCES } from "../src/atlas/split/sources";
@@ -85,6 +88,20 @@ describe("layers of a structure", () => {
     for (const x of [...RECIPES, ...WALLS]) for (const s of x.sources) expect(SPLIT_SOURCES[s], s).toBeDefined();
   });
 
+  it("joins layers that exist, each arrow with its text in both languages", () => {
+    for (const [id, links] of Object.entries(LINKS)) {
+      const r = RECIPES.find((x) => x.id === id);
+      expect(r, id).toBeDefined();
+      const known = new Set(r!.layers.map((l) => l.id));
+      for (const l of links) {
+        expect([known.has(l.from), known.has(l.to), l.from !== l.to, Boolean(l.text.vi), Boolean(l.text.en)], `${id}: ${l.from} > ${l.to}`).toEqual([true, true, true, true, true]);
+      }
+    }
+    const vi = (p: Plan): string[] => p.links.map((l) => `${p.layers[l.from].id}>${p.layers[l.to].id}`);
+    expect(vi(plan(male, "FMA7088"))).toEqual(["coronary>wall", "wall>veins", "papillary>valves", "cavity>valves"]);
+    expect(vi(plan(male, "FMA7185"))).toEqual(["artery>muscle", "muscle>vein", "muscle>bone"]);
+  });
+
   it("credits its sources on the About page and in the notices", () => {
     const about = readFileSync(new URL("../atlas.html", import.meta.url), "utf8");
     const notices = readFileSync(new URL("../THIRD-PARTY-NOTICES.md", import.meta.url), "utf8");
@@ -132,6 +149,57 @@ describe("layout of the layers", () => {
     });
   });
 
+  it("stacks the layers up to the right inside the stage, most of each one uncovered", () => {
+    for (const n of [2, 5, 6, 7]) {
+      const a = { ...area(770, 588), label: 46 };
+      const st = stackLayers(n, { w: 0.12, h: 0.13 }, a, 96)!;
+      expect(st, String(n)).not.toBeNull();
+      st.cells.slice(1).forEach((c, i) => {
+        expect(c.x - st.cells[i].x).toBeGreaterThanOrEqual(96);
+        expect(c.y).toBeGreaterThan(st.cells[i].y);
+      });
+      expect(1 - Math.max(0, 1 - st.dx / st.w) * (1 - st.dy / st.h)).toBeGreaterThan(0.6);
+      const last = st.cells[n - 1];
+      expect(last.x + st.w / 2).toBeLessThanOrEqual(a.w / 2 - a.side + 0.5);
+      expect(last.y + st.h / 2).toBeLessThanOrEqual(a.h / 2 - a.top - a.label + 0.5);
+      expect(st.cells[0].y - st.h / 2).toBeGreaterThanOrEqual(-a.h / 2 + a.bottom - 0.5);
+    }
+    expect(stackLayers(12, { w: 0.12, h: 0.13 }, area(770, 588), 86)).toBeNull();
+  });
+
+  it("keeps the names of stacked layers on one line clear of each other", () => {
+    const shapes = Array.from({ length: 7 }, (_, i) => {
+      const [x, y, r] = [90 + i * 96, 420 - i * 42, i === 2 || i === 3 ? 18 : 55];
+      return outline([[x - r, y - r], [x + r, y - r], [x - r, y + r], [x + r, y + r]]);
+    });
+    const sizes = [66, 88, 160, 78, 74, 78, 78].map((w) => ({ w, h: 24 }));
+    const at = placeNames(shapes, sizes, 770, 70);
+    at.forEach((a, i) => {
+      expect(a.px).toBeGreaterThanOrEqual(a.x);
+      expect(a.px).toBeLessThanOrEqual(a.x + sizes[i].w);
+      at.slice(i + 1).forEach((b, k) => expect(a.x + sizes[i].w <= b.x || b.x + sizes[i + 1 + k].w <= a.x || Math.abs(a.y - b.y) >= 24).toBe(true));
+    });
+  });
+
+  it("runs the arrows below the layers without laying one text over another", () => {
+    const shapes = (n: number): Outline[] => Array.from({ length: n }, (_, i) => outline([[40 + i * 110, 300 - i * 25], [180 + i * 110, 300 - i * 25], [40 + i * 110, 440 - i * 25], [180 + i * 110, 440 - i * 25]]));
+    for (const id of ["FMA7088", "FMA7310", "FMA7197", "FMA50801", "FMA46565"]) {
+      const p = plan(male, id);
+      const s = shapes(p.layers.length);
+      const links = p.links.map((l) => ({ from: l.from, to: l.to, w: 60 + l.text.vi.length * 6, h: 22 }));
+      const routes = routeLinks(s, links, 900);
+      const box = routes.map((r, i) => ({ l: Math.min(r.x1, r.x2, r.tx - links[i].w / 2), r: Math.max(r.x1, r.x2, r.tx + links[i].w / 2), y: r.y }));
+      routes.forEach((r, i) => {
+        for (const [x, k] of [[r.x1, links[i].from], [r.x2, links[i].to]]) {
+          expect(x).toBeGreaterThanOrEqual(s[k].l);
+          expect(x).toBeLessThanOrEqual(s[k].r);
+        }
+        expect(r.y).toBeGreaterThan(Math.max(r.y1, r.y2));
+        box.slice(i + 1).forEach((q) => expect(q.l > box[i].r || box[i].l > q.r || Math.abs(q.y - r.y) >= 22).toBe(true));
+      });
+    }
+  });
+
   it("keeps part names apart and in the order of their parts", () => {
     const want = [100, 101, 102, 400, 90];
     const y = spreadLabels(want, [20, 34, 20, 20, 20], 76, 500, 6);
@@ -153,5 +221,67 @@ describe("sides in Vietnamese names", () => {
         if (/\bleft\b/i.test(c.name) && !/trái/i.test(vi)) throw new Error(`${c.name} -> ${vi}`);
         if (/\bright\b/i.test(c.name) && !/phải/i.test(vi)) throw new Error(`${c.name} -> ${vi}`);
       }
+  });
+});
+
+describe("what the pointer brings out", () => {
+  const links = [{ from: 0, to: 1 }, { from: 1, to: 3 }];
+  it("lights the layer pointed at, half-lights the ones tied to it and darkens the rest", () => {
+    expect(shades(5, links, 1, -1)).toEqual([TIED, LIT, DARK, TIED, DARK]);
+    expect(shades(5, links, -1, 1)).toEqual([DARK, LIT, DARK, LIT, DARK]);
+    expect(shades(3, links, -1, -1)).toEqual([LIT, LIT, LIT]);
+  });
+
+  it("darkens a colour in step, and leaves a lit one alone", () => {
+    const c: [number, number, number] = [0.8, 0.5, 0.4];
+    darken(c, 0, 0.36).forEach((v, a) => expect(v).toBeCloseTo(c[a]));
+    const sum = (d: number): number => darken(c, d, 0.36).reduce((t, v) => t + v, 0);
+    expect(sum(0.5)).toBeLessThan(sum(0));
+    expect(sum(1)).toBeLessThan(sum(0.5));
+  });
+
+  it("glides to its goal at the same pace whatever the frame rate, and arrives", () => {
+    let a = 0;
+    for (let i = 0; i < 12; i++) a = towards(a, 1, 8, 95);
+    expect(a).toBeCloseTo(towards(towards(0, 1, 48, 95), 1, 48, 95), 5);
+    expect(towards(0, 1, Infinity, 95)).toBe(1);
+    for (let i = 0; i < 80; i++) a = towards(a, 1, 16, 95);
+    expect(a).toBe(1);
+  });
+});
+
+describe("arrows between layers lying anywhere", () => {
+  const at = (x: number, y: number, r = 40): Outline => outline([[x - r, y - r], [x + r, y - r], [x - r, y + r], [x + r, y + r]]);
+  const room: Rect = [0, 0, 900, 600];
+  const text = { w: 90, h: 22 };
+
+  it("leaves one layer and meets the other, whichever way it goes", () => {
+    for (const [x, y] of [[600, 300], [100, 300], [300, 80], [520, 540]]) {
+      const [a, b] = [at(300, 300), at(x, y)];
+      const c = curve(a, b, 0.28);
+      expect(Math.hypot(c.a[0] - 300, c.a[1] - 300)).toBeCloseTo(47, 0);
+      expect(Math.hypot(c.b[0] - x, c.b[1] - y)).toBeCloseTo(47, 0);
+    }
+  });
+
+  it("bends round a layer and a name in the way", () => {
+    const layers = [at(150, 300), at(450, 300, 50), at(750, 300)];
+    const names: Rect[] = [[110, 346, 190, 370], [400, 356, 500, 380], [710, 346, 790, 370]];
+    const [b] = bendLinks(layers, names, [{ from: 0, to: 2, ...text }], room);
+    const c = curve(layers[0], layers[2], b.bow);
+    for (let t = 0; t <= 1; t += 0.05) {
+      const [x, y] = pointOn(c, t);
+      expect(Math.hypot(x - 450, y - 300)).toBeGreaterThan(50);
+      expect(names.some((n) => x > n[0] && x < n[2] && y > n[1] && y < n[3])).toBe(false);
+    }
+  });
+
+  it("keeps the arrows there and back apart, and holds on to a bend that still works", () => {
+    const layers = [at(200, 300), at(600, 300)];
+    const links = [{ from: 0, to: 1, ...text }, { from: 1, to: 0, ...text }];
+    const bends = bendLinks(layers, [null, null], links, room);
+    const [p, q] = links.map((l, i) => pointOn(curve(layers[l.from], layers[l.to], bends[i].bow), 0.5));
+    expect(Math.abs(p[1] - q[1])).toBeGreaterThan(22);
+    expect(bendLinks([at(204, 303), layers[1]], [null, null], links, room, bends)).toEqual(bends);
   });
 });

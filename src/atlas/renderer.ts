@@ -241,6 +241,14 @@ export class AtlasRenderer {
   fx: (ElementFx | undefined)[] | null = null;
   /** Moves each mesh by its own [x, y, z] in metres (a structure taken apart into layers); null otherwise. */
   offsets: Float32Array | null = null;
+  /** Groups of meshes painted one over the other, back to front, whatever their depth; null otherwise. */
+  stack: number[][] | null = null;
+  /** Groups painted over the stack, each as solid as its alpha says: a layer on its way to the front. */
+  over: { els: number[]; alpha: number }[] = [];
+  /** Per mesh [x, y, z, s]: drawn s times its size about that point; null for none. */
+  swell: Float32Array | null = null;
+  /** Per mesh, how brightly it glows in the film look (1 as usual); null for all as usual. */
+  glow: Float32Array | null = null;
   /** Called before each picture, to bring `offsets` in line with the camera. */
   beforeDraw: (() => void) | null = null;
   /** Where blood flows from, and how far the pulses have run. */
@@ -320,6 +328,9 @@ export class AtlasRenderer {
 
     this.fx = null;
     this.offsets = null;
+    this.stack = null;
+    this.over = [];
+    this.swell = this.glow = null;
     this.elements = elements;
     this.n = elements.length;
     this.visible = new Uint8Array(this.n).fill(1);
@@ -565,9 +576,12 @@ export class AtlasRenderer {
     const f = this.fx?.[i];
     if (!f) {
       const d = this.offsets;
+      const z = this.swell;
       if (d) gl.uniform4f(this.current!.u.uShift, d[i * 3], d[i * 3 + 1], d[i * 3 + 2], 0);
+      if (z) gl.uniform4f(this.current!.u.uPivot, z[i * 4], z[i * 4 + 1], z[i * 4 + 2], z[i * 4 + 3]);
       gl.drawElements(gl.TRIANGLES, e.n, gl.UNSIGNED_INT, e.o * 4);
       if (d) gl.uniform4f(this.current!.u.uShift, 0, 0, 0, 0);
+      if (z) gl.uniform4f(this.current!.u.uPivot, 0, 0, 0, 1);
       return;
     }
     const u = this.current!.u;
@@ -619,28 +633,32 @@ export class AtlasRenderer {
     }
 
     const ghostOthers = this.xray && anySel;
-    gl.uniform1f(u.uAlpha, 1);
-    for (let i = 0; i < this.n; i++) {
-      if (!this.visible[i]) continue;
-      if (this.xray && !(ghostOthers && this.selected[i])) continue;
-      gl.uniform3fv(u.uColor, this.colors.subarray(i * 3, i * 3 + 3));
-      gl.uniform1f(u.uSel, this.selected[i] ? 1 : 0);
-      this.drawEl(i);
+    if (this.stack && !this.xray) {
+      for (const els of this.stack) {
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+        this.drawSolid(els, anySel);
+      }
+      for (const { els, alpha } of this.over) {
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+        if (alpha >= 1) {
+          this.drawSolid(els, anySel);
+          continue;
+        }
+        // Its depth first, so that only its front surface is blended in.
+        gl.colorMask(false, false, false, false);
+        this.drawSolid(els, false);
+        gl.colorMask(true, true, true, true);
+        gl.depthFunc(gl.LEQUAL);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        this.drawSolid(els, false, alpha);
+        gl.disable(gl.BLEND);
+        gl.depthFunc(gl.LESS);
+      }
+      gl.bindVertexArray(null);
+      return;
     }
-    if (anySel && !this.xray) {
-      // Show the hidden parts of the selection faintly through whatever covers them.
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      gl.depthMask(false);
-      gl.depthFunc(gl.GREATER);
-      gl.uniform1f(u.uAlpha, 0.38);
-      gl.uniform1f(u.uSel, 1);
-      gl.uniform3fv(u.uColor, this.selColor);
-      for (let i = 0; i < this.n; i++) if (this.visible[i] && this.selected[i]) this.drawEl(i);
-      gl.depthFunc(gl.LESS);
-      gl.depthMask(true);
-      gl.disable(gl.BLEND);
-    }
+    this.drawSolid(this.all(), anySel);
     if (this.xray) {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -658,6 +676,36 @@ export class AtlasRenderer {
       gl.disable(gl.CULL_FACE);
     }
     gl.bindVertexArray(null);
+  }
+
+  private all(): number[] {
+    return Array.from({ length: this.n }, (_, i) => i);
+  }
+
+  private drawSolid(els: readonly number[], anySel: boolean, alpha = 1): void {
+    const gl = this.gl;
+    const u = this.main.u;
+    gl.uniform1f(u.uAlpha, alpha);
+    for (const i of els) {
+      if (!this.visible[i]) continue;
+      if (this.xray && !(anySel && this.selected[i])) continue;
+      gl.uniform3fv(u.uColor, this.colors.subarray(i * 3, i * 3 + 3));
+      gl.uniform1f(u.uSel, this.selected[i] ? 1 : 0);
+      this.drawEl(i);
+    }
+    if (!anySel || this.xray) return;
+    // Show the hidden parts of the selection faintly through whatever covers them.
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(false);
+    gl.depthFunc(gl.GREATER);
+    gl.uniform1f(u.uAlpha, 0.38);
+    gl.uniform1f(u.uSel, 1);
+    gl.uniform3fv(u.uColor, this.selColor);
+    for (const i of els) if (this.visible[i] && this.selected[i]) this.drawEl(i);
+    gl.depthFunc(gl.LESS);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
   }
 
   /** Additive "radiograph" look: every visible surface glows at grazing angles. */
@@ -678,7 +726,7 @@ export class AtlasRenderer {
       const t = this.elements[i].t;
       // Bone reads brightest on a radiograph, soft tissue faintest.
       const k = t === "bone" ? 1 : t === "cartilage" || t === "ligament" ? 0.55 : t === "skin" || t === "fascia" ? 0.12 : 0.3;
-      gl.uniform1f(u.uGain, this.filmGain * dim * k);
+      gl.uniform1f(u.uGain, this.filmGain * dim * k * (this.glow?.[i] ?? 1));
       gl.uniform3fv(u.uColor, this.colors.subarray(i * 3, i * 3 + 3));
       this.drawEl(i);
     }
@@ -764,15 +812,19 @@ export class AtlasRenderer {
     gl.bindVertexArray(this.vao);
     const anySel = this.selected.some(Boolean);
     const id = new Float32Array(3);
-    for (let i = 0; i < this.n; i++) {
-      if (!this.visible[i]) continue;
-      if (this.xray && anySel && !this.selected[i]) continue; // in X-ray, only solid structures are clickable
-      const k = i + 1;
-      id[0] = (k & 255) / 255;
-      id[1] = ((k >> 8) & 255) / 255;
-      id[2] = ((k >> 16) & 255) / 255;
-      gl.uniform3fv(this.pickProg.u.uColor, id);
-      this.drawEl(i);
+    const layers = this.stack && !this.xray ? [...this.stack, ...this.over.filter((g) => g.alpha > 0.5).map((g) => g.els)] : [this.all()];
+    for (const els of layers) {
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      for (const i of els) {
+        if (!this.visible[i]) continue;
+        if (this.xray && anySel && !this.selected[i]) continue; // in X-ray, only solid structures are clickable
+        const k = i + 1;
+        id[0] = (k & 255) / 255;
+        id[1] = ((k >> 8) & 255) / 255;
+        id[2] = ((k >> 16) & 255) / 255;
+        gl.uniform3fv(this.pickProg.u.uColor, id);
+        this.drawEl(i);
+      }
     }
     const px = new Uint8Array(w * h * 4);
     gl.readPixels(x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);

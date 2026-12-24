@@ -15,7 +15,7 @@ import { packBits, parseSession, unpackBits, type AtlasSession, type SessionCame
 import { viName } from "./vi";
 import { FilmPlayer } from "./film/player";
 import { planFor, type Plan } from "./split/plan";
-import { SplitView } from "./split/view";
+import { SplitView, type Arrangement } from "./split/view";
 import "./split/split.css";
 import { findReference, loadReference, moreText, referenceLinks, referenceText } from "./reference";
 
@@ -96,6 +96,7 @@ const AI_KEY = "xr_atlas_ai";
 const THEME_KEY = "xr_atlas_theme";
 const BEST_KEY = "xr_atlas_quiz_best";
 const VIEW_KEY = "xr_atlas_view2"; // "2": Basic became the default; earlier saved views start over
+const ARRANGE_KEY = "xr_atlas_layers"; // how the layers of a structure are laid out
 const INSP_KEY = "xr_atlas_insp_w";
 const SIDE_KEY = "xr_atlas_side_w";
 /** First visit: X-ray on, solid (not film) colours. The user's later choice is remembered. */
@@ -324,6 +325,7 @@ function useAtlas(data: LoadedAtlas): void {
   else if (target >= 0) select(target, { focus: true });
   else showInspector();
   if (layers && target >= 0 && !inFilm && mode === "explore" && !split.open) openSplit(target, Number(layers) - 1);
+  else if (layers && target >= 0 && split.open && split.plan!.ci === target) split.show((Number(layers) || 0) - 1); // the address knows better which layer
   if (inFilm) openFilms(film);
   writeHash();
 }
@@ -356,7 +358,7 @@ function saveSession(): void {
   // A film moves the camera and hides layers for its own ends: keep what was saved before it.
   if (!atlas || !loaded || mode === "film") return;
   // With the layers laid out the camera is theirs: keep the way of looking, and frame them anew.
-  const { yaw, pitch, dist, target } = split.open ? { ...splitCamera, yaw: renderer.goal.yaw, pitch: renderer.goal.pitch } : renderer.goal;
+  const { yaw, pitch, dist, target } = split.open ? { ...splitCamera, ...splitLook() } : renderer.goal;
   const scroll: Record<string, number> = { inspector: pendingScroll ?? $("#inspector").scrollTop };
   const tab = $(".tab[data-tab].on").dataset.tab!;
   // Only the open pane has a scroll position; hidden ones read as 0.
@@ -728,6 +730,7 @@ function select(ci: number, { focus = false, reveal = true }: { focus?: boolean;
     return;
   }
   selection = ci;
+  unmarked = false;
   focused = false;
   pendingScroll = null;
   $("#hoverTip").hidden = true;
@@ -751,6 +754,17 @@ function select(ci: number, { focus = false, reveal = true }: { focus?: boolean;
   else markTree();
   if (focus) focusSelection();
   writeHash();
+}
+
+/** The user has taken the blue mark off the isolated structure; it stays off until something is picked. */
+let unmarked = false;
+
+/** Back to the isolated structure as a whole, in its own colours. */
+function unmark(): void {
+  if (isolated >= 0 && selection !== isolated) select(isolated);
+  unmarked = true;
+  renderer.selected.fill(0);
+  renderer.requestRender();
 }
 
 function clearSelection(): void {
@@ -1852,6 +1866,10 @@ function bindStageNav(): void {
   rail.addEventListener("pointerdown", updateSlideRange);
   rail.addEventListener("focus", updateSlideRange);
   rail.addEventListener("input", () => {
+    if (split.open) {
+      split.moveToFraction(Number(rail.value) / NAV_STEPS);
+      return;
+    }
     const [lo, hi] = renderer.slideRange ?? [0, 1];
     renderer.setHeight(lo + ((hi - lo) * Number(rail.value)) / NAV_STEPS);
   });
@@ -1870,9 +1888,12 @@ function bindStageNav(): void {
   $("#navZoomOut").addEventListener("click", () => renderer.zoom(1.25));
   $("#navFit").addEventListener("click", () => {
     if (!atlas) return;
+    if (split.open) {
+      split.refit();
+      return;
+    }
     renderer.camera.pitch = 0.02;
-    if (split.open) split.reframe();
-    else renderer.frame(visibleBox(), true, true);
+    renderer.frame(visibleBox(), true, true);
   });
 }
 
@@ -1992,9 +2013,10 @@ function bindStage(): void {
   const pointers = new Map<number, { x: number; y: number }>();
   // Left drag: sideways spins the body 360°, up/down slides it under the fixed view centre.
   // Right drag or Shift+drag: tilt to look from above or below.
-  let drag: { x: number; y: number; btn: number; tilt: boolean; moved: boolean; axis: "h" | "v" | "both" | null } | null = null;
+  let drag: { x: number; y: number; btn: number; tilt: boolean; moved: boolean; axis: "h" | "v" | "both" | null; pan: boolean; layer: number } | null = null;
   let pinch: { dist: number; mx: number; my: number } | null = null;
   let hoverTimer = 0;
+  let hoverAt = { x: 0, y: 0 };
   let splitTimer = 0;
   let lastTap = { t: 0, x: 0, y: 0 };
 
@@ -2012,16 +2034,32 @@ function bindStage(): void {
     $("#hoverTip").hidden = true;
     if (pointers.size === 2) {
       pinch = pinchState();
+      split.drop();
       if (drag) drag.moved = true; // a second finger cancels the tap
       return;
     }
-    drag = { x: e.clientX, y: e.clientY, btn: e.button, tilt: e.button !== 0 || e.shiftKey, moved: false, axis: null };
+    // With the layers laid out: a drag on one takes it along, one beside them (or with the middle button) moves over
+    // them, and one with the right button or Shift turns them. A layer looked at on its own turns with any drag on it.
+    const plain = split.open && e.button === 0 && !e.shiftKey;
+    const under = plain ? renderer.pick(e.clientX, e.clientY) : -1;
+    const s = canvas.getBoundingClientRect();
+    const layer = plain && split.active < 0 ? split.layerUnder(under, e.clientX - s.left, e.clientY - s.top) : -1;
+    const pan = split.open && (e.button === 1 || (plain && (split.active < 0 || under < 0)));
+    if (e.button === 1) e.preventDefault(); // no autoscroll
+    drag = { x: e.clientX, y: e.clientY, btn: e.button, tilt: e.button !== 0 || e.shiftKey || split.open, moved: false, axis: null, pan, layer };
     updateSlideRange();
   });
   canvas.addEventListener("pointermove", (e) => {
     if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pinch && pointers.size >= 2) {
       const s = pinchState();
+      if (split.open) {
+        const r = canvas.getBoundingClientRect();
+        split.moveBy(s.mx - pinch.mx, s.my - pinch.my);
+        if (s.dist > 0 && pinch.dist > 0) split.zoomAt(pinch.dist / s.dist, s.mx - r.left, s.my - r.top);
+        pinch = s;
+        return;
+      }
       renderer.slide(s.my - pinch.my); // two fingers: slide up/down and pinch to zoom
       if (s.dist > 0 && pinch.dist > 0) renderer.zoom(pinch.dist / s.dist);
       pinch = s;
@@ -2031,11 +2069,14 @@ function bindStage(): void {
       const dx = e.clientX - drag.x;
       const dy = e.clientY - drag.y;
       if (!drag.moved && Math.hypot(dx, dy) < (e.pointerType === "touch" ? 8 : 3)) return;
+      if (!drag.moved && drag.layer >= 0 && !split.grab(drag.layer)) drag.layer = -1;
       drag.moved = true;
       canvas.classList.add("dragging");
       drag.x = e.clientX;
       drag.y = e.clientY;
-      if (drag.tilt) renderer.tilt(dx, dy);
+      if (drag.layer >= 0) split.carry(dx, dy);
+      else if (drag.pan) split.moveBy(dx, dy);
+      else if (drag.tilt) renderer.tilt(dx, dy);
       else {
         // Lock to the axis the gesture starts along, so a sideways spin doesn't drift up or down.
         if (!drag.axis) {
@@ -2049,41 +2090,46 @@ function bindStage(): void {
       return;
     }
     if (mode !== "explore" || !atlas || e.pointerType === "touch") return; // hovering would give quiz answers away, and cover a film
-    clearTimeout(hoverTimer);
     clearTimeout(splitTimer);
+    hoverAt = { x: e.clientX, y: e.clientY };
+    // With the layers apart they follow the pointer as it moves; otherwise names wait until it rests.
+    if (split.open && hoverTimer) return;
+    clearTimeout(hoverTimer);
+    const heavy = atlas.index.counts.triangles > 4e6;
     hoverTimer = window.setTimeout(
       () => {
-        if (!atlas) return;
-        const i = renderer.pick(e.clientX, e.clientY);
+        hoverTimer = 0;
+        if (!atlas || drag) return;
+        const { x, y } = hoverAt;
+        const i = renderer.pick(x, y);
         const tip = $("#hoverTip");
-        if (split.open) {
-          const s = canvas.getBoundingClientRect();
-          split.setHover(i < 0 ? split.layerNear(e.clientX - s.left, e.clientY - s.top) : split.layerAt(i));
-        }
+        const r = canvas.getBoundingClientRect();
+        if (split.open) split.over(i, x - r.left, y - r.top);
         if (i < 0) {
           tip.hidden = true;
           return;
         }
         // Resting the pointer on an isolated structure takes it apart, until it is put back by hand.
         if (splitReady()) splitTimer = window.setTimeout(() => splitReady() && !drag && openSplit(isolated), 260);
-        const r = canvas.getBoundingClientRect();
         const ci = atlas.conceptOf(i);
         tip.textContent = bothNames(ci);
-        tip.style.left = `${e.clientX - r.left}px`;
-        tip.style.top = `${e.clientY - r.top}px`;
+        tip.style.left = `${x - r.left}px`;
+        tip.style.top = `${y - r.top}px`;
         tip.hidden = false;
       },
-      atlas.index.counts.triangles > 4e6 ? 220 : 80,
+      split.open ? (heavy ? 60 : 24) : heavy ? 220 : 80,
     );
   });
   canvas.addEventListener("pointerleave", () => {
     clearTimeout(hoverTimer);
+    hoverTimer = 0;
     clearTimeout(splitTimer);
     split.setHover(-1);
     $("#hoverTip").hidden = true;
   });
   const end = (e: PointerEvent): void => {
     pointers.delete(e.pointerId);
+    split.drop();
     if (pointers.size < 2) pinch = null;
     canvas.classList.remove("dragging");
     if (pointers.size > 0) return;
@@ -2096,17 +2142,20 @@ function bindStage(): void {
         /* the film decides what is lit; turning the body is still free */
       } else if (mode === "quiz") quizPick(i);
       else if (split.open) {
-        // First a layer, then a part of it. A click beside them changes nothing.
+        // First a layer, then a part of it. A click beside them goes back the same way.
         const s = canvas.getBoundingClientRect();
-        if (split.active < 0) split.show(i >= 0 ? split.layerAt(i) : split.layerNear(e.clientX - s.left, e.clientY - s.top));
-        else if (i >= 0) select(atlas.conceptOf(i));
+        const layer = split.active < 0 ? split.layerUnder(i, e.clientX - s.left, e.clientY - s.top) : -1;
+        if (layer >= 0) split.show(layer);
+        else if (split.active >= 0 && i >= 0) select(atlas.conceptOf(i));
+        else splitBack();
       } else if (e.pointerType === "touch" && i >= 0 && splitReady()) openSplit(isolated);
       else if (dbl) {
         if (i >= 0) select(atlas.conceptOf(i), { focus: true });
         else renderer.frame(visibleBox(), true, true);
       } else if (i < 0) {
-        // While isolated the selection is what is on screen: a click beside it keeps it (and its panel).
-        if (!isolateSnap) clearSelection();
+        // While isolated the structure stays, with its panel: only the blue mark goes, so its own colours show.
+        if (isolateSnap) unmark();
+        else clearSelection();
       } else select(atlas.conceptOf(i));
     }
     drag = null;
@@ -2123,7 +2172,15 @@ function bindStage(): void {
     "wheel",
     (e) => {
       e.preventDefault();
-      renderer.zoom(Math.exp(e.deltaY * 0.0012));
+      const factor = Math.exp(e.deltaY * 0.0012);
+      if (!split.open) renderer.zoom(factor);
+      else if (!e.ctrlKey && (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY))) {
+        // Shift and the wheel, or a sideways swipe: from layer to layer.
+        split.scrollBy((e.deltaX || e.deltaY) * (e.deltaMode === 1 ? 30 : 1));
+      } else {
+        const r = canvas.getBoundingClientRect();
+        split.zoomAt(factor, e.clientX - r.left, e.clientY - r.top);
+      }
     },
     { passive: false },
   );
@@ -2216,6 +2273,21 @@ function saveImage(): void {
       ctx.lineTo(m.line[2] * px, m.line[3] * px);
       ctx.stroke();
     }
+    if (m.path) {
+      ctx.save();
+      ctx.scale(px, px);
+      ctx.strokeStyle = ctx.fillStyle = m.path.color;
+      ctx.lineWidth = 1.8;
+      ctx.stroke(new Path2D(m.path.line));
+      ctx.fill(new Path2D(m.path.head));
+      ctx.restore();
+      // The text breaks the line, as on screen.
+      const w = ctx.measureText(m.text).width + 12 * px;
+      ctx.save();
+      ctx.fillStyle = dark ? "#1e252e" : "#e7ecf1";
+      ctx.fillRect(m.x * px - w / 2, (m.y - 9) * px, w, 18 * px);
+      ctx.restore();
+    }
     ctx.textAlign = m.align;
     const inset = m.align === "right" ? -6 : m.align === "left" ? 6 : 0;
     ctx.fillText(m.text, (m.x + inset) * px, m.y * px);
@@ -2304,10 +2376,25 @@ function openSplit(ci: number, layer = -1): void {
   updateActions();
 }
 
+/** The way of looking to keep when the layers go: the user's own, not the slant the stack took. */
+function splitLook(): { yaw: number; pitch: number } {
+  const { yaw, pitch } = split.leaning() ? splitCamera : renderer.goal;
+  return { yaw, pitch };
+}
+
 function closeSplit(): void {
   splitDismissed = true;
+  const look = splitLook();
   split.close(true);
-  renderer.animateTo({ ...renderer.goal, dist: renderer.distAt(splitCamera.dist), target: [...splitCamera.target] }, 620);
+  renderer.animateTo({ ...renderer.goal, ...look, dist: renderer.distAt(splitCamera.dist), target: [...splitCamera.target] }, 620);
+}
+
+/** With the layers apart, let go of the part picked, else of the layer looked at. False if there is neither. */
+function splitBack(): boolean {
+  if (selection >= 0 && selection !== split.plan!.ci) select(split.plan!.ci);
+  else if (split.active >= 0) split.show(-1);
+  else return false;
+  return true;
 }
 
 /** The card's button, the bar's button and the L key. */
@@ -2567,9 +2654,8 @@ function bindUI(): void {
     else if (k === "Escape") {
       if ($("#scrim").hidden === false) closeDrawers();
       else if (split.open) {
-        // One step back at a time: the layer, all layers, the whole structure.
-        if (split.active >= 0) split.show(-1);
-        else closeSplit();
+        // One step back at a time: the part, the layer, all layers, the whole structure.
+        if (!splitBack()) closeSplit();
       }
       else if (mode === "explore" && isolateSnap) restoreIsolation();
       else if (mode === "explore") clearSelection();
@@ -2595,6 +2681,7 @@ function bindUI(): void {
       e.preventDefault();
       wakeStageNav();
       if (k === "ArrowLeft" || k === "ArrowRight") renderer.orbit(k === "ArrowLeft" ? -40 : 40);
+      else if (split.open) split.scrollBy(k === "ArrowUp" ? 60 : -60);
       else {
         updateSlideRange();
         renderer.slide(k === "ArrowUp" ? 40 : -40);
@@ -2652,11 +2739,13 @@ function boot(): void {
         void loadSource(s);
       },
       refreshVisibility: applyVisibility,
+      arrangement: () => (store.get(ARRANGE_KEY) === "grid" ? "grid" : "stack"),
+      setArrangement: (a: Arrangement) => store.set(ARRANGE_KEY, a),
       changed: () => {
         if (!split.open) {
           renderer.xray = quiz.userXray;
           updateModeSwitches();
-          for (const e of selection >= 0 && mode === "explore" ? atlas!.concepts[selection].el : []) renderer.selected[e] = 1;
+          for (const e of selection >= 0 && !unmarked && mode === "explore" ? atlas!.concepts[selection].el : []) renderer.selected[e] = 1;
         } else if (selection === split.plan!.ci) renderer.selected.fill(0);
         if (mode === "explore" && selection >= 0) renderSplitCard();
         updateSplitHint();

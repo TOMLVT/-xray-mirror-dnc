@@ -2,6 +2,7 @@
 // quiz pools). Data format "open-anatomy-atlas/1" / "xray-atlas-lite/1".
 // Ported to TypeScript from Open Anatomy Atlas (MIT, Cognition Lab SNU Chennai).
 
+import { useRightLayers, useSpecificNames } from "./specific.mjs";
 import { foldVi, viName } from "./vi";
 
 export type Rgb = [number, number, number];
@@ -157,6 +158,9 @@ export class Atlas {
     this.elements = index.elements;
     this.concepts = index.concepts;
     this.categories = index.categories ?? DEFAULT_CATEGORIES;
+    // The source files some meshes under an ontology class ("body of organ") or in the wrong layer.
+    useSpecificNames(this.elements, this.concepts);
+    useRightLayers(this.elements, this.concepts, this.categories);
     this.lower = this.concepts.map((c) => (c.side ? `${c.name} (${c.side})` : c.name).toLowerCase());
     for (const e of this.elements) this.catCount[e.t] = (this.catCount[e.t] ?? 0) + 1;
     const vi = this.concepts.map((c, ci) => viName(c.name, c.el.length ? this.categoryOf(ci) : undefined));

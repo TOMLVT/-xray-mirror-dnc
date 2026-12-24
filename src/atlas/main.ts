@@ -97,9 +97,12 @@ const THEME_KEY = "xr_atlas_theme";
 const BEST_KEY = "xr_atlas_quiz_best";
 const VIEW_KEY = "xr_atlas_view2"; // "2": Basic became the default; earlier saved views start over
 const ARRANGE_KEY = "xr_atlas_layers"; // how the layers of a structure are laid out
+const LAYER_LIST_KEY = "xr_atlas_layer_list"; // "shut": the list of layers in the panel stays folded
 const INSP_KEY = "xr_atlas_insp_w";
 const SIDE_KEY = "xr_atlas_side_w";
 const MINI_KEY = "xr_atlas_side_mini";
+/** The sidebar page that is open, for a reload of this tab; atlas.html reads it (and MINI_KEY) before first paint. */
+const PAGE_KEY = "xr_atlas_side_page";
 /** First visit: X-ray on, solid (not film) colours. The user's later choice is remembered. */
 const DEFAULT_VIEW = { xray: false, film: false };
 
@@ -398,7 +401,8 @@ function restoreSession(s: AtlasSession): void {
   // Switching atlas in the middle of a quiz stays in the quiz, starting over.
   const inQuiz = mode === "quiz";
   if (!inQuiz) {
-    showTab(s.tab);
+    // A page that is open stays, also when the other body is loaded from it.
+    if (!$("#sidebar").classList.contains("in-page")) showTab(s.tab);
     if (treeKind !== s.tree) setTreeKind(s.tree);
     const ci = s.sel ? a.findById(s.sel) : -1;
     if (ci >= 0) select(ci);
@@ -409,6 +413,7 @@ function restoreSession(s: AtlasSession): void {
   userHidden = unpackBits(s.hidden, a.elements.length);
   if (s.before) isolateSnap = { cat: { ...catOn, ...s.before.cat }, hidden: unpackBits(s.before.hidden, a.elements.length) };
   isolated = isolateSnap && s.isolated ? a.findById(s.isolated) : -1;
+  if (!inQuiz) paintMark();
   $<HTMLInputElement>("#mirrorToggle").checked = s.mirrored;
   applyVisibility();
   setPlane(s.plane.kind);
@@ -744,16 +749,12 @@ function select(ci: number, { focus = false, reveal = true }: { focus?: boolean;
     ensureVisible(els);
     applyVisibility();
   }
-  renderer.selected.fill(0);
-  for (const e of els) renderer.selected[e] = 1;
   // A structure from outside the layers on screen: put them back together to show it.
   if (split.open && !els.every((e) => split.holds(e))) {
     split.close(false);
     endIsolation();
   } else if (!split.open && isolated >= 0 && !els.every((e) => atlas!.concepts[isolated].el.includes(e))) isolated = -1;
-  // The whole structure is not marked while it lies in layers, or their colours would be lost.
-  if (split.open && split.plan!.ci === ci) renderer.selected.fill(0);
-  renderer.requestRender();
+  paintMark();
   showInspector();
   if (reveal) revealInTree(ci);
   else markTree();
@@ -761,15 +762,28 @@ function select(ci: number, { focus = false, reveal = true }: { focus?: boolean;
   writeHash();
 }
 
-/** The user has taken the blue mark off the isolated structure; it stays off until something is picked. */
+/** The user has taken the blue mark off by pressing beside it; it stays off until something is picked. */
 let unmarked = false;
+
+/**
+ * Mark the selected structure in blue, so it stands out among the others. On its own (isolated, or laid out in layers)
+ * there is nothing to tell it from, and it shows its own colours; a part picked from it is marked again.
+ */
+function paintMark(): void {
+  const alone = (isolated >= 0 && selection === isolated) || (split.open && split.plan!.ci === selection);
+  renderer.selected.fill(0);
+  if (mode === "explore" && selection >= 0 && !unmarked && !alone) for (const e of atlas!.concepts[selection].el) renderer.selected[e] = 1;
+  renderer.requestRender();
+}
 
 /** Back to the isolated structure as a whole, in its own colours. */
 function unmark(): void {
-  if (isolated >= 0 && selection !== isolated) select(isolated);
+  if (isolated >= 0) {
+    if (selection !== isolated) select(isolated);
+    return;
+  }
   unmarked = true;
-  renderer.selected.fill(0);
-  renderer.requestRender();
+  paintMark();
 }
 
 function clearSelection(): void {
@@ -959,7 +973,7 @@ async function loadWiki(ci: number): Promise<void> {
   text.textContent = shown.text;
   text.lang = shown.lang;
   if (!hit.exact) {
-    const plain = article.t.replace(/\s*\([^)]*\)/g, "");
+    const plain = (article.n ?? article.t).replace(/\s*\([^)]*\)/g, "");
     const vi = viName(plain.toLowerCase());
     about.textContent = tr("wiki.larger", { title: locale === "vi" && vi.complete ? vi.text : plain });
     about.hidden = false;
@@ -976,7 +990,7 @@ async function loadWiki(ci: number): Promise<void> {
     more.hidden = false;
   }
   for (const l of referenceLinks(hit, locale)) {
-    const label = l.kind === "wikipedia" ? tr("wiki.read", { title: l.title }) : tr(l.kind === "mesh" ? "wiki.mesh" : "wiki.ta98", { id: l.title });
+    const label = l.kind === "wikipedia" ? tr("wiki.read", { title: l.title }) : tr(`wiki.${l.kind}`, { id: l.title });
     links.appendChild(el("li", {}, el("a", { href: l.url, target: "_blank", rel: "noopener", text: label })));
   }
   if (article.img) {
@@ -2161,7 +2175,7 @@ function bindStage(): void {
         if (i >= 0) select(atlas.conceptOf(i), { focus: true });
         else renderer.frame(visibleBox(), true, true);
       } else if (i < 0) {
-        // While isolated the structure stays, with its panel: only the blue mark goes, so its own colours show.
+        // While isolated the structure stays, with its panel: only the mark on a part of it goes.
         if (isolateSnap) unmark();
         else clearSelection();
       } else select(atlas.conceptOf(i));
@@ -2340,6 +2354,7 @@ function isolate(ci: number): void {
   });
   ensureVisible(keep);
   applyVisibility();
+  paintMark();
   updateActions();
   updateSplitHint();
 }
@@ -2438,6 +2453,7 @@ function endIsolation(): void {
   isolated = -1;
   if (selection >= 0) ensureVisible(atlas!.concepts[selection].el);
   applyVisibility();
+  paintMark();
 }
 
 /** Undo "Isolate": show what was visible before it and step back out to that view. */
@@ -2583,12 +2599,14 @@ function toggleSideMini(): void {
 function openSidePage(tab: string): void {
   $("#sidebar").classList.add("in-page");
   showTab(tab);
+  tabStore.set(PAGE_KEY, tab);
   if (sideMini) toggleSideMini();
   $("#sideBack").focus({ preventScroll: true });
 }
 
 function closeSidePage(): void {
   $("#sidebar").classList.remove("in-page");
+  tabStore.set(PAGE_KEY, "");
   sideItem(sideTab)!.focus({ preventScroll: true });
 }
 
@@ -2627,6 +2645,7 @@ function bindUI(): void {
     userHidden.fill(0);
     isolateSnap = null;
     isolated = -1;
+    paintMark();
     updateActions();
     applyVisibility();
     updateSplitHint();
@@ -2811,12 +2830,14 @@ function boot(): void {
       refreshVisibility: applyVisibility,
       arrangement: () => (store.get(ARRANGE_KEY) === "grid" ? "grid" : "stack"),
       setArrangement: (a: Arrangement) => store.set(ARRANGE_KEY, a),
+      listOpen: () => store.get(LAYER_LIST_KEY) !== "shut",
+      setListOpen: (open: boolean) => store.set(LAYER_LIST_KEY, open ? "open" : "shut"),
       changed: () => {
         if (!split.open) {
           renderer.xray = quiz.userXray;
           updateModeSwitches();
-          for (const e of selection >= 0 && !unmarked && mode === "explore" ? atlas!.concepts[selection].el : []) renderer.selected[e] = 1;
-        } else if (selection === split.plan!.ci) renderer.selected.fill(0);
+        }
+        paintMark();
         if (mode === "explore" && selection >= 0) {
           renderSplitCard();
           updateActions();
@@ -2869,7 +2890,9 @@ function boot(): void {
   for (const p of PANES) bindPaneResizer(p);
   bindStage();
   bindUI();
-  nameSidePage();
+  const page = tabStore.get(PAGE_KEY) ?? "";
+  $("#sidebar").classList.toggle("in-page", Boolean(sideItem(page)));
+  showTab(sideItem(page) ? page : sideTab);
   nameSideToggle();
   setSideMini(!isNarrow() && store.get(MINI_KEY) === "1", false);
   bindSession();

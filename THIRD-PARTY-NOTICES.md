@@ -60,6 +60,10 @@ Creative Commons Attribution-Share Alike 2.1 Japan.
 - Descriptions in `public/atlas/reference.json` are shortened from English and Vietnamese Wikipedia articles
   (CC BY-SA 4.0) and link to their article; texts marked `own` (Vietnamese) or `ownEn` (English) were written for this project. Articles were
   matched through identifiers in Wikidata (CC0): FMA, UBERON, TA98 and MeSH.
+  Some texts on small vessels and nerves are based on Henry Gray, *Anatomy of the Human Body*, 20th US edition, 1918
+  (public domain; scan: https://archive.org/details/anatomyofhumanbo00grayrich ) and link to the page used.
+- BodyParts3D labels changed by this project (`src/atlas/specific.mjs`): meshes the atlas index had filed under a general
+  FMA class now go by their most specific FMA term, and meshes sorted into the wrong layer were moved.
 - Pictures are loaded from Wikimedia Commons; each shows its author and licence and links to its file page.
 - The clinical films (`src/atlas/film/`) contain text written for this project, based on and linking to: the MSD Manual
   Professional (procedure guides and disease chapters), StatPearls (NBK559090, NBK470572), the PUMA guideline (Chrimes

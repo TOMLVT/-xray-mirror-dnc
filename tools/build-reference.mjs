@@ -2,6 +2,7 @@
 // Builds public/atlas/reference.json: a checked description for every atlas structure.
 //
 //   node tools/build-reference.mjs [--cache <dir>] [--extra <index.json>[,<index.json>...]]
+//   node tools/build-reference.mjs --extend     only add tools/reference/extra.mjs to the current file (offline)
 //
 // Looking structures up by name goes wrong ("radius" is a line in a circle, "atlas" a book of
 // maps, "olive" a fruit), so an article is only used when Wikidata says it is an anatomical
@@ -13,6 +14,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import { extendReference } from "./lib/extend-reference.mjs";
 import { FAMILIES, LARGER, TITLES } from "./reference/titles.mjs";
 
 const arg = (k) => {
@@ -27,6 +29,14 @@ const imageFile = new URL("./reference/images.json", import.meta.url);
 const IMAGES = fs.existsSync(imageFile) ? JSON.parse(fs.readFileSync(imageFile, "utf8")) : {};
 const CACHE = arg("cache") ?? path.join(os.tmpdir(), "atlas-reference-cache");
 const OUT = "public/atlas/reference.json";
+const PACKAGED = ["public/atlas/bp3d43-lite/index.json", "public/atlas/hra-vhf-lite/index.json"].map((f) => JSON.parse(fs.readFileSync(f, "utf8")));
+if (process.argv.includes("--extend")) {
+  const data = JSON.parse(fs.readFileSync(OUT, "utf8"));
+  const classes = extendReference(data, PACKAGED);
+  fs.writeFileSync(OUT, JSON.stringify(data));
+  console.log(`${data.articles.length} articles, ${Object.keys(data.names).length} names; described only as a class: ${classes.join("; ")}`);
+  process.exit(0);
+}
 fs.mkdirSync(CACHE, { recursive: true });
 
 // ---------- network, cached on disk ----------
@@ -103,9 +113,7 @@ const norm = (s) =>
       .replace(/([a-z]{3})s\b/g, "$1"),
   );
 
-const atlases = ["public/atlas/bp3d43-lite/index.json", "public/atlas/hra-vhf-lite/index.json", ...(arg("extra")?.split(",") ?? [])].map((f) =>
-  JSON.parse(fs.readFileSync(f, "utf8")),
-);
+const atlases = [...PACKAGED, ...(arg("extra")?.split(",") ?? []).map((f) => JSON.parse(fs.readFileSync(f, "utf8")))];
 
 // ---------- anatomical articles, from Wikidata ----------
 const PROPS = { fma: "P1402", uberon: "P1554", ta98: "P1323" };
@@ -361,6 +369,7 @@ const out = {
   // A number: the article about it. In brackets: about something larger, or a group it belongs to.
   names: Object.fromEntries([...names].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([k, [t, same]]) => [k, same && !moved(t) ? at.get(t) : [at.get(t)]])),
 };
+extendReference(out, PACKAGED);
 fs.writeFileSync(OUT, JSON.stringify(out));
 
 const total = [...allNames];

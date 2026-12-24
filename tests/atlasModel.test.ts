@@ -36,8 +36,41 @@ describe("bundled compact atlas", () => {
   });
 
   it("counts meshes per layer", () => {
-    expect(atlas.catCount.bone).toBe(379);
-    expect(atlas.catCount.muscle).toBe(430);
+    expect(atlas.catCount.bone).toBe(340);
+    expect(atlas.catCount.muscle).toBe(442);
+  });
+
+  it("names a mesh by its most specific term, not by an ontology class", () => {
+    const of = (k: string): string => atlas.concepts[atlas.elements.find((e) => e.k === k)!.c].name;
+    expect(of("FJ3178")).toBe("body of sternum"); // was "body of organ"
+    expect(of("FJ3275")).toBe("left patella"); // was "left knee"
+    expect(of("FJ3133")).toBe("corpus spongiosum of penis"); // was "cavernous organ"
+    expect(of("FJ2816")).toBe("caudate lobe of liver"); // was "lobular segment"
+    expect(of("FJ1737")).toBe("central canal of spinal cord"); // was "cavity of neuraxis"
+    expect(of("FJ3287")).toBe("left zygomatic bone"); // was "left cheek"
+    expect(of("FJ1459")).toBe("right serratus anterior"); // already right: stays
+    const abstract = /\b(organ|entity|cluster|neuraxis|lobular)\b|^variant|^anatomical/;
+    expect(atlas.elements.map((e) => atlas.concepts[e.c].name).filter((n) => abstract.test(n))).toEqual([]);
+    expect(atlas.elements.every((e, i) => atlas.concepts[e.c].el.includes(i))).toBe(true);
+  });
+
+  it("gives the corrected names proper Vietnamese terms", () => {
+    const vi = (id: string): string => atlas.viDisplayName(atlas.findById(id));
+    expect(vi("FMA7487")).toBe("Thân xương ức");
+    expect(vi("FMA13501")).toBe("Đĩa gian đốt sống ngực thứ tư");
+    expect(vi("FMA59090")).toBe("Sụn mi mắt dưới trái"); // not the tarsus of the foot
+    expect(vi("FMA40121")).toBe("Mạc giữ gân gấp cổ tay trái");
+  });
+
+  it("keeps vessels of the brain out of the nerves and discs out of the bones", () => {
+    const wrong = atlas.elements.filter((e) => {
+      const n = atlas.concepts[e.c].name;
+      if (/^intervertebral disk/.test(n)) return e.t !== "cartilage";
+      if (/cerebral artery$/.test(n)) return e.t !== "artery";
+      if (/cerebral vein$/.test(n)) return e.t !== "vein";
+      return /patella$|^(left|right) zygomatic bone$/.test(n) && e.t !== "bone";
+    });
+    expect(wrong).toEqual([]);
   });
 });
 

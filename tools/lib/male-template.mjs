@@ -11,6 +11,7 @@
 // structure runs relative to the female skeleton, not the donor's own soft tissue.
 import { KDTree } from "./kdtree.mjs";
 import { icpMulti } from "./vhf-bonehub.mjs";
+import { useSpecificNames } from "../../src/atlas/specific.mjs";
 import {
   IDENTITY, centroid, compose, concat, cross, dot, fitSimilarity, normalize, principalAxes, rotationBetween, sub, subsample, transform,
 } from "./geom.mjs";
@@ -390,6 +391,9 @@ export function adaptMale(male, fit, female, log = () => {}, { trunk = null, ski
   const trees = new Map([...byClass].map(([c, arrs]) => [c, new KDTree(concat(arrs))]));
   const out = [];
   const dropped = { name: 0, overlap: 0 };
+  // What is carried over is decided by the names above; it is published under its most specific one.
+  const named = index.elements.map((e) => ({ ...e }));
+  useSpecificNames(named, cs);
   let moved = 0;
   for (const i of usable) {
     const e = index.elements[i];
@@ -447,7 +451,8 @@ export function adaptMale(male, fit, female, log = () => {}, { trunk = null, ski
         continue;
       }
     }
-    out.push({ k: e.k, concept: cs[e.c], name, cat, region, pos, nor, idx });
+    const concept = cs[named[i].c];
+    out.push({ k: e.k, concept, name: concept.name, cat, region, pos, nor, idx });
   }
   if (skin) log(`male template: ${pushed.toLocaleString()} vertices moved back inside the female skin (${refined} meshes refined near it)`);
   for (const o of out) if (o.pos.some(Number.isNaN)) throw new Error(`male template: ${o.name} has invalid positions`);

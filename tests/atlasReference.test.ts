@@ -77,6 +77,25 @@ describe("atlas reference descriptions", () => {
     expect(Object.values(reviewed).join("\n")).not.toMatch(/Mona Lisa|DogNose|Dog nose/i);
   });
 
+  it("leaves no structure without a description", () => {
+    for (const f of ["bp3d43-lite", "hra-vhf-lite"]) {
+      const { concepts } = read<AtlasIndex>(`public/atlas/${f}/index.json`);
+      expect(concepts.filter((c) => !c.synthetic && !findReference(data, c.name)).map((c) => c.name), f).toEqual([]);
+    }
+  });
+
+  it("describes the body of the sternum as itself and an ontology class as a class", () => {
+    const body = findReference(data, "body of sternum")!;
+    expect(body).toMatchObject({ exact: true, article: { t: "Sternum", own: 1 } });
+    expect(body.article.vi).toMatch(/^Thân xương ức/);
+    expect(body.article.img).toBeDefined();
+    expect(findReference(data, "body of organ")!.article.vi).toContain("lớp phân loại");
+    expect(data.articles.some((a) => a.t === "Human body" && a.n)).toBe(false);
+    // Texts from Gray's Anatomy link to the page they come from.
+    const vein = findReference(data, "right anterior vertebral vein")!;
+    expect(referenceLinks(vein, "vi").find((l) => l.kind === "gray")?.url).toContain("/page/651/");
+  });
+
   it("states the real numbers in the About page", () => {
     const n = (f: (a: (typeof data.articles)[number]) => unknown): number => data.articles.filter(f).length;
     const files = new Set(data.articles.flatMap((a) => (a.img ? [a.img.p] : [])));

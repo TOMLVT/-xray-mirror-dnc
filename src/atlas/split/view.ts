@@ -34,6 +34,9 @@ export interface SplitHost {
   /** How the user likes all the layers laid out. */
   arrangement(): Arrangement;
   setArrangement(a: Arrangement): void;
+  /** Whether the list of layers in the panel is unfolded. */
+  listOpen(): boolean;
+  setListOpen(open: boolean): void;
   changed(): void;
 }
 
@@ -1433,10 +1436,37 @@ export class SplitView {
     const wall = body && !plan && subject >= 0 ? wallFor(body.atlas, subject) : null;
     card.hidden = !plan && !wall;
     if (!body || card.hidden) return;
-    const head = el("div", "split-head");
-    head.append(el("h3", "", this.tr("split.title")));
-    card.append(head);
-    const sources = (keys: readonly SplitSource[]): void => {
+    // The list of layers folds away under its heading; the panel is rebuilt often, so the host keeps the state.
+    const fold = (summary: string): HTMLElement => {
+      const acc = el("div", "split-acc");
+      const toggle = el("button", "split-toggle");
+      toggle.type = "button";
+      const text = el("span", "txt", this.tr("split.title"));
+      text.append(el("small", "", summary));
+      toggle.append(text);
+      toggle.insertAdjacentHTML("beforeend", icon('<path d="M6 9l6 6 6-6"/>'));
+      const h = el("h3");
+      h.append(toggle);
+      const content = el("div", "split-body");
+      content.id = "splitLayers";
+      toggle.setAttribute("aria-controls", content.id);
+      const clip = el("div", "split-clip");
+      content.append(clip);
+      const set = (open: boolean): void => {
+        acc.classList.toggle("open", open);
+        toggle.setAttribute("aria-expanded", String(open));
+      };
+      set(this.host.listOpen());
+      toggle.addEventListener("click", () => {
+        const open = !acc.classList.contains("open");
+        this.host.setListOpen(open);
+        set(open);
+      });
+      acc.append(h, content);
+      card.append(acc);
+      return clip;
+    };
+    const sources = (keys: readonly SplitSource[], into: HTMLElement = card): void => {
       if (!keys.length) return;
       const p = el("p", "note split-src", `${this.tr("split.sources")} `);
       keys.forEach((k, i) => {
@@ -1447,13 +1477,14 @@ export class SplitView {
         a.rel = "noopener";
         p.append(a);
       });
-      card.append(p);
+      into.append(p);
     };
     if (wall) {
-      card.append(el("p", "split-lead", this.tr("split.wall")));
+      const clip = fold(this.tr("split.count", { n: wall.layers.length }));
+      clip.append(el("p", "split-lead", this.tr("split.wall")));
       const ol = el("ol", "split-wall");
       for (const l of wall.layers) ol.append(el("li", "", l[this.host.locale()]));
-      card.append(ol);
+      clip.append(ol);
       if (wall.elsewhere) {
         const { source, ids } = wall.elsewhere;
         const side = body.atlas.concepts[subject].name.toLowerCase();
@@ -1461,13 +1492,13 @@ export class SplitView {
         const b = el("button", "split-else", this.tr("split.elsewhere"));
         b.type = "button";
         b.addEventListener("click", () => this.host.elsewhere(source, id));
-        card.append(b);
+        clip.append(b);
       }
-      sources(wall.sources);
+      sources(wall.sources, clip);
       return;
     }
     const on = this.open && this.plan?.ci === plan!.ci;
-    card.append(el("p", "split-lead", `${this.host.nameOf(plan!.ci)}: ${this.tr("split.count", { n: plan!.layers.length })}, ${this.orderText(plan!).toLowerCase()}.`));
+    const clip = fold(`${this.host.nameOf(plan!.ci)}: ${this.tr("split.count", { n: plan!.layers.length })}, ${this.orderText(plan!).toLowerCase()}.`);
     const ol = el("ol", "split-list");
     plan!.layers.forEach((l, i) => {
       const li = el("li");
@@ -1496,7 +1527,7 @@ export class SplitView {
       li.append(b);
       ol.append(li);
     });
-    card.append(ol);
+    clip.append(ol);
     if (plan!.links.length) {
       card.append(el("h4", "split-links-title", this.tr("split.links")));
       const ul = el("ul", "split-links");

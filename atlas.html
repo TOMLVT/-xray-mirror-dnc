@@ -153,6 +153,11 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
     <section class="pane films" id="filmMenu" data-pane="films" hidden></section>
     </div>
   </aside>
+  <script>
+  /* the sidebar as it was before a reload, set before first paint: folded or not, and the page that was open (main.ts takes over) */
+  try { if (localStorage.getItem("xr_atlas_side_mini") === "1" && !matchMedia("(max-width: 900px)").matches) document.getElementById("app").classList.add("side-mini", "side-roomy"); } catch (e) {}
+  try { if (sessionStorage.getItem("xr_atlas_side_page")) document.getElementById("sidebar").classList.add("in-page"); } catch (e) {}
+  </script>
 
   <main class="stage" id="stage">
     <canvas id="viewport" tabindex="0" aria-label="3D anatomy view"></canvas>

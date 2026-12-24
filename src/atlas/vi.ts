@@ -72,6 +72,15 @@ const PHRASES: Record<string, string> = {
   "teres major": "cơ tròn lớn",
   "teres minor": "cơ tròn bé",
   "serratus anterior": "cơ răng trước",
+  "serratus posterior": "cơ răng sau",
+  "opponens digiti minimi": "cơ đối ngón út",
+  "plantar interosseous": "cơ gian cốt gan",
+  "flexor retinaculum": "mạc giữ gân gấp",
+  "tarsal plate": "sụn", // of the eyelid: "sụn mi mắt"
+  "posterior limb": "trụ sau",
+  "polar temporal": "cực thái dương",
+  "polar frontal": "cực trán",
+  "posterior superior nasal": "mũi sau trên",
   "orbicularis oculi": "cơ vòng mắt",
   "orbicularis oris": "cơ vòng miệng",
   "in vivo": "",
@@ -464,7 +473,7 @@ const MUSCLE_NOUNS = new Set([
   "infraspinatus", "subscapularis", "coracobrachialis", "brachialis", "brachioradialis", "anconeus", "lumbrical",
   "lumbricals", "pubococcygeus", "puborectalis", "iliococcygeus", "coccygeus", "semimembranosus", "semitendinosus",
   "cremaster", "nasalis", "frontalis", "occipitofrontalis", "corrugator", "procerus", "risorius", "mentalis",
-  "constrictor", "lumborum",
+  "constrictor", "lumborum", "interosseous",
 ]);
 
 // Vietnamese words that already name what the structure is: no "cơ"/"xương" prefix needed.
@@ -589,6 +598,7 @@ export function viName(name: string, category?: string): ViName {
     .split(/\s+/)
     .filter((w, i, all) => !(i > 0 && w === all[i - 1] && REPEATABLE.has(w)))
     .join(" ")
+    .replace("đốt sống đốt sống", "đốt sống") // disc of a vertebra
     .trim();
   if (sides.length && !mixed) text = `${text} ${sides[0]}`.trim();
   return { text: text.charAt(0).toUpperCase() + text.slice(1), complete: complete && text.length > 0 };

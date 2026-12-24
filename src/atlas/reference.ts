@@ -7,6 +7,10 @@ import { baseName } from "./model";
 export interface ReferenceArticle {
   /** English Wikipedia title. */
   t: string;
+  /** What a text written for this atlas is about, when that is not the subject of the page `t`. */
+  n?: string;
+  /** Page of Gray's Anatomy (1918) the text is based on. */
+  gray?: number;
   en: string;
   vi?: string;
   /** The Vietnamese text was written for this atlas (otherwise it is from the article `vt`). */
@@ -36,7 +40,7 @@ export interface ReferenceHit {
 }
 
 export interface ReferenceLink {
-  kind: "wikipedia" | "mesh" | "ta98";
+  kind: "wikipedia" | "gray" | "mesh" | "ta98";
   url: string;
   title: string;
 }
@@ -72,6 +76,7 @@ export function referenceLinks({ article: a, exact }: ReferenceHit, locale: Loca
   });
   const out = locale === "vi" && a.vt ? [wiki("vi", a.vt)] : [];
   if (!out.length || a.own) out.push(wiki("en", a.t));
+  if (a.gray) out.push({ kind: "gray", url: `https://archive.org/details/anatomyofhumanbo00grayrich/page/${a.gray}/mode/1up`, title: String(a.gray) });
   if (exact && a.mesh) out.push({ kind: "mesh", url: `https://meshb.nlm.nih.gov/record/ui?ui=${a.mesh}`, title: a.mesh });
   if (exact && a.ta98) {
     const code = a.ta98.replace(/^A/, "");

@@ -38,6 +38,9 @@ export interface AtlasSession extends SessionVisibility {
   focused: boolean;
   /** Visibility before "Isolate", while it is on. */
   before: SessionVisibility | null;
+  /** The structure "Isolate" left on screen, and the layer of it looked at (-1: all of them; null: not in layers). */
+  isolated?: string | null;
+  layers?: number | null;
   mirrored: boolean;
   camera: SessionCamera;
   plane: { kind: "none" | "axial" | "coronal" | "sagittal"; pos: number; flip: boolean };
@@ -104,6 +107,8 @@ export function parseSession(raw: string | null, stamp: string, meshes: number, 
   const ok =
     (s.sel === null || typeof s.sel === "string") &&
     (s.before === null || visibility(s.before, meshes)) &&
+    (s.isolated == null || typeof s.isolated === "string") &&
+    (s.layers == null || (Number.isInteger(s.layers) && (s.layers as number) >= -1)) &&
     isObj(c) && num(c.yaw) && num(c.pitch) && num(c.dist) && c.dist > 0 &&
     Array.isArray(c.target) && c.target.length === 3 && c.target.every(num) &&
     isObj(p) && ["none", "axial", "coronal", "sagittal"].includes(p.kind as string) && num(p.pos) &&

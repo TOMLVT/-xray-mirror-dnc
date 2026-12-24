@@ -1,0 +1,71 @@
+/* A structure taken apart into layers: names on the picture, the bar over it, the card beside it. */
+.split-overlay { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 2; }
+.split-lines { position: absolute; inset: 0; width: 100%; height: 100%; }
+.split-lines path { fill: none; stroke: color-mix(in srgb, var(--bone) 55%, transparent); stroke-width: 1; }
+.split-lines circle { fill: var(--film); stroke: var(--panel); stroke-width: 1; }
+.stage.film .split-lines path { stroke: rgba(230, 240, 250, 0.6); }
+
+.split-tag { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 7px; max-width: 200px; padding: 4px 10px 4px 5px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--bone); font-size: 13px; line-height: 1.2; text-align: left; pointer-events: auto; box-shadow: 0 2px 8px rgba(10, 20, 30, 0.12); }
+.split-tag i, .split-list i { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--film); color: var(--film-ink); font-style: normal; font-weight: 600; font-size: 12px; font-variant-numeric: tabular-nums; }
+.split-tag:hover, .split-tag.on { border-color: var(--film); }
+
+.split-callout { position: absolute; left: 0; top: 0; width: max-content; max-width: 200px; padding: 3px 8px; border: 1px solid transparent; border-radius: var(--r-s); background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--bone); font-size: 12.5px; line-height: 1.25; text-align: left; pointer-events: auto; }
+.split-callout.left { text-align: right; }
+.split-callout:hover, .split-callout.on { border-color: var(--film); color: var(--film); }
+
+.split-bar { position: absolute; z-index: 4; top: 12px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; max-width: calc(100% - 24px); padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: var(--shadow); }
+.split-bar svg, .split-card .primary svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.split-bar button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; border: 1px solid var(--line); border-radius: var(--r-m); background: transparent; font-size: 13px; white-space: nowrap; }
+.split-bar button.sq { width: 36px; flex: none; }
+.split-bar button.wide { padding: 0 12px; }
+.split-bar button:hover { border-color: var(--film); color: var(--film); }
+.split-bar button.main { background: var(--film); border-color: var(--film); color: var(--film-ink); }
+.split-bar button.main:hover { color: var(--film-ink); filter: brightness(1.06); }
+.split-title { min-width: 0; padding: 0 8px; text-align: center; line-height: 1.25; }
+.split-title b, .split-title small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.split-title b { font-weight: 600; font-size: 14px; }
+.split-title small { color: var(--muted); font-size: 12px; }
+.split-bar input[type="range"] { width: 90px; accent-color: var(--film); }
+
+.split-hint { position: absolute; z-index: 3; top: 16px; left: 50%; transform: translateX(-50%); padding: 7px 14px; border: 1px solid var(--film); border-radius: 999px; background: var(--panel); color: var(--film); font-size: 13px; box-shadow: var(--shadow); max-width: calc(100% - 24px); }
+.split-hint:hover { background: var(--film); color: var(--film-ink); }
+
+[hidden].split-bar, [hidden].split-overlay, [hidden].split-tag, [hidden].split-hint, .split-bar [hidden] { display: none; }
+
+.split-card { margin: 0; }
+.split-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.split-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.split-head .primary { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.split-lead { margin: 6px 0 8px; color: var(--muted); font-size: 13px; }
+.split-list, .split-wall { margin: 0; padding: 0; }
+.split-list { list-style: none; }
+.split-list li + li { border-top: 1px solid var(--line); }
+.split-list button { display: flex; gap: 10px; width: 100%; padding: 9px 8px; border: 0; border-radius: var(--r-s); background: none; text-align: left; }
+.split-list button:hover, .split-list button.hover { background: var(--panel-2); }
+.split-list button.on { background: color-mix(in srgb, var(--film) 14%, transparent); }
+.split-list i { background: var(--panel); color: var(--bone); border: 3px solid var(--c); }
+.split-list .txt { min-width: 0; }
+.split-list b { display: block; font-weight: 600; font-size: 14px; }
+.split-list small { color: var(--muted); font-weight: 400; font-size: 12.5px; }
+.split-list .d { display: block; margin-top: 1px; color: var(--muted); font-size: 13px; line-height: 1.4; }
+.split-wall { padding-left: 20px; font-size: 13.5px; }
+.split-wall li { margin: 4px 0; }
+.split-else { margin-top: 8px; padding: 7px 12px; border: 1px solid var(--film); border-radius: var(--r-m); background: none; color: var(--film); font-size: 13px; }
+.split-src { margin: 8px 0 0; }
+.split-src a { color: inherit; }
+
+@container stage (max-width: 700px) {
+  .split-bar { flex-wrap: wrap; justify-content: center; width: calc(100% - 24px); }
+  .split-title { flex: 1 1 40%; }
+  .split-bar button.wide { height: 32px; }
+}
+@container stage (max-width: 620px) {
+  .split-tag { max-width: 124px; font-size: 12px; }
+  .split-callout { max-width: 104px; font-size: 11.5px; padding: 2px 5px; }
+}
+
+/* The side letters move to the top corners, clear of the names. */
+.stage.splitting .om[data-edge="left"], .stage.splitting .om[data-edge="right"] { top: 20px; transform: none; }
+@container stage (max-width: 700px) {
+  .stage.splitting .om[data-edge="left"], .stage.splitting .om[data-edge="right"] { top: 112px; }
+}

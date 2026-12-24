@@ -171,6 +171,7 @@ xray-mirror/
 npm test
 ```
 
+- `tests/atlasSplit.test.ts` — tách lớp: mỗi lưới nằm đúng một lớp, thứ tự lớp, bố cục không chồng nhau, tên trái/phải, ghi nguồn.
 - `tests/atlasFilm.test.ts` — phim lâm sàng: cấu trúc có trong atlas, dòng thời gian, hai nhánh sai/đúng, câu hỏi, xếp nhãn.
 - `tests/settings.test.ts` — chuẩn hoá cài đặt, lưu trữ hỏng, preset, reset khớp.
 - `tests/fit.test.ts` — phát hiện ma trận bị chuyển vị, thuật toán ước lượng tỉ lệ/dịch chuyển màn hình, kẹp tỉ lệ.
@@ -197,6 +198,7 @@ Trang `/atlas.html` (nút **Mở Atlas giải phẫu 3D** trong bảng điều k
 | AI giải thích | `POST /api/ai/explain` qua cùng proxy `dnc-llm`: tên tiếng Việt, vị trí, chức năng, liên hệ lâm sàng, cấu trúc liên quan (bấm để chuyển tới) và câu hỏi tự kiểm tra |
 | Trắc nghiệm | **Tìm** (bấm đúng cấu trúc) hoặc **Gọi tên** (4 lựa chọn), câu hỏi lấy từ các cấu trúc đang hiện, danh sách cần ôn, điểm cao nhất lưu trong trình duyệt |
 | Lưu ảnh | PNG có tên cấu trúc và ghi công dữ liệu |
+| Tách lớp | **Tách riêng** một cấu trúc rồi rê chuột vào hình (cảm ứng: chạm; phím `L`): cấu trúc tách thành các lớp đánh số theo thứ tự giải phẫu, ví dụ tim: động mạch vành → tĩnh mạch tim → cơ tim → cơ nhú → van → buồng tâm thất. Bấm một lớp để xem riêng với tên từng phần, `[` `]` đổi lớp, `Esc` lùi một bước, thanh trượt chỉnh độ giãn. Có thứ tự soạn riêng cho tim, phổi, đường thở, gan, thận, não, mắt, ruột, tụy, vú, sọ, cột sống (`src/atlas/split/recipes.ts`, dựa trên OpenStax và Wikipedia, chưa được bác sĩ giải phẫu duyệt); vùng cơ thể khác tách theo mô hoặc theo phần. Cơ quan mà dữ liệu chỉ có một khối liền (thận, dạ dày, bàng quang của atlas nam) không tách được, chỉ có danh sách lớp bằng chữ. Liên kết: `#s=FMA7088&layers=all` hoặc `&layers=3` |
 | Liên kết | `atlas.html#s=FMA9611` mở đúng cấu trúc, `#q=femur` tìm và mở, `#atlas=zanatomy` chọn bộ dữ liệu; nút sao chép liên kết; mỗi mục trong *Tập bản đồ giải phẫu* của gương có nút **3D** mở cấu trúc tương ứng |
 | Giao diện | Song ngữ Việt/Anh (dùng chung cài đặt ngôn ngữ với gương), sáng/tối, ngăn kéo hai bên trên màn hình ≤ 900px, cử chỉ chạm (một ngón xoay, hai ngón di chuyển/chụm, chạm đúp) |
 

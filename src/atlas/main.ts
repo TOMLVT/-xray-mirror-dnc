@@ -7,13 +7,16 @@ import type { Locale } from "../core/types";
 import { STORAGE_KEY, loadSettings, saveSettings } from "../core/settings";
 import { at, categoryLabel, hasKey, type AtlasKey } from "./i18n";
 import { ATLAS_SOURCES, DEFAULT_BY_SEX, DEFAULT_SOURCE, fetchAtlas, sourceById, type AtlasSource, type LoadedAtlas, type Sex } from "./loader";
-import { mirrorEntry } from "./mirrorLink";
+import { mirrorEntry, mirrorNameVi } from "./mirrorLink";
 import { Atlas, HIDDEN_BY_DEFAULT, elementColor, sectionPlane, shuffle, type Rgb, type TreeKind } from "./model";
 import { edgeSides, type Edges, type Side } from "./orientation";
 import { AtlasRenderer, type ViewName } from "./renderer";
-import { packBits, parseSession, unpackBits, type AtlasSession, type SessionQuiz } from "./session";
+import { packBits, parseSession, unpackBits, type AtlasSession, type SessionCamera, type SessionQuiz } from "./session";
 import { viName } from "./vi";
 import { FilmPlayer } from "./film/player";
+import { planFor, type Plan } from "./split/plan";
+import { SplitView } from "./split/view";
+import "./split/split.css";
 import { findReference, loadReference, moreText, referenceLinks, referenceText } from "./reference";
 
 // ======================= DOM helpers =======================
@@ -111,6 +114,10 @@ let userHidden = new Uint8Array(0);
 let selection = -1;
 /** What was visible before "Isolate", so the same button can bring it back. */
 let isolateSnap: { hidden: Uint8Array; cat: Record<string, boolean> } | null = null;
+/** The structure "Isolate" left on screen, and whether its layers were put back together by hand. */
+let isolated = -1;
+let splitDismissed = false;
+let split: SplitView;
 /** The camera is framed on the selection, so "Focus" now zooms back out. */
 let focused = false;
 let treeKind: TreeKind = "partof";
@@ -130,6 +137,8 @@ function applyI18n(): void {
   if (renderer) {
     updateModeSwitches();
     showPlaneView();
+    split?.refresh();
+    split?.reframe();
   }
   document.title = `${tr("app.title")} · X-Ray Mirror`;
   for (const n of $$("[data-i18n]")) {
@@ -199,6 +208,7 @@ function applyTheme(theme: "light" | "dark"): void {
     renderer.background = theme === "dark" ? [0.118, 0.145, 0.18] : [0.905, 0.925, 0.945];
     renderer.requestRender();
   }
+  split?.repaint();
   applyThemeLabel();
   markThemeButtons();
   applyAccent(); // each accent has a tone per theme
@@ -220,7 +230,11 @@ function writeHash(): void {
   if (!atlas || !loaded) return;
   const p = new URLSearchParams();
   if (loaded.source.id !== DEFAULT_SOURCE) p.set("atlas", loaded.source.id);
-  if (selection >= 0 && mode === "explore") p.set("s", atlas.concepts[selection].id);
+  if (mode === "explore" && split.open) {
+    // A link to a structure taken apart: "all" of its layers, or the number of one.
+    p.set("s", atlas.concepts[split.plan!.ci].id);
+    p.set("layers", split.active < 0 ? "all" : String(split.active + 1));
+  } else if (selection >= 0 && mode === "explore") p.set("s", atlas.concepts[selection].id);
   if (mode === "film") p.set("film", films.caseId ?? "");
   const h = p.toString();
   history.replaceState(null, "", h ? `#${h}` : location.pathname + location.search);
@@ -264,8 +278,11 @@ async function loadSource(source: AtlasSource): Promise<void> {
 }
 
 function useAtlas(data: LoadedAtlas): void {
+  const p = hashParams(); // first: closing the layers writes the address of the atlas being left
+  split.close(false);
+  isolated = -1;
   if (mode === "quiz") quizReset();
-  const film = hashParams().get("film") ?? (mode === "film" ? films.caseId : null);
+  const film = p.get("film") ?? (mode === "film" ? films.caseId : null);
   const inFilm = film !== null || mode === "film";
   if (mode === "film") setMode("explore");
   loaded = data;
@@ -295,7 +312,6 @@ function useAtlas(data: LoadedAtlas): void {
   $("#loading").hidden = true;
 
   // Deep links: #s=FMA12345 selects a structure, #q=femur searches for one.
-  const p = hashParams();
   const sid = p.get("s");
   const q = p.get("q");
   let target = sid ? atlas.findById(sid) : -1;
@@ -303,9 +319,11 @@ function useAtlas(data: LoadedAtlas): void {
   // After a reload the address names the structure that was selected: carry on from there. A link to
   // another structure opens that one instead.
   const last = readSession();
-  if (last && (target < 0 || atlas.concepts[target].id === last.sel)) restoreSession(last);
+  const layers = p.get("layers");
+  if (last && (target < 0 || atlas.concepts[target].id === (last.layers != null ? last.isolated : last.sel))) restoreSession(last);
   else if (target >= 0) select(target, { focus: true });
   else showInspector();
+  if (layers && target >= 0 && !inFilm && mode === "explore" && !split.open) openSplit(target, Number(layers) - 1);
   if (inFilm) openFilms(film);
   writeHash();
 }
@@ -337,7 +355,8 @@ function saveSession(): void {
   clearTimeout(sessionTimer);
   // A film moves the camera and hides layers for its own ends: keep what was saved before it.
   if (!atlas || !loaded || mode === "film") return;
-  const { yaw, pitch, dist, target } = renderer.goal;
+  // With the layers laid out the camera is theirs: keep the way of looking, and frame them anew.
+  const { yaw, pitch, dist, target } = split.open ? { ...splitCamera, yaw: renderer.goal.yaw, pitch: renderer.goal.pitch } : renderer.goal;
   const scroll: Record<string, number> = { inspector: pendingScroll ?? $("#inspector").scrollTop };
   const tab = $(".tab[data-tab].on").dataset.tab!;
   // Only the open pane has a scroll position; hidden ones read as 0.
@@ -350,6 +369,8 @@ function saveSession(): void {
     cat: catOn,
     hidden: packBits(userHidden),
     before: isolateSnap && { cat: isolateSnap.cat, hidden: packBits(isolateSnap.hidden) },
+    isolated: isolateSnap && isolated >= 0 ? atlas.concepts[isolated].id : null,
+    layers: split.open ? split.active : null,
     mirrored: $<HTMLInputElement>("#mirrorToggle").checked,
     camera: { yaw, pitch, dist, target },
     plane: { kind: planeKind(), pos: Number($<HTMLInputElement>("#planePos").value), flip: $<HTMLInputElement>("#planeFlip").checked },
@@ -380,6 +401,7 @@ function restoreSession(s: AtlasSession): void {
   for (const k of Object.keys(catOn)) catOn[k] = s.cat[k] ?? catOn[k];
   userHidden = unpackBits(s.hidden, a.elements.length);
   if (s.before) isolateSnap = { cat: { ...catOn, ...s.before.cat }, hidden: unpackBits(s.before.hidden, a.elements.length) };
+  isolated = isolateSnap && s.isolated ? a.findById(s.isolated) : -1;
   $<HTMLInputElement>("#mirrorToggle").checked = s.mirrored;
   applyVisibility();
   setPlane(s.plane.kind);
@@ -396,6 +418,9 @@ function restoreSession(s: AtlasSession): void {
   if (selection >= 0) updateActions();
   // Last: the steps above may have started camera moves of their own.
   renderer.jump(s.camera);
+  splitDismissed = s.layers == null; // it was together when the page was left
+  if (!inQuiz && s.mode === "explore" && s.layers != null && isolated >= 0) openSplit(isolated, s.layers);
+  updateSplitHint();
   const pane = $(".pane:not([hidden])");
   pane.scrollTop = s.scroll[pane.dataset.pane!] ?? 0;
   pendingScroll = s.scroll.inspector ?? 0;
@@ -423,7 +448,7 @@ function applyVisibility(): void {
   const mirrorsOn = $<HTMLInputElement>("#mirrorToggle").checked;
   atlas.elements.forEach((e, i) => {
     const on = catOn[e.t] !== false && (mirrorsOn || !e.m);
-    v[i] = on && !userHidden[i] ? 1 : 0;
+    v[i] = on && !userHidden[i] && !split.hides(i) ? 1 : 0;
     if (on && userHidden[i]) hidden++;
   });
   updateSlideRange();
@@ -713,6 +738,13 @@ function select(ci: number, { focus = false, reveal = true }: { focus?: boolean;
   }
   renderer.selected.fill(0);
   for (const e of els) renderer.selected[e] = 1;
+  // A structure from outside the layers on screen: put them back together to show it.
+  if (split.open && !els.every((e) => split.holds(e))) {
+    split.close(false);
+    endIsolation();
+  } else if (!split.open && isolated >= 0 && !els.every((e) => atlas!.concepts[isolated].el.includes(e))) isolated = -1;
+  // The whole structure is not marked while it lies in layers, or their colours would be lost.
+  if (split.open && split.plan!.ci === ci) renderer.selected.fill(0);
   renderer.requestRender();
   showInspector();
   if (reveal) revealInTree(ci);
@@ -722,6 +754,7 @@ function select(ci: number, { focus = false, reveal = true }: { focus?: boolean;
 }
 
 function clearSelection(): void {
+  split.close(false);
   selection = -1;
   renderer.selected.fill(0);
   renderer.requestRender();
@@ -751,6 +784,10 @@ function visibleBox(): number[] | null {
 
 function focusSelection(): void {
   if (!atlas) return;
+  if (split.open) {
+    split.reframe();
+    return;
+  }
   const els = selection >= 0 ? atlas.concepts[selection].el.filter((e) => renderer.visible[e]) : [];
   if (!els.length) {
     renderer.frame(visibleBox(), true, true);
@@ -813,7 +850,10 @@ function showInspector(): void {
   $("#ai").hidden = !has;
   $("#pin").hidden = !has;
   $("#mirrorRef").hidden = true;
+  if (!has) $("#splitCard").hidden = true;
+  updateSplitHint();
   if (!has || !atlas) return;
+  renderSplitCard();
   updateActions();
 
   const a = atlas;
@@ -940,7 +980,13 @@ function positionPin(): void {
   }
   const els = atlas.concepts[selection].el.filter((e) => renderer.visible[e]);
   const b = els.length ? atlas.bbox(els) : null;
-  const p = b && renderer.project([(b[0] + b[3]) / 2, b[4], (b[2] + b[5]) / 2]);
+  // With the layers laid out, only a part picked among them is pinned; the layers carry their own names.
+  if (split.open && (split.active >= 0 || split.plan!.ci === selection)) {
+    pin.hidden = true;
+    return;
+  }
+  const d = els.length ? split.offsetOf(els[0]) : [0, 0, 0];
+  const p = b && renderer.project([(b[0] + b[3]) / 2 + d[0], b[4] + d[1], (b[2] + b[5]) / 2 + d[2]]);
   const stage = $("#stage");
   if (!p || p[0] < 0 || p[1] < 0 || p[0] > stage.clientWidth || p[1] > stage.clientHeight) {
     pin.hidden = true;
@@ -1113,9 +1159,7 @@ function renderResults(): void {
 /** Best Vietnamese name for a concept: the mirror's own, else a fully translated built one. */
 function viLabel(ci: number): string {
   if (!atlas) return "";
-  const m = mirrorEntry(atlas.concepts[ci].name);
-  if (m) return m.name.vi;
-  return atlas.viDisplayName(ci);
+  return mirrorNameVi(atlas.concepts[ci].name) || atlas.viDisplayName(ci);
 }
 
 /** A concept's name in the interface language (English when no Vietnamese one is known). */
@@ -1182,6 +1226,7 @@ function facePlane(kind: PlaneKind): void {
 }
 
 function setPlane(kind: PlaneKind): void {
+  if (kind !== "none") split.close(false); // a cut goes through the body as it is, not through loose layers
   for (const r of $$<HTMLInputElement>('input[name="plane"]')) r.checked = r.value === kind;
   const off = kind === "none";
   $<HTMLInputElement>("#planePos").disabled = off;
@@ -1453,6 +1498,7 @@ function setMode(m: Mode): void {
     films.close();
     delete $("#app").dataset.film;
   }
+  if (m !== "explore") split.close(false);
   mode = m;
   for (const [id, own] of [["#modeExplore", "explore"], ["#modeQuiz", "quiz"], ["#modeFilm", "film"]] as const) {
     $(id).classList.toggle("on", m === own);
@@ -1790,6 +1836,10 @@ function bindSettings(): void {
 
 /** The slide gesture keeps the view centre between the lowest and highest visible structure. */
 function updateSlideRange(): void {
+  if (split.open) {
+    renderer.slideRange = split.slideRange();
+    return;
+  }
   const b = visibleBox();
   renderer.slideRange = b ? [b[1], b[4]] : null;
 }
@@ -1821,7 +1871,8 @@ function bindStageNav(): void {
   $("#navFit").addEventListener("click", () => {
     if (!atlas) return;
     renderer.camera.pitch = 0.02;
-    renderer.frame(visibleBox(), true, true);
+    if (split.open) split.reframe();
+    else renderer.frame(visibleBox(), true, true);
   });
 }
 
@@ -1944,6 +1995,7 @@ function bindStage(): void {
   let drag: { x: number; y: number; btn: number; tilt: boolean; moved: boolean; axis: "h" | "v" | "both" | null } | null = null;
   let pinch: { dist: number; mx: number; my: number } | null = null;
   let hoverTimer = 0;
+  let splitTimer = 0;
   let lastTap = { t: 0, x: 0, y: 0 };
 
   const pinchState = (): { dist: number; mx: number; my: number } => {
@@ -1956,6 +2008,7 @@ function bindStage(): void {
     canvas.focus({ preventScroll: true });
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     canvas.setPointerCapture(e.pointerId);
+    clearTimeout(splitTimer);
     $("#hoverTip").hidden = true;
     if (pointers.size === 2) {
       pinch = pinchState();
@@ -1997,15 +2050,22 @@ function bindStage(): void {
     }
     if (mode !== "explore" || !atlas || e.pointerType === "touch") return; // hovering would give quiz answers away, and cover a film
     clearTimeout(hoverTimer);
+    clearTimeout(splitTimer);
     hoverTimer = window.setTimeout(
       () => {
         if (!atlas) return;
         const i = renderer.pick(e.clientX, e.clientY);
         const tip = $("#hoverTip");
+        if (split.open) {
+          const s = canvas.getBoundingClientRect();
+          split.setHover(i < 0 ? split.layerNear(e.clientX - s.left, e.clientY - s.top) : split.layerAt(i));
+        }
         if (i < 0) {
           tip.hidden = true;
           return;
         }
+        // Resting the pointer on an isolated structure takes it apart, until it is put back by hand.
+        if (splitReady()) splitTimer = window.setTimeout(() => splitReady() && !drag && openSplit(isolated), 260);
         const r = canvas.getBoundingClientRect();
         const ci = atlas.conceptOf(i);
         tip.textContent = bothNames(ci);
@@ -2018,6 +2078,8 @@ function bindStage(): void {
   });
   canvas.addEventListener("pointerleave", () => {
     clearTimeout(hoverTimer);
+    clearTimeout(splitTimer);
+    split.setHover(-1);
     $("#hoverTip").hidden = true;
   });
   const end = (e: PointerEvent): void => {
@@ -2033,6 +2095,12 @@ function bindStage(): void {
       if (mode === "film") {
         /* the film decides what is lit; turning the body is still free */
       } else if (mode === "quiz") quizPick(i);
+      else if (split.open) {
+        // First a layer, then a part of it. A click beside them changes nothing.
+        const s = canvas.getBoundingClientRect();
+        if (split.active < 0) split.show(i >= 0 ? split.layerAt(i) : split.layerNear(e.clientX - s.left, e.clientY - s.top));
+        else if (i >= 0) select(atlas.conceptOf(i));
+      } else if (e.pointerType === "touch" && i >= 0 && splitReady()) openSplit(isolated);
       else if (dbl) {
         if (i >= 0) select(atlas.conceptOf(i), { focus: true });
         else renderer.frame(visibleBox(), true, true);
@@ -2046,7 +2114,7 @@ function bindStage(): void {
   canvas.addEventListener("pointerup", end);
   canvas.addEventListener("pointercancel", end);
   canvas.addEventListener("dblclick", (e) => {
-    if (mode !== "explore" || !atlas) return;
+    if (mode !== "explore" || !atlas || split.open) return;
     const i = renderer.pick(e.clientX, e.clientY);
     if (i >= 0) select(atlas.conceptOf(i), { focus: true });
     else renderer.frame(visibleBox(), true, true);
@@ -2063,8 +2131,10 @@ function bindStage(): void {
 
 function resetAll(): void {
   if (!atlas) return;
+  split.close(false);
   userHidden.fill(0);
   isolateSnap = null;
+  isolated = -1;
   focused = false;
   updateActions();
   for (const k of Object.keys(catOn)) catOn[k] = !HIDDEN_BY_DEFAULT.has(k);
@@ -2106,6 +2176,7 @@ function setFilm(on: boolean): void {
   $("#btnFilm").setAttribute("aria-checked", on ? "true" : "false");
   updateModeSwitches();
   $("#stage").classList.toggle("film", on);
+  split?.repaint();
   saveView();
   renderer.requestRender();
 }
@@ -2133,6 +2204,22 @@ function saveImage(): void {
     const y = edge === "top" ? 36 * s : edge === "bottom" ? out.height - 60 * s : out.height / 2;
     ctx.fillText(side, x, y);
   }
+  // Names of the layers, or of the parts of one layer with their lines.
+  const px = out.width / Math.max(1, src.clientWidth);
+  ctx.font = `600 ${Math.round(13 * px)}px ${face}`;
+  ctx.lineWidth = px;
+  for (const m of split.marks()) {
+    ctx.fillStyle = ctx.strokeStyle = dark ? "#efe8da" : "#1d2733";
+    if (m.line) {
+      ctx.beginPath();
+      ctx.moveTo(m.line[0] * px, m.line[1] * px);
+      ctx.lineTo(m.line[2] * px, m.line[3] * px);
+      ctx.stroke();
+    }
+    ctx.textAlign = m.align;
+    const inset = m.align === "right" ? -6 : m.align === "left" ? 6 : 0;
+    ctx.fillText(m.text, (m.x + inset) * px, m.y * px);
+  }
   ctx.textAlign = "left";
   ctx.textBaseline = "bottom";
   if (selection >= 0) {
@@ -2158,31 +2245,120 @@ function isolateSelection(): void {
     return;
   }
   if (selection < 0) return;
-  isolateSnap = { hidden: userHidden.slice(), cat: { ...catOn } };
-  const keep = new Set(atlas.concepts[selection].el);
-  atlas.elements.forEach((_, i) => {
+  isolate(selection);
+  focusSelection();
+}
+
+/** Leave only this structure on screen, remembering what was shown before the first "Isolate". */
+function isolate(ci: number): void {
+  isolateSnap ??= { hidden: userHidden.slice(), cat: { ...catOn } };
+  isolated = ci;
+  splitDismissed = false;
+  const keep = new Set(atlas!.concepts[ci].el);
+  atlas!.elements.forEach((_, i) => {
     userHidden[i] = keep.has(i) ? 0 : 1;
   });
   ensureVisible(keep);
   applyVisibility();
-  focusSelection();
+  updateActions();
+  updateSplitHint();
+}
+
+// ======================= layers of one structure =======================
+
+/** Where the camera was before the layers were laid out. */
+let splitCamera: SessionCamera = { yaw: 0, pitch: 0, dist: 1, target: [0, 0, 0] };
+let planCache: { atlas: Atlas; plans: Map<number, Plan | null> } | null = null;
+
+function planOf(ci: number): Plan | null {
+  if (!atlas || ci < 0) return null;
+  if (planCache?.atlas !== atlas) planCache = { atlas, plans: new Map() };
+  const known = planCache.plans.get(ci);
+  if (known !== undefined) return known;
+  const plan = planFor(atlas, ci);
+  planCache.plans.set(ci, plan);
+  return plan;
+}
+
+/** An isolated structure whole on screen, which resting the pointer on it will take apart. */
+const splitReady = (): boolean => mode === "explore" && isolateSnap !== null && !split.plan && !splitDismissed && planOf(isolated) !== null;
+
+function openSplit(ci: number, layer = -1): void {
+  const plan = planOf(ci);
+  if (!plan) return;
+  if (planeKind() !== "none") setPlane("none");
+  if (selection !== ci) select(ci);
+  if (!isolateSnap || isolated !== ci) {
+    isolate(ci);
+    focusSelection();
+  }
+  const { yaw, pitch, dist, target } = renderer.goal;
+  splitCamera = { yaw, pitch, dist, target: [...target] };
+  $("#hoverTip").hidden = true;
+  // Solid colours tell the layers apart; the X-ray look comes back with the whole structure.
+  renderer.xray = false;
+  updateModeSwitches();
+  split.start(plan, Number.isFinite(layer) ? layer : -1);
+  renderer.selected.fill(0);
+  focused = true;
+  updateActions();
+}
+
+function closeSplit(): void {
+  splitDismissed = true;
+  split.close(true);
+  renderer.animateTo({ ...renderer.goal, dist: renderer.distAt(splitCamera.dist), target: [...splitCamera.target] }, 620);
+}
+
+/** The card's button, the bar's button and the L key. */
+function toggleSplit(): void {
+  if (split.open) closeSplit();
+  else if (mode === "explore") openSplit(cardSubject());
+}
+
+/** What the card describes: the structure on screen in layers, or else the one selected. */
+const cardSubject = (): number => (split.open ? split.plan!.ci : selection);
+
+function renderSplitCard(): void {
+  const ci = cardSubject();
+  split.renderPanel(planOf(ci), ci);
+}
+
+/** The line over an isolated structure that says it comes apart. */
+function updateSplitHint(): void {
+  const hint = $("#splitHint");
+  const plan = mode === "explore" && isolateSnap && !split.open ? planOf(isolated) : null;
+  hint.hidden = !plan;
+  if (!plan) return;
+  const touch = window.matchMedia("(hover: none)").matches;
+  hint.textContent = tr(splitDismissed ? "split.hintAgain" : touch ? "split.hintTouch" : "split.hint", { n: plan.layers.length });
+}
+
+/** Show again what "Isolate" hid, leaving the camera and the selection alone. */
+function endIsolation(): void {
+  if (!isolateSnap) return;
+  userHidden.set(isolateSnap.hidden);
+  Object.assign(catOn, isolateSnap.cat);
+  isolateSnap = null;
+  isolated = -1;
+  if (selection >= 0) ensureVisible(atlas!.concepts[selection].el);
+  applyVisibility();
 }
 
 /** Undo "Isolate": show what was visible before it and step back out to that view. */
 function restoreIsolation(): void {
   if (!atlas || !isolateSnap) return;
-  userHidden.set(isolateSnap.hidden);
-  Object.assign(catOn, isolateSnap.cat);
-  isolateSnap = null;
-  if (selection >= 0) ensureVisible(atlas.concepts[selection].el);
-  applyVisibility();
+  split.close(false);
+  endIsolation();
   focused = false;
   renderer.frame(visibleBox(), true, true);
   updateActions();
+  showInspector();
 }
 
 function hideSelection(): void {
   if (!atlas || selection < 0) return;
+  split.close(false);
   for (const e of atlas.concepts[selection].el) userHidden[e] = 1;
   applyVisibility();
   clearSelection();
@@ -2289,11 +2465,15 @@ function bindUI(): void {
     $('[data-src-sex="orient"]').scrollIntoView({ block: "start" });
     $("#srcBtnOrient").focus({ preventScroll: true });
   });
+  $("#splitHint").addEventListener("click", () => openSplit(isolated));
   $("#btnShowHidden").addEventListener("click", () => {
+    split.close(false);
     userHidden.fill(0);
     isolateSnap = null;
+    isolated = -1;
     updateActions();
     applyVisibility();
+    updateSplitHint();
   });
   for (const b of $$("[data-lang]")) b.addEventListener("click", () => setLocale(b.dataset.lang as Locale));
   $("#themeToggle").addEventListener("click", () => setThemePref(currentTheme() === "dark" ? "light" : "dark"));
@@ -2386,10 +2566,17 @@ function bindUI(): void {
     } else if (k === "?") openSettings("keys");
     else if (k === "Escape") {
       if ($("#scrim").hidden === false) closeDrawers();
+      else if (split.open) {
+        // One step back at a time: the layer, all layers, the whole structure.
+        if (split.active >= 0) split.show(-1);
+        else closeSplit();
+      }
       else if (mode === "explore" && isolateSnap) restoreIsolation();
       else if (mode === "explore") clearSelection();
     } else if (k === "f" || k === "F") toggleFocus();
     else if ((k === "i" || k === "I") && mode === "explore") isolateSelection();
+    else if (k === "l" || k === "L") toggleSplit();
+    else if ((k === "[" || k === "]") && split.open) split.step(k === "[" ? -1 : 1);
     else if ((k === "h" || k === "H") && mode === "explore") hideSelection();
     else if (k === "a" || k === "A") resetAll();
     else if (k === "x" || k === "X") setXray(!renderer.xray);
@@ -2433,7 +2620,9 @@ function bindUI(): void {
     const target = sid ? atlas.findById(sid) : q ? (atlas.search(q, 1)[0] ?? -1) : -1;
     if (target < 0) return;
     if (mode !== "explore") setMode("explore");
-    if (target !== selection) select(target, { focus: true });
+    const layers = p.get("layers");
+    if (layers) openSplit(target, Number(layers) - 1);
+    else if (target !== selection) select(target, { focus: true });
   });
 }
 
@@ -2447,6 +2636,38 @@ function boot(): void {
     showLoading(tr("stage.noGl"), null);
     return;
   }
+  split = new SplitView(
+    {
+      renderer,
+      body: () => (atlas && loaded ? { atlas, geometry: loaded.geometry } : null),
+      locale: () => locale,
+      nameOf,
+      selection: () => selection,
+      select: (ci) => select(ci),
+      toggle: toggleSplit,
+      elsewhere: (source, id) => {
+        const s = sourceById(source);
+        if (!s) return;
+        history.replaceState(null, "", `#atlas=${source}&s=${id}&layers=all`);
+        void loadSource(s);
+      },
+      refreshVisibility: applyVisibility,
+      changed: () => {
+        if (!split.open) {
+          renderer.xray = quiz.userXray;
+          updateModeSwitches();
+          for (const e of selection >= 0 && mode === "explore" ? atlas!.concepts[selection].el : []) renderer.selected[e] = 1;
+        } else if (selection === split.plan!.ci) renderer.selected.fill(0);
+        if (mode === "explore" && selection >= 0) renderSplitCard();
+        updateSplitHint();
+        writeHash();
+        touchSession();
+      },
+    },
+    $("#stage"),
+    $("#splitCard"),
+  );
+  renderer.beforeDraw = () => split.beforeDraw();
   applyTheme(resolveTheme(themePref));
   darkQuery.addEventListener("change", () => {
     if (themePref === "auto") applyTheme(resolveTheme("auto"));
@@ -2456,6 +2677,7 @@ function boot(): void {
     syncOrientation();
     syncStageNav();
     if (mode === "film") films.overlay();
+    split.draw();
     touchSession(); // whatever changes the picture is part of the view
   };
   films = new FilmPlayer(

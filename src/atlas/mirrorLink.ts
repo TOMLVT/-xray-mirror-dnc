@@ -54,15 +54,29 @@ export function structureKey(label: string): string {
     .join(" ");
 }
 
+const sideOf = (name: string): string => /\b(left|right)\b/i.exec(name)?.[1].toLowerCase() ?? "";
+
 let byKey: Map<string, StructureInfo> | null = null;
 
-/** The mirror's bilingual entry for an atlas structure name, if the mirror shows it. */
+/**
+ * The mirror's bilingual entry for an atlas structure name, if the mirror shows it. An entry written
+ * for one side ("Lung (left)") only ever answers for that side.
+ */
 export function mirrorEntry(atlasName: string): StructureInfo | null {
   if (!byKey) {
     byKey = new Map();
-    for (const [label, info] of Object.entries(STRUCTURES)) byKey.set(structureKey(label), info);
+    for (const [label, info] of Object.entries(STRUCTURES)) byKey.set(`${sideOf(label)}|${structureKey(label)}`, info);
   }
-  return byKey.get(structureKey(atlasName)) ?? null;
+  const key = structureKey(atlasName);
+  return byKey.get(`${sideOf(atlasName)}|${key}`) ?? byKey.get(`|${key}`) ?? null;
+}
+
+/** The mirror's Vietnamese name for an atlas structure, with the side the atlas name gives. */
+export function mirrorNameVi(atlasName: string): string {
+  const name = mirrorEntry(atlasName)?.name.vi;
+  if (!name) return "";
+  const side = { left: "trái", right: "phải" }[sideOf(atlasName)];
+  return side && !/(trái|phải)/.test(name) ? `${name} ${side}` : name;
 }
 
 /** Atlas search text for a mirror label, or null when the atlas has no such structure. */

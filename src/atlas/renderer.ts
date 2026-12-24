@@ -239,6 +239,10 @@ export class AtlasRenderer {
   onFrame: (() => void) | null = null;
   /** Per-mesh movement and colour while a clinical film plays; null otherwise. */
   fx: (ElementFx | undefined)[] | null = null;
+  /** Moves each mesh by its own [x, y, z] in metres (a structure taken apart into layers); null otherwise. */
+  offsets: Float32Array | null = null;
+  /** Called before each picture, to bring `offsets` in line with the camera. */
+  beforeDraw: (() => void) | null = null;
   /** Where blood flows from, and how far the pulses have run. */
   flowFrom: [number, number, number, number] = [0, 0, 0, 0];
 
@@ -270,6 +274,7 @@ export class AtlasRenderer {
       if (this.anim) this.stepAnim(t);
       if (this.dirty) {
         this.dirty = false;
+        this.beforeDraw?.();
         this.draw();
         this.onFrame?.();
       }
@@ -314,6 +319,7 @@ export class AtlasRenderer {
     this.quant = geo.quant ?? { min: [0, 0, 0], extent: [1, 1, 1] };
 
     this.fx = null;
+    this.offsets = null;
     this.elements = elements;
     this.n = elements.length;
     this.visible = new Uint8Array(this.n).fill(1);
@@ -405,10 +411,31 @@ export class AtlasRenderer {
     this.requestRender();
   }
 
+  /** The usual field of view, which saved cameras are measured in. */
+  private readonly baseFov = (40 * Math.PI) / 180;
+
+  /** The distance that shows as much through the present lens as `dist` does through the usual one. */
+  distAt(dist: number): number {
+    return (dist * Math.tan(this.baseFov / 2)) / Math.tan(this.camera.fov / 2);
+  }
+
+  /**
+   * Change the lens and step back or forth so the picture keeps its size. A long lens (small angle)
+   * shows things placed side by side from the same direction; without an angle, the usual lens.
+   */
+  setLens(fov = this.baseFov): void {
+    const k = Math.tan(this.camera.fov / 2) / Math.tan(fov / 2);
+    for (const cam of this.anim ? [this.camera, this.anim.from, this.anim.to] : [this.camera]) {
+      cam.fov = fov;
+      cam.dist *= k;
+    }
+    this.requestRender();
+  }
+
   zoom(factor: number): void {
     this.anim = null;
     const size = this.sceneBox ? Math.max(this.sceneBox[4] - this.sceneBox[1], 0.1) : 2;
-    this.camera.dist = Math.max(size * 0.01, Math.min(size * 8, this.camera.dist * factor));
+    this.camera.dist = Math.max(this.distAt(size * 0.01), Math.min(this.distAt(size * 8), this.camera.dist * factor));
     this.requestRender();
   }
 
@@ -537,7 +564,10 @@ export class AtlasRenderer {
     const e = this.elements[i];
     const f = this.fx?.[i];
     if (!f) {
+      const d = this.offsets;
+      if (d) gl.uniform4f(this.current!.u.uShift, d[i * 3], d[i * 3 + 1], d[i * 3 + 2], 0);
       gl.drawElements(gl.TRIANGLES, e.n, gl.UNSIGNED_INT, e.o * 4);
+      if (d) gl.uniform4f(this.current!.u.uShift, 0, 0, 0, 0);
       return;
     }
     const u = this.current!.u;
@@ -666,9 +696,39 @@ export class AtlasRenderer {
 
   /** Element index under the given client coordinates, or -1. */
   pick(clientX: number, clientY: number): number {
-    const gl = this.gl;
     if (!this.n || !this.vao) return -1;
     this.resize();
+    const W = this.canvas.width;
+    const H = this.canvas.height;
+    const rect = this.canvas.getBoundingClientRect();
+    const x = Math.floor((clientX - rect.left) * (W / rect.width));
+    const y = Math.floor((rect.bottom - clientY) * (H / rect.height));
+    if (x < 0 || y < 0 || x >= W || y >= H) return -1;
+    const px = this.readIds(x, y, 1, 1);
+    return (px[0] | (px[1] << 8) | (px[2] << 16)) - 1;
+  }
+
+  /** Which element is in front at every place on the canvas, in CSS pixels (-1 for none). */
+  idMap(): (x: number, y: number) => number {
+    if (!this.n || !this.vao) return () => -1;
+    this.resize();
+    const W = this.canvas.width;
+    const H = this.canvas.height;
+    const px = this.readIds(0, 0, W, H);
+    const kx = W / this.canvas.clientWidth;
+    const ky = H / this.canvas.clientHeight;
+    return (cx, cy) => {
+      const x = Math.floor(cx * kx);
+      const y = H - 1 - Math.floor(cy * ky);
+      if (x < 0 || y < 0 || x >= W || y >= H) return -1;
+      const i = (y * W + x) * 4;
+      return (px[i] | (px[i + 1] << 8) | (px[i + 2] << 16)) - 1;
+    };
+  }
+
+  /** Draw every visible element in a colour that is its number, and read a part of that picture. */
+  private readIds(x: number, y: number, w: number, h: number): Uint8Array {
+    const gl = this.gl;
     const W = this.canvas.width;
     const H = this.canvas.height;
     if (!this.fbo || this.fboSize !== `${W}x${H}`) {
@@ -689,15 +749,10 @@ export class AtlasRenderer {
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this.rbD);
       this.fboSize = `${W}x${H}`;
     }
-    const rect = this.canvas.getBoundingClientRect();
-    const x = Math.floor((clientX - rect.left) * (W / rect.width));
-    const y = Math.floor((rect.bottom - clientY) * (H / rect.height));
-    if (x < 0 || y < 0 || x >= W || y >= H) return -1;
-
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
     gl.viewport(0, 0, W, H);
     gl.enable(gl.SCISSOR_TEST);
-    gl.scissor(x, y, 1, 1);
+    gl.scissor(x, y, w, h);
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
@@ -719,13 +774,12 @@ export class AtlasRenderer {
       gl.uniform3fv(this.pickProg.u.uColor, id);
       this.drawEl(i);
     }
-    const px = new Uint8Array(4);
-    gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const px = new Uint8Array(w * h * 4);
+    gl.readPixels(x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
     gl.disable(gl.SCISSOR_TEST);
     gl.bindVertexArray(null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    const k = px[0] | (px[1] << 8) | (px[2] << 16);
-    return k ? k - 1 : -1;
+    return px;
   }
 
   /** World point -> CSS pixel position inside the canvas, or null when behind the camera. */

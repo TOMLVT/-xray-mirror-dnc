@@ -137,6 +137,7 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
     </div>
     <div id="pin" class="pin" hidden><span></span></div>
     <div id="hoverTip" class="hover-tip" hidden></div>
+    <button id="splitHint" class="split-hint" type="button" hidden></button>
     <div id="loading" class="loading"><span id="loadingText">Loading atlas</span><div class="bar"><div id="loadingBar"></div></div></div>
     <div class="stage-nav" role="group" data-i18n-title="nav3d.group">
       <span class="nav-end" aria-hidden="true" data-i18n="nav3d.bottom">Feet</span>
@@ -211,6 +212,8 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
         </button>
       </div>
     </article>
+
+    <section id="splitCard" class="split-card" hidden></section>
 
     <section id="mirrorRef" class="mirror-ref" hidden>
       <h3><span data-i18n="insp.mirrorRef">In the X-ray mirror</span></h3>
@@ -423,6 +426,8 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
             <dt>/</dt><dd data-i18n="help.search">Find a structure</dd>
             <dt>F</dt><dd data-i18n="help.focus">Focus the selection</dd>
             <dt>I</dt><dd data-i18n="help.isolate">Isolate the selection</dd>
+            <dt>L</dt><dd data-i18n="help.layers">Take the selection apart into layers</dd>
+            <dt>[ ]</dt><dd data-i18n="help.layerStep">Previous or next layer</dd>
             <dt>H</dt><dd data-i18n="help.hide">Hide the selection</dd>
             <dt>A</dt><dd data-i18n="help.reset">Show everything, reset view</dd>
             <dt>X</dt><dd data-i18n="help.xray">Toggle X-ray</dd>
@@ -516,6 +521,24 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
               </div>
             </div>
           </section>
+          <section class="src-sex" data-src-sex="split">
+            <h3><button id="srcBtnSplit" class="src-toggle" type="button" aria-expanded="false" aria-controls="srcBodySplit">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4-8 4-8-4 8-4z"/><path d="M4 12l8 4 8-4M4 17l8 4 8-4"/></svg>
+              <span class="src-head"><span data-i18n="split.title"></span><small>OpenStax · Wikipedia</small></span>
+              <svg class="src-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+            </button></h3>
+            <div id="srcBodySplit" class="src-body" role="region" aria-labelledby="srcBtnSplit">
+              <div class="src-clip">
+                <p data-i18n="asrc.splitLead"></p>
+                <ul>
+                  <li><b><a href="https://openstax.org/books/anatomy-and-physiology-2e/pages/1-introduction" target="_blank" rel="noopener">OpenStax, Anatomy &amp; Physiology 2e</a></b><span class="src-by">Betts et al., OpenStax, Rice University, 2022</span><p data-i18n="asrc.openstax.d"></p></li>
+                  <li><b><a href="https://en.wikipedia.org/wiki/Bronchopulmonary_segment" target="_blank" rel="noopener">Bronchopulmonary segment</a></b><span class="src-by">Wikipedia · CC BY-SA 4.0</span><p data-i18n="asrc.bps.d"></p></li>
+                  <li><b><a href="https://en.wikipedia.org/wiki/Liver_segment" target="_blank" rel="noopener">Liver segment (Couinaud)</a></b><span class="src-by">Wikipedia · CC BY-SA 4.0</span><p data-i18n="asrc.couinaud.d"></p></li>
+                </ul>
+                <p class="src-acc"><strong data-i18n="asrc.acc.label"></strong> <span data-i18n="asrc.acc.split"></span></p>
+              </div>
+            </div>
+          </section>
           <section class="src-sex" data-src-sex="film">
             <h3><button id="srcBtnFilm" class="src-toggle" type="button" aria-expanded="false" aria-controls="srcBodyFilm">
               <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9l5 3-5 3z"/></svg>
@@ -552,6 +575,7 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
           <ul class="feat-list">
             <li><span class="feat-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg></span><div><b data-i18n="feat.rotate.t"></b><span data-i18n="feat.rotate.d"></span></div></li>
             <li><span class="feat-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg></span><div><b data-i18n="feat.layers.t"></b><span data-i18n="feat.layers.d"></span></div></li>
+            <li><span class="feat-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4-8 4-8-4 8-4z"/><path d="M4 12l8 4 8-4M4 17l8 4 8-4"/></svg></span><div><b data-i18n="feat.split.t"></b><span data-i18n="feat.split.d"></span></div></li>
             <li><span class="feat-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l7 17 2.5-7.5L21 11z"/></svg></span><div><b data-i18n="feat.identify.t"></b><span data-i18n="feat.identify.d"></span></div></li>
             <li><span class="feat-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12h16" stroke-dasharray="2 2"/></svg></span><div><b data-i18n="feat.sections.t"></b><span data-i18n="feat.sections.d"></span></div></li>
             <li><span class="feat-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17M5 8.5c2.5 1.2 11.5 1.2 14 0M5 15.5c2.5-1.2 11.5-1.2 14 0"/></svg></span><div><b data-i18n="feat.xray.t"></b><span data-i18n="feat.xray.d"></span></div></li>

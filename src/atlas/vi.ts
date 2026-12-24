@@ -567,6 +567,7 @@ export function viName(name: string, category?: string): ViName {
   }
   let complete = true;
   const sides: string[] = [];
+  const own: string[] = [];
   const parts: string[] = [];
   groups.forEach((g, gi) => {
     if (!g.length) return;
@@ -575,8 +576,13 @@ export function viName(name: string, category?: string): ViName {
     if (p.side) sides.push(p.side);
     let t = p.text;
     if (gi === muscleGroup && t && !HEAD_PREFIXES.some((h) => t === h || t.startsWith(h + " "))) t = `cơ ${t}`;
-    if (t) parts.push(t);
+    if (!t) return;
+    parts.push(t);
+    own.push(p.side);
   });
+  // "right branch of left artery": each side stays with its own noun, or the name would say the wrong one.
+  const mixed = new Set(sides).size > 1;
+  if (mixed) own.forEach((side, i) => side && (parts[i] += ` ${side}`));
   // "tooth" + "molar" -> "răng răng hàm": drop the repeated head word.
   let text = parts
     .join(" ")
@@ -584,6 +590,6 @@ export function viName(name: string, category?: string): ViName {
     .filter((w, i, all) => !(i > 0 && w === all[i - 1] && REPEATABLE.has(w)))
     .join(" ")
     .trim();
-  if (sides.length) text = `${text} ${sides[0]}`.trim();
+  if (sides.length && !mixed) text = `${text} ${sides[0]}`.trim();
   return { text: text.charAt(0).toUpperCase() + text.slice(1), complete: complete && text.length > 0 };
 }

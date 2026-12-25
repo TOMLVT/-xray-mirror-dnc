@@ -20,6 +20,7 @@ import {
   rotateCloneBy,
   selectClone,
   setHoverClone,
+  setStagePointer,
 } from "./clones";
 import { clearSelection, select, unmark, visibleBox } from "./selection";
 import { openSplit, splitBack, splitReady } from "./splitMode";
@@ -101,6 +102,7 @@ export function bindStage(): void {
     updateSlideRange();
   });
   canvas.addEventListener("pointermove", (e) => {
+    setStagePointer({ x: e.clientX, y: e.clientY });
     if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pinch && pointers.size >= 2) {
       const s = pinchState();
@@ -196,6 +198,7 @@ export function bindStage(): void {
     );
   });
   canvas.addEventListener("pointerleave", () => {
+    setStagePointer(null);
     clearTimeout(hoverTimer);
     hoverTimer = 0;
     clearTimeout(splitTimer);

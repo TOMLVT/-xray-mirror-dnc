@@ -37,6 +37,12 @@ let clipboard: CloneClipboard | null = null;
 let pasteCount = 0;
 let pickedCloneId: string | null = null;
 let hoveredCloneId: string | null = null;
+/** Last pointer position inside the 3D canvas (for Figma-style Ctrl+V at cursor / current view). */
+let lastStagePointer: { x: number; y: number } | null = null;
+
+export function setStagePointer(pt: { x: number; y: number } | null): void {
+  lastStagePointer = pt;
+}
 /** Rendered clone list matching `state.renderer.extras` indices. */
 let renderedClones: { clone: StageClone; rawBox: number[]; model: Float32Array }[] = [];
 
@@ -489,43 +495,87 @@ export function copyStructure(conceptId?: string, fromClone?: StageClone | null)
   return true;
 }
 
-/** Choose a clean non-overlapping world position beside the body (or beside `origin`). */
+/** Choose a clean non-overlapping world position inside the user's current view (or under cursor if empty). */
 function defaultPastePosition(concept: string, origin?: readonly [number, number, number]): [number, number, number] {
   const a = state.atlas!;
   const ci = a.findById(concept);
   const b = ci >= 0 ? a.bbox(a.concepts[ci].el) : null;
-  const body = a.index.bbox;
-  const bodyW = Math.max(0.2, body[3] - body[0]);
   const partW = b ? Math.max(0.06, Math.hypot(b[3] - b[0], b[5] - b[2])) : 0.12;
   const { right, up } = cameraBasis(state.renderer.camera.yaw, state.renderer.camera.pitch);
-
-  const base: [number, number, number] = origin
-    ? [origin[0], origin[1], origin[2]]
-    : b
-      ? [(body[0] + body[3]) / 2, (b[1] + b[4]) / 2, (body[2] + body[5]) / 2]
-      : [...state.renderer.camera.target];
-
-  const baseShift = origin ? partW * 1.15 : bodyW * 0.65 + partW * 0.6;
-  const step = Math.max(partW * 0.9, 0.14);
   const existing = stageClones();
+  const minGap = Math.max(partW * 0.85, state.renderer.worldPerPixel() * 110);
 
-  // Try spots stepping outward to the right, then left, alternating slightly vertically if crowded.
-  for (let i = 0; i < 24; i++) {
-    const side = i % 2 === 0 ? 1 : -1;
-    const ring = Math.floor(i / 2);
-    const dist = baseShift + ring * step;
-    const vOff = (ring % 3 === 1 ? 0.08 : ring % 3 === 2 ? -0.08 : 0);
-    const cand: [number, number, number] = [
-      base[0] + right[0] * dist * side + up[0] * vOff,
-      base[1] + right[1] * dist * side + up[1] * vOff,
-      base[2] + right[2] * dist * side + up[2] * vOff,
-    ];
-    const crowded = existing.some((c) => Math.hypot(c.pos[0] - cand[0], c.pos[1] - cand[1], c.pos[2] - cand[2]) < step * 0.65);
-    if (!crowded) return cand;
+  const isCrowded = (cand: readonly [number, number, number]): boolean =>
+    existing.some((c) => Math.hypot(c.pos[0] - cand[0], c.pos[1] - cand[1], c.pos[2] - cand[2]) < minGap);
+
+  // 1. If duplicating an existing clone, place cleanly beside that clone in screen space.
+  if (origin) {
+    const step = Math.max(partW * 1.15, state.renderer.worldPerPixel() * 140);
+    for (let i = 0; i < 16; i++) {
+      const side = i % 2 === 0 ? 1 : -1;
+      const ring = Math.floor(i / 2) + 1;
+      const dist = ring * step;
+      const cand: [number, number, number] = [
+        origin[0] + right[0] * dist * side,
+        origin[1] + right[1] * dist * side,
+        origin[2] + right[2] * dist * side,
+      ];
+      if (!isCrowded(cand)) return cand;
+    }
+    return [origin[0] + right[0] * step, origin[1] + right[1] * step, origin[2] + right[2] * step];
   }
+
+  // 2. If the pointer is currently over empty space on the canvas, paste right at the pointer (Figma-style).
+  if (lastStagePointer) {
+    const hit = state.renderer.pickHit(lastStagePointer.x, lastStagePointer.y);
+    const onCard = cloneAtScreen(lastStagePointer.x, lastStagePointer.y);
+    if (!hit && !onCard) {
+      const atCursor = state.renderer.screenToFocalWorld(lastStagePointer.x, lastStagePointer.y);
+      if (!isCrowded(atCursor)) return atCursor;
+    }
+  }
+
+  // 3. Otherwise search around the current viewport centre (camera.target) on the screen plane,
+  //    picking the first open spot that does not overlap the body or existing clones.
+  const canvas = state.renderer.canvas;
+  const rect = canvas.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  const stepPx = Math.min(Math.max(130, rect.width * 0.16), 220);
+  const offsetsPx: [number, number][] = [
+    [0, 0],
+    [stepPx, 0],
+    [-stepPx, 0],
+    [0, -stepPx * 0.75],
+    [0, stepPx * 0.75],
+    [stepPx, -stepPx * 0.75],
+    [-stepPx, -stepPx * 0.75],
+    [stepPx, stepPx * 0.75],
+    [-stepPx, stepPx * 0.75],
+    [stepPx * 1.8, 0],
+    [-stepPx * 1.8, 0],
+  ];
+
+  for (const [ox, oy] of offsetsPx) {
+    const sx = cx + ox;
+    const sy = cy + oy;
+    if (sx < rect.left + 64 || sx > rect.right - 64 || sy < rect.top + 64 || sy > rect.bottom - 64) continue;
+    const hit = state.renderer.pickHit(sx, sy);
+    if (hit || cloneAtScreen(sx, sy)) continue;
+    const cand = state.renderer.screenToFocalWorld(sx, sy);
+    if (!isCrowded(cand)) return cand;
+  }
+
+  // Fallback: directly at the current viewport centre with a small stagger so repeated pastes stay visible.
   pasteCount++;
-  const d = baseShift + pasteCount * 0.12;
-  return [base[0] + right[0] * d, base[1] + right[1] * d, base[2] + right[2] * d];
+  const s = state.renderer.worldPerPixel();
+  const shift = ((pasteCount - 1) % 5) * 28 * s;
+  const t = state.renderer.camera.target;
+  return [
+    t[0] + (right[0] - up[0]) * shift,
+    t[1] + (right[1] - up[1]) * shift,
+    t[2] + (right[2] - up[2]) * shift,
+  ];
 }
 
 /** Paste the copied structure at a screen coordinate (right-click) or into an empty spot beside the body (Ctrl+V). */

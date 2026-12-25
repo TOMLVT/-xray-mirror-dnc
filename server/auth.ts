@@ -6,6 +6,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { recordLoginLog, resolveDatabaseUrl } from "./db.js";
 
 /**
  * Same-origin browser authentication for X-Ray Mirror.
@@ -30,6 +31,7 @@ export interface AuthEnv {
   scope: string;
   cookieKey: string;
   mydncApiUrl: string;
+  databaseUrl?: string;
 }
 
 export interface AuthUser {
@@ -144,6 +146,7 @@ export function resolveAuthEnv(env: Record<string, string | undefined> = process
       `${clientId}:${clientSecret}`,
     ),
     mydncApiUrl: (firstString(env.MYDNC_API_URL, env.VITE_API_BACKEND_URL) || DEFAULT_MYDNC_API_URL).replace(/\/+$/, ""),
+    databaseUrl: resolveDatabaseUrl(env),
   };
 }
 
@@ -768,7 +771,41 @@ async function handleExchange(req: RequestWithBody, res: ServerResponse, env: Au
   else clearCookie(req, res, SESSION_COOKIE);
   clearCookie(req, res, GUEST_COOKIE);
   const expiresIn = writeAccessAndProfile(req, res, env, origin, tokens.access_token, tokens.expires_in, user);
+  void recordLoginLog(
+    {
+      userId: user.id,
+      email: user.email,
+      fullName: user.fullName,
+      provider: user.provider,
+      event: "login_sso",
+      ipAddress: clientIp(req),
+      userAgent: reqHeader(req, "user-agent").slice(0, 240),
+    },
+    env.databaseUrl,
+  );
   sendJson(res, 200, { status: "success", data: { user, expires_in: expiresIn } });
+}
+
+function reqHeader(req: IncomingMessage, name: string): string {
+  const v = req.headers[name.toLowerCase()];
+  return Array.isArray(v) ? (v[0] ?? "") : (v ?? "");
+}
+
+function clientIp(req: IncomingMessage): string {
+  const fwd = reqHeader(req, "x-forwarded-for");
+  if (fwd) return fwd.split(",")[0].trim();
+  return req.socket?.remoteAddress ?? "";
+}
+
+/** Read the currently authenticated user from sealed HttpOnly session cookies (no network calls). */
+export function readAuthenticatedUser(req: IncomingMessage, env: AuthEnv = authEnvFromProcess()): AuthUser | null {
+  const origin = requestBodyOrigin(req);
+  const cookies = parseCookies(req);
+  const guest = open<GuestValue>(env, cookies[GUEST_COOKIE], "guest");
+  if (guest && guest.origin === origin) return guest.user;
+  const profile = open<ProfileValue>(env, cookies[PROFILE_COOKIE], "profile");
+  if (profile && profile.origin === origin) return profile.user;
+  return null;
 }
 
 async function handleSession(req: IncomingMessage, res: ServerResponse, env: AuthEnv): Promise<void> {
@@ -815,7 +852,21 @@ async function handleRefresh(req: RequestWithBody, res: ServerResponse, env: Aut
 function handleLogout(req: IncomingMessage, res: ServerResponse, env: AuthEnv): void {
   assertPortalPost(req);
   assertSameOrigin(req);
-  void env;
+  const existing = readAuthenticatedUser(req, env);
+  if (existing) {
+    void recordLoginLog(
+      {
+        userId: existing.id,
+        email: existing.email,
+        fullName: existing.fullName,
+        provider: existing.provider,
+        event: "logout",
+        ipAddress: clientIp(req),
+        userAgent: reqHeader(req, "user-agent").slice(0, 240),
+      },
+      env.databaseUrl,
+    );
+  }
   clearSessionCookies(req, res);
   res.statusCode = 204;
   res.end();
@@ -864,6 +915,18 @@ async function handleGuestLogin(req: RequestWithBody, res: ServerResponse, env: 
     ...(token ? { token } : {}),
   };
   writeCookie(req, res, GUEST_COOKIE, seal(env, value), WEEK_MS);
+  void recordLoginLog(
+    {
+      userId: guestUser.id,
+      email: guestUser.email,
+      fullName: guestUser.fullName,
+      provider: "guest",
+      event: "login_guest",
+      ipAddress: clientIp(req),
+      userAgent: reqHeader(req, "user-agent").slice(0, 240),
+    },
+    env.databaseUrl,
+  );
   sendJson(res, 200, {
     status: "success",
     data: { user: guestUser, expires_in: Math.floor(WEEK_MS / 1000) },
@@ -893,6 +956,18 @@ async function handleGuestRegister(req: RequestWithBody, res: ServerResponse, en
   });
   const payload = assertPortalSuccess(result, "Đăng ký tài khoản khách thất bại. Vui lòng thử lại.");
   const data = asRecord(payload.data) ?? {};
+  void recordLoginLog(
+    {
+      userId: email.trim().toLowerCase(),
+      email: email.trim().toLowerCase(),
+      fullName,
+      provider: "guest",
+      event: "register_guest",
+      ipAddress: clientIp(req),
+      userAgent: reqHeader(req, "user-agent").slice(0, 240),
+    },
+    env.databaseUrl,
+  );
   sendJson(res, 200, {
     success: true,
     message: firstString(payload.message, "Đăng ký tài khoản khách thành công."),

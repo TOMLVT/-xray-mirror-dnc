@@ -2,6 +2,7 @@
 
 import type { Locale } from "@/types/common.types";
 import type { TreeKind } from "../data/model";
+import { goHome } from "../practice/controller";
 import { bindPractice } from "../practice/workspace";
 import { explainWithAi } from "../ui/aiExplain";
 import { currentTheme, setThemePref } from "../ui/appearance";
@@ -10,15 +11,14 @@ import { applyVisibility } from "../ui/layers";
 import { quiz, quizFinish, quizNext, quizReset, quizStart } from "../ui/quiz";
 import { bindSearch } from "../ui/search";
 import { bindSettings, openSettings, showSettingsSection, toggleSources } from "../ui/settingsDialog";
-import { currentSex, setSex } from "../ui/sexSwitch";
-import { closeDrawers, openDrawer, openSidePage, setSideMini, toggleSideMini } from "../ui/sidebar";
+import { closeDrawers, openDrawer, openSidePage, setSideMini, sideTab, toggleSideMini } from "../ui/sidebar";
 import { revealInTree, setTreeKind, treeKey } from "../ui/tree";
 import { isolateSelection } from "../viewer/isolation";
 import type { ViewName } from "../viewer/renderer";
 import { planeHeight, type PlaneKind, planeKind, setPlane, updatePlane } from "../viewer/sections";
 import { paintMark, toggleFocus } from "../viewer/selection";
 import { openSplit, toggleSplit, updateSplitHint } from "../viewer/splitMode";
-import { resetAll, setFilm, setXray } from "../viewer/viewStyle";
+import { resetAll } from "../viewer/viewStyle";
 import { bindZoom } from "../viewer/zoom";
 import { bindHashChange } from "./address";
 import { $, $$ } from "./dom";
@@ -29,20 +29,11 @@ import { state } from "./state";
 import { MINI_KEY, store } from "./storage";
 
 export function bindUI(): void {
-  // Exactly one is on; male is the default, so switching female off returns to it.
-  $("#sexMale").addEventListener("click", () => setSex("male"));
-  $("#sexFemale").addEventListener("click", () => setSex(currentSex === "female" ? "male" : "female"));
   $("#modeExplore").addEventListener("click", () => setMode("explore"));
   $("#modeQuiz").addEventListener("click", () => setMode("quiz"));
   $("#modeFilm").addEventListener("click", () => openFilms());
   for (const b of $$("[data-view]")) b.addEventListener("click", () => state.renderer.view(b.dataset.view as ViewName));
   $("#btnReset").addEventListener("click", resetAll);
-  $("#btnBasic").addEventListener("click", () => {
-    setXray(false);
-    setFilm(false);
-  });
-  $("#btnXray").addEventListener("click", () => setXray(!state.renderer.xray));
-  $("#btnFilm").addEventListener("click", () => setFilm(state.renderer.style !== "film"));
   bindSettings();
   $("#statusLab").addEventListener("click", () => openSettings("about"));
   $("#orientSources").addEventListener("click", () => {
@@ -68,7 +59,13 @@ export function bindUI(): void {
   $("#btnInfo").addEventListener("click", () => ($("#app").dataset.right === "open" ? closeDrawers() : openDrawer("right")));
   $("#scrim").addEventListener("click", closeDrawers);
 
-  for (const b of $$(".side-item")) b.addEventListener("click", () => openSidePage(b.dataset.tab!));
+  for (const b of $$(".side-item")) {
+    b.addEventListener("click", () => {
+      const tab = b.dataset.tab!;
+      if (tab === "practice" && state.file && sideTab === "practice") goHome();
+      else openSidePage(tab);
+    });
+  }
   $("#sideToggle").addEventListener("click", toggleSideMini);
   window.matchMedia("(max-width: 900px)").addEventListener("change", (e) => setSideMini(!e.matches && store.get(MINI_KEY) === "1", false));
   $("#tree").addEventListener("keydown", treeKey);

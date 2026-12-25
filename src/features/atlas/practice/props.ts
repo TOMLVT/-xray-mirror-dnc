@@ -2,9 +2,7 @@
 
 import { $, el } from "../app/dom";
 import { state, tr } from "../app/state";
-import { planeKind, type PlaneKind, setPlane } from "../viewer/sections";
 import { saveImage } from "../viewer/saveImage";
-import { openMenu } from "../ui/menu";
 import { setFilm, setXray } from "../viewer/viewStyle";
 import type { ViewName } from "../viewer/renderer";
 import { board } from "../board/board";
@@ -22,7 +20,6 @@ export const setLook = (look: "basic" | "xray" | "film"): void => {
 export const currentLook = (): "basic" | "xray" | "film" => (state.renderer.style === "film" ? "film" : state.renderer.xray ? "xray" : "basic");
 
 const VIEWS: [ViewName, string][] = [["front", "A"], ["back", "P"], ["left", "L"], ["right", "R"]];
-const PLANES: PlaneKind[] = ["axial", "coronal", "sagittal"];
 
 export function section(title: string, add: { label: string; run: (at: HTMLElement) => void } | null, body: (Node | null)[]): HTMLElement {
   const plus = add && el("button", { type: "button", class: "mini-btn", title: add.label, "aria-label": add.label, html: icon("plus") });
@@ -98,35 +95,9 @@ export function syncProps(): void {
     views.appendChild(el("button", { type: "button", title: tr(`view.${v}Title`), onclick: () => state.renderer.view(v) }, [el("b", { text: letter }), el("small", { text: tr(`view.${v}`) })]));
   }
 
-  const kind = planeKind();
-  let cut: Node | null = null;
-  if (kind !== "none") {
-    const real = $<HTMLInputElement>("#planePos");
-    const slide = el("input", { type: "range", id: "propPlane", min: "0", max: "1000", "aria-label": tr("sections.position") });
-    slide.value = real.value;
-    slide.addEventListener("input", () => {
-      real.value = slide.value;
-      real.dispatchEvent(new Event("input"));
-    });
-    cut = el("div", { class: "cut-prop" }, [
-      el("div", { class: "cut-row" }, [
-        el("span", { text: tr(`sections.${kind}`) }),
-        el("b", { id: "propPlaneVal", text: $("#planePosVal").textContent ?? "" }),
-        el("button", { type: "button", class: "mini-btn", title: tr("sections.none"), "aria-label": tr("sections.none"), html: icon("close"), onclick: () => setPlane("none") }),
-      ]),
-      slide,
-    ]);
-  }
   box.replaceChildren(
     bodySection(),
     lookSection(),
     section(tr("view.from"), null, [views]),
-    section(
-      tr("tab.sections"),
-      { label: tr("practice.cutAdd"), run: (at) => openMenu(at, PLANES.map((p) => ({ label: tr(`sections.${p as "axial"}`), checked: p === kind, run: () => setPlane(p) })), true) },
-      [cut],
-    ),
-    ...marksSections(tr("practice.notesNone"), tr("practice.labelsNone")),
-    exportSection(),
   );
 }

@@ -48,10 +48,10 @@ dialog.confirm { width: min(400px, 92vw); padding: 20px; border-radius: 13px; }
 
 /* ---------- the list of files: whole width, no right panel ---------- */
 .home-stage, .home-head, .file-tools, .file-chip { display: none; }
-#app[data-home] { grid-template-columns: var(--side-col) minmax(0, 1fr) auto; grid-template-areas: "head home tools" "side stage stage" "status status status"; }
-#app[data-home] .inspector, #app[data-home] #inspResizer, #app[data-home] #btnShare, #app[data-home] #docMenu, #app[data-home] #btnInfo, #app:not([data-file]) #btnPresent { display: none; }
+#app[data-home] { grid-template-columns: var(--side-col) minmax(0, 1fr) auto; grid-template-areas: "head home tools" "side stage stage"; }
+#app[data-home] .inspector, #app[data-home] #inspResizer, #app[data-home] #sideResizer, #app[data-home] #btnShare, #app[data-home] #docMenu, #app[data-home] #docBack, #app[data-home] #btnInfo, #app:not([data-file]) #btnPresent { display: none; }
 /* no rail of icons here, so the sidebar does not fold either: the way to the model is in its page */
-#app[data-home] { --rail: 0px; --side-mini: var(--side-cur); }
+#app[data-home] { --rail: 0px; --side-cur: 300px; --side-mini: var(--side-cur); }
 #app[data-home] :is(.side-menu, .side-toggle) { display: none; }
 #app[data-home] .side-page { visibility: visible; transition: none; }
 @media (min-width: 901px) { #app[data-home] .brand { width: auto; padding-left: 16px; } }
@@ -326,7 +326,7 @@ dialog.confirm { width: min(400px, 92vw); padding: 20px; border-radius: 13px; }
 .note-write .send svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 
 @media (max-width: 900px) {
-  #app[data-home] { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "stage" "status"; }
+  #app[data-home] { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "stage"; }
   #app[data-home] .search { display: none; }
   #app[data-home] .tools { --h: 36px; gap: 8px; padding: 0; }
   #app[data-home] .tool-group { padding: 0 2px; }
@@ -338,4 +338,39 @@ dialog.confirm { width: min(400px, 92vw); padding: 20px; border-radius: 13px; }
   #app:not([data-home]) #themeToggle { display: none; } /* also in the settings */
   .doc-sub { display: none; }
   #app.side-mini:not(.ui-hidden) .file-chip { display: none !important; }
+}
+
+
+.home-back-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--bone);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+.home-back-btn svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+.home-back-btn:hover {
+  border-color: var(--film);
+  color: var(--film);
+  background: color-mix(in srgb, var(--film) 8%, var(--panel));
 }

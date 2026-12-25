@@ -11,6 +11,7 @@ import { nameDocument, renderPracticePane } from "../practice/panel";
 import { syncProps } from "../practice/props";
 import { renderToolbar } from "../practice/workspace";
 import { applyThemeLabel } from "../ui/appearance";
+import { renderCommentsPanel } from "../ui/comments";
 import { showInspector } from "../ui/inspector";
 import { applyVisibility, buildLayers } from "../ui/layers";
 import { quizAsk } from "../ui/quiz";
@@ -59,6 +60,7 @@ export function applyI18n(): void {
     renderPracticePane();
     renderMarks();
     syncProps();
+    renderCommentsPanel();
     paintInBody(false);
     renderHome();
   }

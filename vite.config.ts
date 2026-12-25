@@ -3,7 +3,9 @@ import { loadEnv, type Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 import { createAiMiddleware, type AiProxyEnv } from "./server/ai";
 import { handleAtlasExplain } from "./server/atlasAi";
+import { createAtlasDataMiddleware } from "./server/atlasData";
 import { createBrowserAuthMiddleware, resolveAuthEnv } from "./server/auth";
+import { resolveDatabaseUrl } from "./server/db";
 
 const DEFAULT_BASE_URL = "https://llm.ttpmsandbox.us.kg/v1";
 const DEFAULT_MODEL = "dnc-llm";
@@ -26,7 +28,9 @@ export default defineConfig(({ mode }) => {
     analyzeMiddleware(req, res, next);
   };
 
-  const authMiddleware = createBrowserAuthMiddleware(resolveAuthEnv(env));
+  const authEnv = resolveAuthEnv(env);
+  const authMiddleware = createBrowserAuthMiddleware(authEnv);
+  const atlasDataMiddleware = createAtlasDataMiddleware(authEnv, resolveDatabaseUrl(env));
   // /callback and /login are the same public URLs as on Vercel (rewrites there).
   const cleanPageUrls = (req: { url?: string }, _res: unknown, next: () => void) => {
     const [path, query = ""] = (req.url ?? "").split("?");
@@ -40,10 +44,12 @@ export default defineConfig(({ mode }) => {
     configureServer(server) {
       server.middlewares.use(cleanPageUrls);
       server.middlewares.use(authMiddleware);
+      server.middlewares.use(atlasDataMiddleware);
     },
     configurePreviewServer(server) {
       server.middlewares.use(cleanPageUrls);
       server.middlewares.use(authMiddleware);
+      server.middlewares.use(atlasDataMiddleware);
     },
   };
   const aiProxyPlugin: Plugin = {

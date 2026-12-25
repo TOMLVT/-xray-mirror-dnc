@@ -60,13 +60,13 @@ svg { flex: none; }
   height: 100dvh;
   display: grid;
   /* --side-cur: the left sidebar's live width (dragged value or the default); the top bar lines up with it too */
-  --side-cur: var(--side-w, 340px);
+  --side-cur: var(--side-w, 360px);
   --rail: 68px;
   --side-mini: var(--rail); /* folded down to the icons */
   --side-col: var(--side-cur);
   grid-template-columns: var(--side-col) minmax(0, 1fr) var(--insp-w, 350px);
-  grid-template-rows: 56px minmax(0, 1fr) 26px;
-  grid-template-areas: "head stage tools" "side stage insp" "status status status";
+  grid-template-rows: 56px minmax(0, 1fr);
+  grid-template-areas: "head stage tools" "side stage insp";
 }
 
 /* ---------- head of the sidebar, head of the right panel ---------- */
@@ -76,11 +76,15 @@ svg { flex: none; }
   grid-area: head; position: relative; z-index: 6; width: var(--side-cur); min-width: 0; overflow: clip;
   display: flex; align-items: center; background: var(--panel); border-right: 1px solid var(--line);
 }
-.brand { flex: none; width: var(--rail); display: flex; justify-content: center; }
+.brand { flex: none; width: var(--rail); display: flex; justify-content: center; cursor: pointer; transition: opacity 0.14s ease, transform 0.14s ease; }
+.brand:hover { opacity: 0.82; }
+.brand:active { transform: scale(0.95); }
 .brand img { width: 34px; height: 36px; object-fit: contain; }
 .doc { flex: 1; min-width: 0; padding-left: 12px; line-height: 1.25; }
 .doc-line { display: flex; align-items: center; gap: 2px; min-width: 0; }
-.doc-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
+.doc-back { margin-left: -6px; margin-right: 2px; color: var(--muted); }
+.doc-back:hover { color: var(--bone); }
+.doc-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 500; }
 .doc-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
 .icon-btn.square.side-toggle { flex: none; margin: 0 8px 0 4px; border: 0; }
 .icon-btn.square.side-toggle svg { width: 18px; height: 18px; }
@@ -124,17 +128,18 @@ svg { flex: none; }
 .seg:not(.lang):not(.full) button:not(.on):hover { color: var(--bone); }
 
 .tools {
-  grid-area: tools; position: relative; z-index: 7; display: flex; align-items: center; gap: 4px; min-width: 0; padding: 0 12px;
+  grid-area: tools; position: relative; z-index: 7; display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; padding: 0 12px;
   background: var(--panel); border-left: 1px solid var(--line);
 }
-.tools .auth-slot { margin-right: auto; }
+.tools .auth-slot { order: 1; margin-left: 4px; }
 .tool-group { display: contents; }
 @media (min-width: 901px) {
-  /* beside the model there is room for the picture only; the name is in the menu under it */
-  #app:not([data-home]) .xr-account-text { display: none; }
-  #app:not([data-home]) .xr-account-btn { padding: 2px 6px 2px 2px; border-color: transparent; background: none; }
-  .xr-account-menu { right: auto; left: 0; }
-  #app[data-home] .xr-account-menu { left: auto; right: 0; }
+  /* beside the model show only the circular avatar at the far right; clicking it opens the account menu */
+  #app:not([data-home]) :is(.xr-account-text, .xr-account-caret) { display: none; }
+  #app:not([data-home]) .xr-account-btn { display: block; min-height: 0; max-width: none; padding: 0; border: 0; border-radius: 50%; background: none; }
+  #app:not([data-home]) .xr-account-btn .xr-avatar { box-shadow: 0 0 0 1px color-mix(in srgb, var(--bone) 14%, transparent); transition: box-shadow 0.14s ease; }
+  #app:not([data-home]) .xr-account-btn:is(:hover, [aria-expanded="true"]) .xr-avatar { box-shadow: 0 0 0 3px color-mix(in srgb, var(--bone) 11%, transparent); }
+  .xr-account-menu { left: auto; right: 0; }
   .search {
     grid-area: side; align-self: start; z-index: 6; max-width: none; min-width: 0;
     width: calc(var(--side-cur) - var(--rail) - 25px); margin: 0 0 0 calc(var(--rail) + 12px);
@@ -187,7 +192,7 @@ svg { flex: none; }
 /* folded down to the icons */
 #app.side-mini .sidebar, #app.side-mini .top-left { width: var(--side-mini); }
 #app.side-mini .side-page { visibility: hidden; transition: visibility 0s linear 0.4s; }
-@media (min-width: 901px) { #app[data-catalog] { --side-cur: max(var(--side-w, 340px), 372px); } } /* the table of the library */
+@media (min-width: 901px) { #app[data-catalog] { --side-cur: max(var(--side-w, 270px), 372px); } } /* the table of the library */
 #app.side-roomy { --side-col: var(--side-mini); }
 #app.side-roomy .side-resizer { display: none; }
 /* While it folds, the 3D view and all that lies over it shift by half the difference: the body stays in the middle of
@@ -454,7 +459,7 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--film); }
 .missed button { border: 0; background: none; padding: 2px 0; color: var(--film); text-align: left; }
 
 /* ---------- status bar ---------- */
-.statusbar { grid-area: status; display: flex; align-items: center; gap: 14px; padding: 0 14px; background: var(--panel); border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.statusbar { display: none; }
 .statusbar .attr { margin-left: auto; overflow: hidden; text-overflow: ellipsis; }
 .text-btn { border: 0; background: none; padding: 0; color: var(--film); text-decoration: underline; text-underline-offset: 2px; font-size: inherit; }
 .lab-credit { color: var(--muted); text-decoration: none; white-space: nowrap; }
@@ -491,10 +496,10 @@ dialog::backdrop { background: rgba(8, 10, 14, 0.6); }
   .hide-mid { display: none; }
 }
 @media (max-width: 1150px) {
-  #app { --side-cur: var(--side-w, 300px); grid-template-columns: var(--side-col) minmax(0, 1fr) var(--insp-w, 300px); }
+  #app { --side-cur: var(--side-w, 260px); grid-template-columns: var(--side-col) minmax(0, 1fr) var(--insp-w, 300px); }
 }
 @media (max-width: 900px) {
-  #app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) 26px; grid-template-areas: "top" "stage" "status"; }
+  #app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "top" "stage"; }
   .topbar {
     grid-area: top; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; background: var(--panel); border-bottom: 1px solid var(--line);
     padding: 8px max(10px, env(safe-area-inset-right)) 8px max(10px, env(safe-area-inset-left));

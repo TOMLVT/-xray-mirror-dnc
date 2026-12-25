@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { mirrorNameVi } from "@/utils/mirrorLink";
 import { Atlas, type AtlasIndex } from "@/features/atlas/data/model";
 import { bendLinks, curve, pointOn, type Rect } from "@/features/atlas/split/curves";
+import { bestPorts, cardRect, cubicFlowPath, nearestPort, portPoint, spreadFlowLabels } from "@/features/atlas/split/flows";
 import { DARK, LIT, TIED, darken, shades, towards } from "@/features/atlas/split/hover";
 import { layoutLayers, outline, placeNames, routeLinks, spreadLabels, stackLayers, type Area, type Box, type Outline } from "@/features/atlas/split/layout";
 import { LINKS } from "@/features/atlas/split/links";
@@ -283,5 +284,42 @@ describe("arrows between layers lying anywhere", () => {
     const [p, q] = links.map((l, i) => pointOn(curve(layers[l.from], layers[l.to], bends[i].bow), 0.5));
     expect(Math.abs(p[1] - q[1])).toBeGreaterThan(22);
     expect(bendLinks([at(204, 303), layers[1]], [null, null], links, room, bends)).toEqual(bends);
+  });
+});
+
+describe("Figma-style card flows", () => {
+  const c1 = cardRect(40, 80, 220, 260);
+  const c2 = cardRect(280, 80, 460, 260);
+  const c3 = cardRect(520, 80, 700, 260);
+  const c4 = cardRect(40, 320, 220, 500);
+
+  it("connects adjacent horizontal cards right-to-left and non-adjacent same-row cards via bottom arc", () => {
+    expect(bestPorts(c1, c2)).toEqual({ fromPort: "right", toPort: "left" });
+    expect(bestPorts(c2, c1)).toEqual({ fromPort: "left", toPort: "right" });
+    expect(bestPorts(c1, c3)).toEqual({ fromPort: "bottom", toPort: "bottom" });
+    expect(bestPorts(c1, c4)).toEqual({ fromPort: "bottom", toPort: "top" });
+  });
+
+  it("respects fixed user-chosen ports and snaps to the nearest card edge port", () => {
+    expect(bestPorts(c1, c2, "top", "bottom")).toEqual({ fromPort: "top", toPort: "bottom" });
+    expect(nearestPort(c2, 275, 170).side).toBe("left");
+    expect(nearestPort(c2, 370, 72).side).toBe("top");
+  });
+
+  it("produces valid cubic Bezier path, arrowhead, and spreads overlapping flow labels", () => {
+    const a = portPoint(c1, "right");
+    const b = portPoint(c2, "left");
+    const flow = cubicFlowPath(a, "right", b, "left");
+    expect(flow.line).toMatch(/^M220\.0 170\.0C/);
+    expect(flow.head).toMatch(/^M280\.0 170\.0L/);
+    expect(flow.mid[0]).toBeCloseTo(250, 0);
+    expect(flow.mid[1]).toBeCloseTo(170, 0);
+
+    const spread = spreadFlowLabels(
+      [[250, 170], [250, 170]],
+      [{ w: 120, h: 24 }, { w: 120, h: 24 }],
+      [10, 60, 800, 560],
+    );
+    expect(Math.abs(spread[0][1] - spread[1][1])).toBeGreaterThanOrEqual(24);
   });
 });

@@ -4,6 +4,7 @@ import { resumeBoard, suspendBoard } from "../board/board";
 import { nameDocument } from "../practice/panel";
 import { renderHome } from "../practice/home";
 import { setTool } from "../practice/tools";
+import { setCommentsOpen } from "../ui/comments";
 import { showInspector } from "../ui/inspector";
 import { quiz, quizReset, quizXray } from "../ui/quiz";
 import { closeDrawers, openDrawer, showTab, sideTab } from "../ui/sidebar";
@@ -30,6 +31,7 @@ export function setMode(m: Mode): void {
   // The list of files only lies over the model; the other pages use it.
   if (m !== "explore" && m !== "home") state.split.close(false);
   if (m !== "explore") {
+    setCommentsOpen(false);
     setTool("select");
     suspendBoard();
   }

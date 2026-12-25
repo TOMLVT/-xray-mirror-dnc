@@ -4,6 +4,7 @@
  */
 
 import { $, cssColor } from "../app/dom";
+import { logAtlasAction } from "../app/actionLog";
 import { hashParams, writeHash } from "../app/address";
 import { loadSource } from "../app/loading";
 import { setMode } from "../app/modes";
@@ -17,6 +18,7 @@ import { DEFAULT_BY_SEX, DEFAULT_SOURCE, type Sex, sourceById } from "../data/lo
 import type { AtlasSession } from "../data/session";
 import { quiz } from "../ui/quiz";
 import { applyVisibility } from "../ui/layers";
+import { renderCommentPins, renderCommentsPanel, syncCommentsBadge } from "../ui/comments";
 import { showInspector } from "../ui/inspector";
 import { openSidePage, showSidePage, showTab, sideTab } from "../ui/sidebar";
 import { markTree } from "../ui/tree";
@@ -114,6 +116,7 @@ export function showFile(f: PracticeFile): void {
   histories = new Map();
   state.file = f;
   f.viewed = Date.now();
+  logAtlasAction("practice_open", "practice_file", f.id, { name: f.name, source: f.source });
   $("#app").dataset.file = "";
   if (state.mode !== "explore") setMode("explore");
   showPage();
@@ -248,6 +251,9 @@ function showPage(glide = false): void {
   renderMarks();
   renderPracticePane();
   syncProps();
+  renderCommentPins();
+  renderCommentsPanel();
+  syncCommentsBadge();
 }
 
 // ---- keeping ----
@@ -291,6 +297,9 @@ export function marksChanged(): void {
   renderMarks();
   renderPracticePane();
   syncProps();
+  renderCommentPins();
+  renderCommentsPanel();
+  syncCommentsBadge();
 }
 
 /** Another tab has written files; while this one is out of use it follows. */
@@ -429,7 +438,7 @@ const names = (): string[] => practiceStore.all().filter((f) => !f.trashed).map(
 /** `blank`: starting with a board instead of the model. */
 export function createFile(sex: Sex, blank = false): void {
   const f = newFile(practiceStore.owner, freeName(tr("practice.untitled"), names()), DEFAULT_BY_SEX[sex], tr("practice.pageN", { n: 1 }), Date.now(), blank);
-  practiceStore.put(f);
+  practiceStore.put(f, "practice_create");
   openFile(f.id);
 }
 
@@ -438,7 +447,7 @@ export function createFromTemplate(id: string): void {
   if (!t) return;
   const f = newFile(practiceStore.owner, freeName(tr(templateName(t)), names()), TEMPLATE_SOURCE, tr("practice.pageN", { n: 1 }));
   f.template = id;
-  practiceStore.put(f);
+  practiceStore.put(f, "practice_create");
   openFile(f.id);
 }
 
@@ -452,7 +461,7 @@ export function createFromView(): void {
   const f = newFile(practiceStore.owner, freeName(name, names()), state.loaded.source.id, tr("practice.pageN", { n: 1 }));
   f.pages[0].session = captureSession();
   f.pages[0].look = seen();
-  practiceStore.put(f);
+  practiceStore.put(f, "practice_create");
   showFile(f);
   toast(tr("practice.saved", { name: f.name }));
 }
@@ -472,7 +481,7 @@ export function renameFile(id: string, name: string): void {
   if (f && clean && clean !== f.name) {
     f.name = clean;
     f.edited = Date.now();
-    practiceStore.put(f);
+    practiceStore.put(f, "practice_rename");
   }
   filesChanged();
 }
@@ -492,7 +501,7 @@ export function trashFiles(ids: readonly string[], on: boolean): void {
   for (const f of ids.map((id) => practiceStore.get(id))) {
     if (!f) continue;
     f.trashed = on ? Date.now() : null;
-    practiceStore.put(f);
+    practiceStore.put(f, on ? "practice_trash" : "practice_restore");
   }
   filesChanged();
   toast(tr(on ? "practice.trashed" : "practice.restored", { n: ids.length }), { label: tr("practice.undo"), run: () => trashFiles(ids, !on) });

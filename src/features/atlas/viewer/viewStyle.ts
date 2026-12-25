@@ -44,7 +44,6 @@ export function resetAll(): void {
 export function setXray(on: boolean): void {
   state.renderer.xray = on;
   quiz.userXray = on;
-  $("#btnXray").setAttribute("aria-checked", on ? "true" : "false");
   updateModeSwitches();
   saveView();
   state.renderer.requestRender();
@@ -67,7 +66,6 @@ export function loadView(): { xray: boolean; film: boolean } {
 
 export function setFilm(on: boolean): void {
   state.renderer.style = on ? "film" : "solid";
-  $("#btnFilm").setAttribute("aria-checked", on ? "true" : "false");
   updateModeSwitches();
   $("#stage").classList.toggle("film", on);
   state.split?.repaint();
@@ -75,14 +73,8 @@ export function setFilm(on: boolean): void {
   state.renderer.requestRender();
 }
 
-/** The sidebar's display-mode switches show plainly which look is on. */
+/** Sync the display-mode controls with the active renderer look. */
 export function updateModeSwitches(): void {
-  const xray = state.renderer.xray;
-  const film = state.renderer.style === "film";
-  // "Basic" is simply neither look: it is on exactly when X-ray and film are both off.
-  for (const [id, on] of [["#btnBasic", !xray && !film], ["#btnXray", xray], ["#btnFilm", film]] as const) {
-    $(id).setAttribute("aria-checked", on ? "true" : "false");
-  }
   syncToolbar();
   syncProps();
 }

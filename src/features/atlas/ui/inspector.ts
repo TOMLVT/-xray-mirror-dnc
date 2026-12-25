@@ -12,6 +12,7 @@ import { ICONS as SPLIT_ICONS } from "../split/view";
 import { select } from "../viewer/selection";
 import { cardSubject, planOf, renderSplitCard, updateSplitHint } from "../viewer/splitMode";
 import { resetAi } from "./aiExplain";
+import { isCommentsOpen, renderCommentsPanel, syncInspectorForComments } from "./comments";
 import { nameOf, otherName } from "./names";
 
 const ICON = {
@@ -57,7 +58,11 @@ export function showInspector(): void {
   $("#mirrorRef").hidden = true;
   if (!has) $("#splitCard").hidden = true;
   updateSplitHint();
-  if (!has || !state.atlas) return;
+  if (!has || !state.atlas) {
+    if (isCommentsOpen()) renderCommentsPanel();
+    syncInspectorForComments();
+    return;
+  }
   renderSplitCard();
   updateActions();
 
@@ -99,6 +104,8 @@ export function showInspector(): void {
   resetAi();
   void loadWiki(ci).then(settleScroll);
   positionPin();
+  if (isCommentsOpen()) renderCommentsPanel();
+  syncInspectorForComments();
 }
 
 let wikiToken = 0;

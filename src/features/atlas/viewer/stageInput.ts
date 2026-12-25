@@ -7,6 +7,7 @@ import { frameInBody } from "../board/inBody";
 import { noteOpen, placeMark, selectedMark, selectMark } from "../practice/marks";
 import { panning, placing } from "../practice/tools";
 import { stageMenu } from "../practice/workspace";
+import { handleCommentCanvasClick, isCommentPinning } from "../ui/comments";
 import { bothNames } from "../ui/names";
 import { quizPick } from "../ui/quiz";
 import { clearSelection, select, unmark, visibleBox } from "./selection";
@@ -153,6 +154,10 @@ export function bindStage(): void {
     if (drag && !drag.moved && (noteOpen() || selectedMark())) selectMark(null); // a click beside a note puts it away
     if (drag && !drag.moved && drag.btn === 0 && state.atlas && e.type === "pointerup") {
       const i = state.renderer.pick(e.clientX, e.clientY);
+      if (isCommentPinning() && handleCommentCanvasClick(i, e.clientX, e.clientY)) {
+        drag = null;
+        return;
+      }
       const now = performance.now();
       const dbl = e.pointerType === "touch" && now - lastTap.t < 320 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30;
       lastTap = { t: now, x: e.clientX, y: e.clientY };
@@ -164,11 +169,13 @@ export function bindStage(): void {
       else if (state.mode === "catalog") {
         if (i >= 0) state.catalog.pickElement(state.atlas.elements[i].k);
       } else if (state.split.open) {
-        // First a layer, then a part of it. A click beside them goes back the same way.
+        // In card mode, clicking a layer opens the interactive 3D detail popup; in stack mode, opens full layer view.
         const s = canvas.getBoundingClientRect();
         const layer = state.split.active < 0 ? state.split.layerUnder(i, e.clientX - s.left, e.clientY - s.top) : -1;
-        if (layer >= 0) state.split.show(layer);
-        else if (state.split.active >= 0 && i >= 0) select(state.atlas.conceptOf(i));
+        if (layer >= 0) {
+          if (state.split.cardsMode) state.split.inspectLayer(layer);
+          else state.split.show(layer);
+        } else if (state.split.active >= 0 && i >= 0) select(state.atlas.conceptOf(i));
         else splitBack();
       } else if (e.pointerType === "touch" && i >= 0 && splitReady()) openSplit(state.isolated);
       else if (dbl) {

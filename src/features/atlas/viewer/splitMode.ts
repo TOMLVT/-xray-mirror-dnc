@@ -1,5 +1,6 @@
 /** Taking a structure apart into its layers (see split/). */
 
+import { logAtlasAction } from "../app/actionLog";
 import { $ } from "../app/dom";
 import { state, tr } from "../app/state";
 import { Atlas } from "../data/model";
@@ -44,6 +45,10 @@ export function openSplit(ci: number, layer = -1): void {
   state.renderer.xray = false;
   updateModeSwitches();
   state.split.start(plan, Number.isFinite(layer) ? layer : -1);
+  logAtlasAction("split_layers", "structure", state.atlas?.concepts[ci]?.id, {
+    name: state.atlas?.concepts[ci]?.name,
+    layers: plan.layers.length,
+  });
   state.renderer.selected.fill(0);
   state.focused = true;
   updateActions();

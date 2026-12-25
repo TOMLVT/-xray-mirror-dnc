@@ -3,6 +3,25 @@
 // shows one layer with its parts named. Layers move in the plane of the screen, so turning the view
 // spins each one in place and the arrangement stays.
 import { bendLinks, curve, drawCurve, pointOn, type Bend, type Rect } from "./curves";
+import { SplitDetailPopup } from "./detailPopup";
+import {
+  bestPorts,
+  cardRect,
+  clearSavedFlows,
+  cubicFlowPath,
+  defaultFlowLinks,
+  loadFlows,
+  makeFlowId,
+  nearestPort,
+  PORT_SIDES,
+  portPoint,
+  previewFlowPath,
+  saveFlows,
+  spreadFlowLabels,
+  type CardRect,
+  type FlowLink,
+  type PortSide,
+} from "./flows";
 import { DARK, LIT, TIED, darken, shades, towards } from "./hover";
 import type { Locale } from "@/types/common.types";
 import { at, categoryLabel, type AtlasKey } from "../i18n";
@@ -38,6 +57,8 @@ export interface SplitHost {
   listOpen(): boolean;
   setListOpen(open: boolean): void;
   changed(): void;
+  /** Open the comments panel targeting a specific anatomical layer/structure. */
+  commentOn?(subject: string): void;
 }
 
 /** Text drawn over the picture, for saving it as an image. */
@@ -83,12 +104,23 @@ interface Callout {
 interface LinkView {
   el: HTMLButtonElement;
   line: SVGPathElement;
+  hit: SVGPathElement;
   head: SVGPathElement;
   w: number;
   h: number;
   /** Between layers that lie anywhere: the bend chosen, and the one drawn on its way there. */
   goal: Bend | null;
   bend: Bend | null;
+}
+
+interface CardView {
+  root: HTMLDivElement;
+  foot: HTMLDivElement;
+  num: HTMLElement;
+  name: HTMLElement;
+  count: HTMLElement;
+  inspect: HTMLButtonElement;
+  ports: Record<PortSide, HTMLButtonElement>;
 }
 
 const LINK_COLOR: Record<LinkKind, string> = {
@@ -177,6 +209,22 @@ export class SplitView {
   private posed: [number, number] | null = null;
   private links: LinkView[] = [];
   private linkHover = -1;
+  private flowLinks: FlowLink[] = [];
+  private flowsCustomized = false;
+  private cards: CardView[] = [];
+  private cardRects: (CardRect | null)[] = [];
+  private readonly cardsLayer = el("div", "split-cards-layer");
+  private readonly previewLine = document.createElementNS(SVG, "path");
+  private readonly previewHead = document.createElementNS(SVG, "path");
+  private flowEditor: HTMLElement | null = null;
+  private readonly popup: SplitDetailPopup;
+  private connecting: {
+    from: number;
+    fromPort: PortSide;
+    pointerId: number;
+    target: number;
+    targetPort?: PortSide;
+  } | null = null;
 
   // What the pointer brings out, on its way from one state to the next.
   /** The part pointed at in a layer looked at on its own, or -1. */
@@ -236,9 +284,25 @@ export class SplitView {
     this.bar.setAttribute("role", "group");
     this.lines.setAttribute("class", "split-lines");
     this.lines.setAttribute("aria-hidden", "true");
-    this.overlay.append(this.lines);
+    this.previewLine.setAttribute("class", "split-flow-preview");
+    this.previewHead.setAttribute("class", "split-flow-preview-head");
+    this.previewLine.style.display = this.previewHead.style.display = "none";
+    this.lines.append(this.previewLine, this.previewHead);
+    this.overlay.append(this.cardsLayer, this.lines);
     this.bar.hidden = this.overlay.hidden = true;
     stage.append(this.overlay, this.bar);
+    this.popup = new SplitDetailPopup({
+      locale: () => this.host.locale(),
+      nameOf: (ci) => this.host.nameOf(ci),
+      nameOfLayer: (l) => this.nameOfLayer(l),
+      linkColor: (k) => LINK_COLOR[k],
+      onOpenFull: (idx) => this.show(idx),
+      onSelectConcept: (ci) => this.host.select(ci),
+      onComment: (_idx, layerName) => {
+        const organ = this.plan ? this.host.nameOf(this.plan.ci) : "";
+        this.host.commentOn?.(organ ? `${organ} · ${layerName}` : layerName);
+      },
+    });
     new ResizeObserver(() => this.open && this.reframe()).observe(stage);
   }
 
@@ -299,6 +363,10 @@ export class SplitView {
     this.host.renderer.offsets = new Float32Array(body.atlas.elements.length * 3);
     this.bar.hidden = this.overlay.hidden = false;
     this.stage.classList.add("splitting");
+    const loaded = loadFlows(this.planKey(), plan.links, plan.layers.length);
+    this.flowLinks = loaded.links;
+    this.flowsCustomized = loaded.customized;
+    this.buildCards();
     this.buildTags();
     this.buildLinks();
     this.host.renderer.setLens(LENS);
@@ -355,6 +423,12 @@ export class SplitView {
     this.closing = null;
     this.plan = null;
     this.pieces = [];
+    this.flowLinks = [];
+    this.flowsCustomized = false;
+    this.popup.close();
+    this.closeFlowEditor();
+    this.cancelConnect();
+    this.clearCards();
     this.clearCallouts();
     for (const t of [...this.tags.splice(0), ...this.leads.splice(0)]) t.remove();
     this.clearLinks();
@@ -375,6 +449,7 @@ export class SplitView {
   /** Look at one layer on its own, or at all of them (-1). */
   show(i: number): void {
     if (!this.plan || this.closing || i === this.active) return;
+    this.closeFlowEditor();
     this.active = i;
     this.point(-1);
     for (const p of this.pieces) p.now = { x: p.now.x * this.spread, y: p.now.y * this.spread, k: p.now.k * this.spread };
@@ -402,9 +477,43 @@ export class SplitView {
     return this.layerOf.has(e) || !!this.plan?.strays.includes(e);
   }
 
+  /** Open the interactive 3D Apple-glass detail popup for layer `i`. */
+  inspectLayer(i: number): void {
+    const body = this.host.body();
+    if (!this.plan || !body || this.closing || i < 0 || i >= this.plan.layers.length) return;
+    this.closeFlowEditor();
+    this.popup.open(this.plan, i, body.atlas, body.geometry, this.flowLinks);
+  }
+
+  /** Whether the interactive detail popup is currently open. */
+  get popupOpen(): boolean {
+    return this.popup.isOpen;
+  }
+
+  /** Whether cards are currently shown (grid/exploded card layout, not stacked and not single-layer). */
+  get cardsMode(): boolean {
+    return this.open && this.active < 0 && !this.stacked;
+  }
+
+  private planKey(): string {
+    if (!this.plan) return "";
+    const body = this.host.body();
+    const id = body?.atlas.concepts[this.plan.ci]?.id ?? String(this.plan.ci);
+    return `${id}:${this.plan.layers.map((l) => l.id).join(",")}`;
+  }
+
   /** The layer whose place on screen is under a point of the stage, or -1. Thin vessels are hard to hit exactly. */
   layerNear(x: number, y: number): number {
     if (!this.open || this.active >= 0) return -1;
+    if (this.cardsMode) {
+      const hitCard = (i: number): boolean => {
+        const cr = this.cardRects[i];
+        return cr !== null && x >= cr.l && x <= cr.r && y >= cr.t && y <= cr.b;
+      };
+      if (this.hover >= 0 && hitCard(this.hover)) return this.hover;
+      const found = this.pieces.findIndex((_, i) => hitCard(i));
+      if (found >= 0) return found;
+    }
     const holds = (p: Piece): boolean => {
       const b = this.screenBox(p);
       return b !== null && x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3];
@@ -496,9 +605,13 @@ export class SplitView {
     const i = layer;
     this.paint();
     this.markLinks();
-    const dark = shades(this.pieces.length, this.plan.links, layer, link);
+    const dark = shades(this.pieces.length, this.flowLinks, layer, link);
     [...this.tags, ...this.leads].forEach((t, k) => t.classList.toggle("quiet", dark[k % dark.length] === DARK));
     this.tags.forEach((t, k) => t.classList.toggle("on", k === i || (link >= 0 && dark[k] === LIT)));
+    this.cards.forEach((c, k) => {
+      c.root.classList.toggle("on", k === i || (link >= 0 && dark[k] === LIT));
+      c.root.classList.toggle("quiet", dark[k] === DARK);
+    });
     for (const c of this.callouts) for (const n of [c.el, c.line, c.dot]) {
       n.classList.toggle("on", c.ci === part || c.ci === this.host.selection());
       n.classList.toggle("quiet", part >= 0 && c.ci !== part);
@@ -923,7 +1036,7 @@ export class SplitView {
   private paint(): void {
     const body = this.host.body();
     if (!body || !this.plan) return;
-    const dark = shades(this.pieces.length, this.plan.links, this.hover, this.linkHover);
+    const dark = shades(this.pieces.length, this.flowLinks, this.hover, this.linkHover);
     const any = this.hover >= 0 || this.linkHover >= 0;
     // While a layer is moved the others stay easy to see, the one it would change places with most of all.
     if (this.carried >= 0) dark.forEach((_, i) => (dark[i] = i === this.carried || i === this.swap ? LIT : TIED));
@@ -985,6 +1098,336 @@ export class SplitView {
     if (!this.plan) return;
     this.paint();
     if (this.open && this.active < 0 && this.stacks !== this.stacked) this.reframe();
+  }
+
+  // ---- iOS frosted-glass cards & Figma-style flow ports ----
+
+  private clearCards(): void {
+    for (const c of this.cards.splice(0)) c.root.remove();
+    this.cardRects = [];
+  }
+
+  private buildCards(): void {
+    this.clearCards();
+    const INSPECT_ICON = '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>';
+    this.pieces.forEach((p, i) => {
+      const root = el("div", "split-card-box");
+      root.style.setProperty("--c", css(p.layer.color));
+      root.hidden = true;
+
+      const inspect = el("button", "split-card-inspect");
+      inspect.type = "button";
+      inspect.innerHTML = icon(INSPECT_ICON);
+      inspect.addEventListener("pointerdown", (e) => e.stopPropagation());
+      inspect.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.inspectLayer(i);
+      });
+      inspect.addEventListener("pointerenter", () => this.setHover(i));
+      inspect.addEventListener("pointerleave", () => this.setHover(-1));
+
+      const foot = el("div", "split-card-foot");
+      const num = el("i", "split-card-num", String(i + 1));
+      const name = el("span", "split-card-name");
+      const count = el("small", "split-card-count");
+      foot.append(num, name, count);
+      this.dragByCard(foot, i);
+      foot.addEventListener("pointerenter", () => this.setHover(i));
+      foot.addEventListener("pointerleave", () => this.setHover(-1));
+
+      const ports = {} as Record<PortSide, HTMLButtonElement>;
+      for (const side of PORT_SIDES) {
+        const port = el("button", `split-port ${side}`);
+        port.type = "button";
+        port.dataset.side = side;
+        port.addEventListener("pointerdown", (e) => this.startConnect(e, i, side));
+        port.addEventListener("pointerenter", () => this.setHover(i));
+        port.addEventListener("pointerleave", () => !this.connecting && this.setHover(-1));
+        root.append(port);
+        ports[side] = port;
+      }
+
+      root.append(inspect, foot);
+      this.cardsLayer.append(root);
+      this.cards.push({ root, foot, num, name, count, inspect, ports });
+      this.cardRects.push(null);
+    });
+  }
+
+  /** Drag a card by its frosted footer to reposition/swap it; a plain click opens the 3D Detail Popup. */
+  private dragByCard(handle: HTMLElement, i: number): void {
+    let at: { x: number; y: number; id: number } | null = null;
+    let moving = false;
+    handle.addEventListener("pointerdown", (e) => {
+      if (e.button || at) return;
+      e.stopPropagation();
+      moving = false;
+      at = { x: e.clientX, y: e.clientY, id: e.pointerId };
+      handle.setPointerCapture(e.pointerId);
+    });
+    handle.addEventListener("pointermove", (e) => {
+      if (at?.id !== e.pointerId) return;
+      const [dx, dy] = [e.clientX - at.x, e.clientY - at.y];
+      if (!moving) {
+        if (Math.hypot(dx, dy) < (e.pointerType === "touch" ? 8 : 4) || !this.grab(i)) return;
+        moving = true;
+      }
+      this.carry(dx, dy);
+      at.x = e.clientX;
+      at.y = e.clientY;
+    });
+    const end = (e: PointerEvent): void => {
+      if (at?.id !== e.pointerId) return;
+      at = null;
+      if (moving) this.drop();
+      else if (e.type === "pointerup") this.inspectLayer(i);
+      moving = false;
+    };
+    handle.addEventListener("pointerup", end);
+    handle.addEventListener("pointercancel", end);
+  }
+
+  /** Figma-style drag-from-port to connect one layer card to another. */
+  private startConnect(e: PointerEvent, from: number, fromPort: PortSide): void {
+    if (e.button !== 0 || !this.cardsMode) return;
+    e.preventDefault();
+    e.stopPropagation();
+    this.closeFlowEditor();
+    const portBtn = this.cards[from]?.ports[fromPort];
+    if (!portBtn) return;
+    portBtn.setPointerCapture(e.pointerId);
+    this.connecting = { from, fromPort, pointerId: e.pointerId, target: -1 };
+    this.stage.classList.add("connecting");
+    this.cards[from].root.classList.add("connect-source");
+
+    const updatePreview = (clientX: number, clientY: number): void => {
+      if (!this.connecting) return;
+      const base = this.stage.getBoundingClientRect();
+      const x = clientX - base.left;
+      const y = clientY - base.top;
+      const srcRect = this.cardRects[from];
+      if (!srcRect) return;
+      const a = portPoint(srcRect, fromPort);
+
+      let target = -1;
+      let targetPort: PortSide | undefined;
+      let snapPt: [number, number] = [x, y];
+      for (let k = 0; k < this.cardRects.length; k++) {
+        if (k === from) continue;
+        const cr = this.cardRects[k];
+        if (!cr) continue;
+        const pad = 18;
+        if (x >= cr.l - pad && x <= cr.r + pad && y >= cr.t - pad && y <= cr.b + pad) {
+          const near = nearestPort(cr, x, y);
+          target = k;
+          targetPort = near.side;
+          snapPt = near.point;
+          break;
+        }
+      }
+      this.connecting.target = target;
+      this.connecting.targetPort = targetPort;
+      this.cards.forEach((c, k) => {
+        c.root.classList.toggle("drop-target", k === target);
+        for (const s of PORT_SIDES) c.ports[s].classList.toggle("snap", k === target && s === targetPort);
+      });
+      const prev = previewFlowPath(a, fromPort, snapPt, targetPort);
+      this.previewLine.style.display = this.previewHead.style.display = "";
+      this.previewLine.setAttribute("d", prev.line);
+      this.previewHead.setAttribute("d", prev.head);
+    };
+
+    const onMove = (ev: PointerEvent): void => {
+      if (this.connecting?.pointerId !== ev.pointerId) return;
+      updatePreview(ev.clientX, ev.clientY);
+    };
+    const onEnd = (ev: PointerEvent): void => {
+      if (this.connecting?.pointerId !== ev.pointerId) return;
+      portBtn.removeEventListener("pointermove", onMove);
+      portBtn.removeEventListener("pointerup", onEnd);
+      portBtn.removeEventListener("pointercancel", onEnd);
+      const { target, targetPort } = this.connecting;
+      this.cancelConnect();
+      if (ev.type === "pointerup" && target >= 0 && target !== from && this.plan) {
+        const defaultLabel =
+          this.host.locale() === "vi"
+            ? `${this.nameOfLayer(this.pieces[from].layer)} → ${this.nameOfLayer(this.pieces[target].layer)}`
+            : `${this.nameOfLayer(this.pieces[from].layer)} → ${this.nameOfLayer(this.pieces[target].layer)}`;
+        const created: FlowLink = {
+          id: makeFlowId(),
+          from,
+          to: target,
+          fromPort,
+          toPort: targetPort,
+          kind: "oxy",
+          text: { vi: defaultLabel, en: defaultLabel },
+          dashed: true,
+          custom: true,
+        };
+        this.flowLinks.push(created);
+        this.persistFlows();
+        this.buildLinks();
+        this.nameLinks();
+        this.draw();
+        this.openFlowEditor(this.flowLinks.length - 1);
+      }
+    };
+    portBtn.addEventListener("pointermove", onMove);
+    portBtn.addEventListener("pointerup", onEnd);
+    portBtn.addEventListener("pointercancel", onEnd);
+    updatePreview(e.clientX, e.clientY);
+  }
+
+  private cancelConnect(): void {
+    this.connecting = null;
+    this.stage.classList.remove("connecting");
+    this.previewLine.style.display = this.previewHead.style.display = "none";
+    for (const c of this.cards) {
+      c.root.classList.remove("connect-source", "drop-target");
+      for (const s of PORT_SIDES) c.ports[s].classList.remove("snap");
+    }
+  }
+
+  private persistFlows(): void {
+    this.flowsCustomized = true;
+    saveFlows(this.planKey(), this.flowLinks);
+    this.host.changed();
+  }
+
+  private resetFlows(): void {
+    if (!this.plan) return;
+    this.closeFlowEditor();
+    clearSavedFlows(this.planKey());
+    this.flowLinks = defaultFlowLinks(this.plan.links);
+    this.flowsCustomized = false;
+    this.buildLinks();
+    this.nameLinks();
+    this.draw();
+    this.host.changed();
+  }
+
+  private closeFlowEditor(): void {
+    this.flowEditor?.remove();
+    this.flowEditor = null;
+  }
+
+  /** Inline Apple-glass popover to edit a flow's label, colour/kind, style, direction or delete it. */
+  private openFlowEditor(index: number): void {
+    this.closeFlowEditor();
+    const fl = this.flowLinks[index];
+    const lv = this.links[index];
+    if (!fl || !lv || !this.plan) return;
+
+    const pop = el("div", "split-flow-editor");
+    pop.setAttribute("role", "dialog");
+    pop.addEventListener("pointerdown", (e) => e.stopPropagation());
+
+    const head = el("div", "sfe-head");
+    const routeText = `${this.nameOfLayer(this.pieces[fl.from].layer)} → ${this.nameOfLayer(this.pieces[fl.to].layer)}`;
+    head.append(el("b", "", routeText));
+    const closeBtn = el("button", "sfe-x", "×");
+    closeBtn.type = "button";
+    closeBtn.title = this.tr("practice.close");
+    closeBtn.addEventListener("click", () => this.closeFlowEditor());
+    head.append(closeBtn);
+
+    const input = el("input", "sfe-input");
+    input.type = "text";
+    input.value = fl.text[this.host.locale()];
+    input.placeholder = this.tr("split.flowLabelPh");
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") {
+        e.preventDefault();
+        commitText();
+        this.closeFlowEditor();
+      } else if (e.key === "Escape") {
+        this.closeFlowEditor();
+      }
+    });
+    const commitText = (): void => {
+      const val = input.value.trim();
+      if (!val) return;
+      fl.text = { ...fl.text, [this.host.locale()]: val };
+      this.persistFlows();
+      this.nameLinks();
+      this.draw();
+    };
+    input.addEventListener("input", commitText);
+
+    const kinds = el("div", "sfe-kinds");
+    for (const kind of Object.keys(LINK_COLOR) as LinkKind[]) {
+      const sw = el("button", "sfe-swatch");
+      sw.type = "button";
+      sw.style.setProperty("--k", LINK_COLOR[kind]);
+      sw.classList.toggle("on", fl.kind === kind);
+      sw.title = kind;
+      sw.addEventListener("click", () => {
+        fl.kind = kind;
+        for (const n of [lv.line, lv.head, lv.el]) n.style.setProperty("--k", LINK_COLOR[kind]);
+        for (const b of kinds.querySelectorAll("button")) b.classList.toggle("on", b === sw);
+        this.persistFlows();
+      });
+      kinds.append(sw);
+    }
+
+    const row = el("div", "sfe-actions");
+    const btnFlip = el("button", "sfe-btn", this.tr("split.flowFlip"));
+    btnFlip.type = "button";
+    btnFlip.addEventListener("click", () => {
+      [fl.from, fl.to] = [fl.to, fl.from];
+      [fl.fromPort, fl.toPort] = [fl.toPort, fl.fromPort];
+      this.persistFlows();
+      this.nameLinks();
+      this.draw();
+      this.openFlowEditor(index);
+    });
+
+    const btnDash = el("button", "sfe-btn", fl.dashed !== false ? this.tr("split.flowSolid") : this.tr("split.flowDashed"));
+    btnDash.type = "button";
+    btnDash.addEventListener("click", () => {
+      fl.dashed = fl.dashed === false;
+      lv.line.classList.toggle("solid", fl.dashed === false);
+      btnDash.textContent = fl.dashed !== false ? this.tr("split.flowSolid") : this.tr("split.flowDashed");
+      this.persistFlows();
+    });
+
+    const btnDel = el("button", "sfe-btn danger", this.tr("practice.delete"));
+    btnDel.type = "button";
+    btnDel.addEventListener("click", () => {
+      this.flowLinks.splice(index, 1);
+      this.closeFlowEditor();
+      this.persistFlows();
+      this.buildLinks();
+      this.nameLinks();
+      this.draw();
+    });
+
+    row.append(btnFlip, btnDash, btnDel);
+    if (this.flowsCustomized) {
+      const btnReset = el("button", "sfe-btn", this.tr("split.flowReset"));
+      btnReset.type = "button";
+      btnReset.addEventListener("click", () => this.resetFlows());
+      row.append(btnReset);
+    }
+
+    pop.append(head, input, kinds, row);
+    this.overlay.append(pop);
+    this.flowEditor = pop;
+
+    // Position smartly near the flow pill inside the stage
+    const stageRect = this.stage.getBoundingClientRect();
+    const pillRect = lv.el.getBoundingClientRect();
+    const pw = pop.offsetWidth || 268;
+    const ph = pop.offsetHeight || 160;
+    const px = Math.max(12, Math.min(stageRect.width - pw - 12, pillRect.left - stageRect.left + pillRect.width / 2 - pw / 2));
+    const py =
+      pillRect.bottom - stageRect.top + 10 + ph < stageRect.height - 12
+        ? pillRect.bottom - stageRect.top + 10
+        : Math.max(68, pillRect.top - stageRect.top - ph - 10);
+    pop.style.left = `${px}px`;
+    pop.style.top = `${py}px`;
+    requestAnimationFrame(() => input.focus());
   }
 
   // ---- names on the picture ----
@@ -1050,16 +1493,19 @@ export class SplitView {
     for (const l of this.links.splice(0)) {
       l.el.remove();
       l.line.remove();
+      l.hit.remove();
       l.head.remove();
     }
   }
 
   private buildLinks(): void {
     this.clearLinks();
-    this.plan!.links.forEach((l, i) => {
+    this.flowLinks.forEach((l, i) => {
       const line = document.createElementNS(SVG, "path");
+      const hit = document.createElementNS(SVG, "path");
       const head = document.createElementNS(SVG, "path");
-      line.setAttribute("class", "split-flow");
+      line.setAttribute("class", l.dashed === false ? "split-flow solid" : "split-flow");
+      hit.setAttribute("class", "split-flow-hit");
       head.setAttribute("class", "split-head-mark");
       const b = el("button", "split-link");
       b.type = "button";
@@ -1067,20 +1513,29 @@ export class SplitView {
       const over = (on: boolean): void => {
         this.point(-1, on ? i : -1, -1, !on);
       };
-      b.addEventListener("pointerenter", () => over(true));
-      b.addEventListener("pointerleave", () => over(false));
+      for (const target of [b, hit]) {
+        target.addEventListener("pointerenter", () => over(true));
+        target.addEventListener("pointerleave", () => over(false));
+      }
       b.addEventListener("focus", () => over(true));
       b.addEventListener("blur", () => over(false));
-      b.addEventListener("click", () => this.show(l.to));
-      this.lines.append(line, head);
+      const openOrShow = (ev: Event): void => {
+        ev.stopPropagation();
+        if (this.cardsMode) this.openFlowEditor(i);
+        else this.show(l.to);
+      };
+      b.addEventListener("click", openOrShow);
+      hit.addEventListener("click", openOrShow);
+      this.lines.append(line, hit, head);
       this.overlay.append(b);
-      this.links.push({ el: b, line, head, w: 0, h: 0, goal: null, bend: null });
+      this.links.push({ el: b, line, hit, head, w: 0, h: 0, goal: null, bend: null });
     });
   }
 
   private nameLinks(): void {
     this.links.forEach((v, i) => {
-      const l = this.plan!.links[i];
+      const l = this.flowLinks[i];
+      if (!l) return;
       v.el.textContent = l.text[this.host.locale()];
       v.el.title = `${this.nameOfLayer(this.pieces[l.from].layer)} → ${this.nameOfLayer(this.pieces[l.to].layer)}`;
       v.el.hidden = false;
@@ -1092,7 +1547,8 @@ export class SplitView {
   /** Bring out the arrows of the layer pointed at, and quieten the rest. */
   private markLinks(): void {
     this.links.forEach((v, i) => {
-      const l = this.plan!.links[i];
+      const l = this.flowLinks[i];
+      if (!l) return;
       const on = this.linkHover === i || (this.hover >= 0 && (l.from === this.hover || l.to === this.hover));
       const quiet = !on && (this.linkHover >= 0 || this.hover >= 0);
       for (const n of [v.el, v.line, v.head]) {
@@ -1106,7 +1562,8 @@ export class SplitView {
   private drawCurves(shapes: Outline[], names: (Rect | null)[], k: number): void {
     const [w, h] = [this.stage.clientWidth, this.stage.clientHeight];
     const small = w < NARROW;
-    const links = this.plan!.links.map((l, i) => ({ from: l.from, to: l.to, w: small ? 1 : this.links[i].w, h: small ? 1 : this.links[i].h }));
+    const links = this.flowLinks.map((l, i) => ({ from: l.from, to: l.to, w: small ? 1 : this.links[i].w, h: small ? 1 : this.links[i].h }));
+    if (!links.length) return;
     // Choosing the bends takes a while: only when something has moved, and not for every picture of a move.
     const t = performance.now();
     const lie = [w, h, ...shapes.flatMap((o) => [o.l, o.t, o.r, o.b]), ...names.flatMap((n) => n ?? [0]), ...links.map((l) => l.w)].map(Math.round).join();
@@ -1125,8 +1582,9 @@ export class SplitView {
       if (v.bend.bow !== goal.bow || v.bend.at !== goal.at) busy = true;
       const cv = curve(shapes[links[i].from], shapes[links[i].to], v.bend.bow);
       const d = drawCurve(cv);
-      v.line.style.display = v.head.style.display = "";
+      v.line.style.display = v.hit.style.display = v.head.style.display = "";
       v.line.setAttribute("d", d.line);
+      v.hit.setAttribute("d", d.line);
       v.head.setAttribute("d", d.head);
       const [x, y] = pointOn(cv, v.bend.at);
       // On a narrow stage there is only room for the arrows; the card says what each one carries.
@@ -1142,24 +1600,89 @@ export class SplitView {
   private lie = "";
   private lieAt = 0;
 
+  /** Accurate Figma-style cubic Bezier connectors anchored to card edge ports. */
+  private drawCardFlows(k: number): void {
+    const [w, h] = [this.stage.clientWidth, this.stage.clientHeight];
+    const small = w < NARROW;
+    const active = this.flowLinks
+      .map((fl, i) => ({ fl, i, fromRect: this.cardRects[fl.from], toRect: this.cardRects[fl.to] }))
+      .filter((x): x is { fl: FlowLink; i: number; fromRect: CardRect; toRect: CardRect } => Boolean(x.fromRect && x.toRect));
+
+    // Decide ports and spread multiple links sharing the same card edge so none overlap.
+    const chosen = active.map((x) => ({ ...x, ...bestPorts(x.fromRect, x.toRect, x.fl.fromPort, x.fl.toPort) }));
+    const edgeSlots = new Map<string, number[]>();
+    chosen.forEach((c, idx) => {
+      const k1 = `${c.fl.from}:${c.fromPort}`;
+      const k2 = `${c.fl.to}:${c.toPort}`;
+      edgeSlots.set(k1, [...(edgeSlots.get(k1) ?? []), idx * 2]);
+      edgeSlots.set(k2, [...(edgeSlots.get(k2) ?? []), idx * 2 + 1]);
+    });
+    const slotOffset = (key: string, token: number): number => {
+      const arr = edgeSlots.get(key);
+      if (!arr || arr.length <= 1) return 0;
+      const pos = arr.indexOf(token);
+      return (pos - (arr.length - 1) / 2) * 18;
+    };
+
+    const mids: [number, number][] = [];
+    const sizes: { w: number; h: number }[] = [];
+    const visibleIndices: number[] = [];
+
+    for (const v of this.links) {
+      v.el.hidden = true;
+      v.line.style.display = v.hit.style.display = v.head.style.display = "none";
+    }
+
+    chosen.forEach((c, idx) => {
+      const v = this.links[c.i];
+      if (!v) return;
+      const a = portPoint(c.fromRect, c.fromPort, slotOffset(`${c.fl.from}:${c.fromPort}`, idx * 2));
+      const b = portPoint(c.toRect, c.toPort, slotOffset(`${c.fl.to}:${c.toPort}`, idx * 2 + 1));
+      const flow = cubicFlowPath(a, c.fromPort, b, c.toPort);
+      v.line.style.display = v.hit.style.display = v.head.style.display = "";
+      v.line.setAttribute("d", flow.line);
+      v.hit.setAttribute("d", flow.line);
+      v.head.setAttribute("d", flow.head);
+      v.line.classList.toggle("solid", c.fl.dashed === false);
+      mids.push(flow.mid);
+      sizes.push({ w: Math.max(40, v.w), h: Math.max(20, v.h) });
+      visibleIndices.push(c.i);
+    });
+
+    const placed = spreadFlowLabels(mids, sizes, [10, small ? 102 : 66, w - 10, h - 14]);
+    visibleIndices.forEach((linkIdx, pos) => {
+      const v = this.links[linkIdx];
+      const [x, y] = placed[pos];
+      v.el.hidden = small || x < 0 || x > w || y < 52 || y > h;
+      v.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+      v.el.style.opacity = String(k);
+    });
+  }
+
   private drawLinks(shapes: Outline[] | null, names: (Rect | null)[]): void {
     const show = shapes !== null && this.spread > 0.6;
     const k = Math.max(0, Math.min(1, (Math.min(...this.pieces.map((p) => p.now.k)) - 0.8) / 0.2));
     this.lines.style.opacity = this.active < 0 ? String(k) : "";
+    if (show && this.cardsMode) {
+      this.drawCardFlows(k);
+      return;
+    }
     if (show && !this.slanted) {
       this.drawCurves(shapes, names, k);
       return;
     }
     for (const v of this.links) v.goal = v.bend = null;
-    const routes: Route[] = show ? routeLinks(shapes, this.plan!.links.map((l, i) => ({ from: l.from, to: l.to, w: this.links[i].w, h: this.links[i].h })), this.stage.clientWidth) : [];
+    const routes: Route[] = show ? routeLinks(shapes, this.flowLinks.map((l, i) => ({ from: l.from, to: l.to, w: this.links[i].w, h: this.links[i].h })), this.stage.clientWidth) : [];
     this.links.forEach((v, i) => {
-      v.el.hidden = !show || !routes[i].seen;
-      v.line.style.display = v.head.style.display = show ? "" : "none";
-      if (!show) return;
+      v.el.hidden = !show || !routes[i]?.seen;
+      v.line.style.display = v.hit.style.display = v.head.style.display = show && routes[i] ? "" : "none";
+      if (!show || !routes[i]) return;
       const q = routes[i];
       const s = Math.sign(q.x2 - q.x1) || 1;
       const c = Math.min(9, Math.abs(q.x2 - q.x1) / 2);
-      v.line.setAttribute("d", `M${q.x1} ${q.y1 + 4}V${q.y - c}q0 ${c} ${s * c} ${c}H${q.x2 - s * c}q${s * c} 0 ${s * c} ${-c}V${q.y2 + 11}`);
+      const d = `M${q.x1} ${q.y1 + 4}V${q.y - c}q0 ${c} ${s * c} ${c}H${q.x2 - s * c}q${s * c} 0 ${s * c} ${-c}V${q.y2 + 11}`;
+      v.line.setAttribute("d", d);
+      v.hit.setAttribute("d", d);
       v.head.setAttribute("d", `M${q.x2} ${q.y2 + 3}l-5 9h10z`);
       v.el.style.transform = `translate(${q.tx}px, ${q.y}px) translate(-50%, -50%)`;
       v.el.style.opacity = String(k);
@@ -1262,16 +1785,19 @@ export class SplitView {
     this.measureCallouts();
   }
 
-  /** After each picture: put the names where their layers are. */
+  /** After each picture: put the names and iOS glass cards where their layers are. */
   draw(): void {
     if (!this.plan || this.closing) return;
     const r = this.host.renderer;
     const axes = this.axes();
     const pitch = Math.abs(Math.sin(r.camera.pitch));
     const settled = this.spread > 0.6;
-    const shapes = this.stacked || (this.active < 0 && this.links.length) ? this.outlines() : null;
+    const useCards = this.cardsMode && settled;
+    const shapes = this.stacked || this.cardsMode || (this.active < 0 && this.links.length) ? this.outlines() : null;
     const boxes: (Rect | null)[] = this.pieces.map(() => null);
     const names = shapes && this.stacked && settled ? placeNames(shapes, this.tagSizes, this.stage.clientWidth, 70) : null;
+    this.stage.classList.toggle("card-grid", useCards);
+
     this.tags.forEach((t, i) => {
       const p = this.pieces[i];
       if (p.drop !== p.dropTo) {
@@ -1284,21 +1810,50 @@ export class SplitView {
       // A layer moved off the stage takes its name along.
       const o = shapes?.[i];
       const gone = o !== undefined && (o.r < 4 || o.l > this.stage.clientWidth - 4 || o.b < 60 || o.t > this.stage.clientHeight - 4);
-      t.hidden = !s || gone;
+      const opacity = Math.max(0, Math.min(1, (p.now.k - 0.85) / 0.15));
+
+      const card = this.cards[i];
+      if (card) {
+        if (useCards && o && !gone) {
+          const padX = 16;
+          const padTop = 14;
+          const footH = 44;
+          const minW = Math.max(156, (this.tagSizes[i]?.w ?? 120) + 34);
+          const rawW = Math.max(o.r - o.l + padX * 2, minW);
+          const rawH = Math.max(o.b - o.t + padTop + footH + 10, 130);
+          const cx = (o.l + o.r) / 2;
+          const l = cx - rawW / 2;
+          const tPos = o.t - padTop;
+          const rPos = l + rawW;
+          const bPos = tPos + rawH;
+          this.cardRects[i] = cardRect(l, tPos, rPos, bPos);
+          card.root.hidden = false;
+          card.root.style.transform = `translate(${l.toFixed(1)}px, ${tPos.toFixed(1)}px)`;
+          card.root.style.width = `${rawW.toFixed(1)}px`;
+          card.root.style.height = `${rawH.toFixed(1)}px`;
+          card.root.style.opacity = String(opacity);
+          boxes[i] = [l, tPos, rPos, bPos];
+        } else {
+          this.cardRects[i] = null;
+          card.root.hidden = true;
+        }
+      }
+
+      t.hidden = !s || gone || useCards;
       const lead = this.leads[i];
-      lead.style.display = s && names && !gone && shapes![i].high(names[i].px) > names[i].y ? "" : "none";
-      if (s && shapes && names) {
+      lead.style.display = !useCards && s && names && !gone && shapes![i].high(names[i].px) > names[i].y ? "" : "none";
+      if (!useCards && s && shapes && names) {
         const { x, y, px } = names[i];
         const top = shapes[i].high(px);
         t.style.transform = `translate(${x}px, ${y}px) translateY(-100%)`;
         if (!gone) boxes[i] = [x, y - this.tagSizes[i].h, x + this.tagSizes[i].w, y];
         lead.setAttribute("d", `M${px} ${y}V${top + 3}m-2.5 0a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0`);
-      } else if (s) {
+      } else if (!useCards && s) {
         t.style.transform = `translate(${s[0]}px, ${s[1] + 6}px) translateX(-50%)`;
         const { w, h } = this.tagSizes[i];
         if (!gone) boxes[i] = [s[0] - w / 2, s[1] + 6, s[0] + w / 2, s[1] + 6 + h];
       }
-      t.style.opacity = lead.style.opacity = String(Math.max(0, Math.min(1, (p.now.k - 0.9) / 0.1)));
+      t.style.opacity = lead.style.opacity = String(opacity);
     });
     this.drawLinks(shapes, boxes);
     this.drawCallouts();
@@ -1365,9 +1920,9 @@ export class SplitView {
     const base = this.stage.getBoundingClientRect();
     if (this.active < 0) {
       const arrows = this.links.flatMap((v, i): SplitMark[] => {
-        if (v.el.hidden) return [];
+        if (v.el.hidden || !this.flowLinks[i]) return [];
         const b = v.el.getBoundingClientRect();
-        const path = { line: v.line.getAttribute("d")!, head: v.head.getAttribute("d")!, color: LINK_COLOR[this.plan!.links[i].kind] };
+        const path = { line: v.line.getAttribute("d")!, head: v.head.getAttribute("d")!, color: LINK_COLOR[this.flowLinks[i].kind] };
         return [{ text: v.el.textContent ?? "", x: b.left - base.left + b.width / 2, y: b.top - base.top + b.height / 2, align: "center", path }];
       });
       const names = this.tags.flatMap((t, i) => {
@@ -1399,6 +1954,18 @@ export class SplitView {
       t.hidden = false;
       this.tagSizes[i] = { w: t.offsetWidth, h: t.offsetHeight };
       t.hidden = was;
+      const c = this.cards[i];
+      if (c) {
+        c.name.textContent = name;
+        const elsLen = this.pieces[i].layer.els.length;
+        c.count.textContent = elsLen > 1 ? this.tr("insp.parts", { n: elsLen }) : "";
+        c.inspect.title = this.tr("split.popupOpen", { name });
+        c.inspect.setAttribute("aria-label", this.tr("split.popupOpen", { name }));
+        for (const s of PORT_SIDES) {
+          c.ports[s].title = this.tr("split.flowConnectHint");
+          c.ports[s].setAttribute("aria-label", this.tr("split.flowConnectHint"));
+        }
+      }
     });
     this.nameLinks();
     for (const c of this.callouts) c.el.textContent = this.host.nameOf(c.ci);
@@ -1532,10 +2099,19 @@ export class SplitView {
       ol.append(li);
     });
     clip.append(ol);
-    if (plan!.links.length) {
-      card.append(el("h4", "split-links-title", this.tr("split.links")));
+    const activeLinks = on ? this.flowLinks : plan!.links;
+    if (activeLinks.length || (on && this.flowsCustomized)) {
+      const headRow = el("div", "split-links-head");
+      headRow.append(el("h4", "split-links-title", this.tr("split.links")));
+      if (on && this.flowsCustomized) {
+        const rb = el("button", "split-links-reset", this.tr("split.flowReset"));
+        rb.type = "button";
+        rb.addEventListener("click", () => this.resetFlows());
+        headRow.append(rb);
+      }
+      card.append(headRow);
       const ul = el("ul", "split-links");
-      for (const l of plan!.links) {
+      for (const l of activeLinks) {
         const li = el("li");
         li.style.setProperty("--k", LINK_COLOR[l.kind]);
         const ends = el("b", "", `${this.nameOfLayer(plan!.layers[l.from])} → ${this.nameOfLayer(plan!.layers[l.to])}`);

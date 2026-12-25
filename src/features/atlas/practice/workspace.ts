@@ -373,6 +373,7 @@ export function bindPractice(): void {
     e.preventDefault();
     goHome();
   });
+  $("#docBack").addEventListener("click", goHome);
   $("#docMenu").addEventListener("click", () => documentMenu($("#docMenu")));
   $("#docName").addEventListener("dblclick", renameOpenFile);
   $("#btnShare").addEventListener("click", () => shareMenu($("#btnShare")));

@@ -240,8 +240,12 @@ function pageRow(p: PracticePage, on: boolean): HTMLElement {
 export function nameDocument(): void {
   const f = state.file;
   const sex = tr((f ? sexOf(f) : currentSex) === "female" ? "practice.female" : "practice.male");
-  $("#docName").textContent = state.mode === "home" ? tr("practice.title") : f ? f.name : tr("practice.free");
-  $("#docSub").textContent = state.mode === "home" ? tr("app.title") : sex;
+  const isHome = state.mode === "home";
+  const baseName = isHome ? tr("practice.title") : f ? f.name : tr("practice.free");
+  $("#docName").textContent = isHome ? baseName : `${baseName} - ${sex.toLowerCase()}`;
+  const sub = $("#docSub");
+  sub.textContent = isHome ? tr("app.title") : "";
+  sub.hidden = !isHome;
   $("#chipName").textContent = f?.name ?? tr("practice.free");
   // In a file a bare icon like its neighbours; elsewhere a button that says what it makes.
   const share = $("#btnShare");

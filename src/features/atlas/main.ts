@@ -15,6 +15,7 @@ import "./split/split.css";
 import "./imageViewer/imageViewer.css";
 import "./practice/practice.css";
 import "./board/board.css";
+import "./ui/comments.css";
 import { hashParams, writeHash } from "./app/address";
 import { bindUI } from "./app/bindings";
 import { $, $$ } from "./app/dom";
@@ -35,6 +36,7 @@ import { placeMarks } from "./practice/marks";
 import { practiceStore } from "./practice/store";
 import { toast } from "./ui/toast";
 import { applyTheme, currentTheme, darkQuery, resolveTheme, themePref } from "./ui/appearance";
+import { bindCommentsUI, positionCommentPins, setCommentsOpen, setCommentsUser } from "./ui/comments";
 import { positionPin, updateActions } from "./ui/inspector";
 import { applyVisibility } from "./ui/layers";
 import { nameOf } from "./ui/names";
@@ -101,6 +103,7 @@ function boot(): void {
         writeHash();
         touchSession();
       },
+      commentOn: (subject) => setCommentsOpen(true, subject),
     },
     $("#stage"),
     $("#splitCard"),
@@ -120,6 +123,7 @@ function boot(): void {
     syncStageNav();
     syncZoom();
     placeMarks();
+    positionCommentPins();
     if (state.mode === "film") state.films.overlay();
     state.split.draw();
     touchSession(); // whatever changes the picture is part of the view
@@ -177,6 +181,7 @@ function boot(): void {
   bindStage();
   bindBoard();
   bindUI();
+  bindCommentsUI();
   const page = tabStore.get(PAGE_KEY) ?? "";
   showTab(sideItem(page) && page !== "practice" && page !== "shelf" ? page : sideTab);
   const linked = hashParams();
@@ -217,6 +222,7 @@ async function start(): Promise<void> {
   await practiceStore.load(user.id);
   markAuthReady();
   mountAuthUserSlot(user);
+  setCommentsUser(user);
   boot();
 }
 

@@ -1,3 +1,4 @@
+import { execSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { loadEnv, type Plugin } from "vite";
 import { defineConfig } from "vitest/config";
@@ -9,6 +10,24 @@ import { resolveDatabaseUrl } from "./server/db";
 
 const DEFAULT_BASE_URL = "https://llm.ttpmsandbox.us.kg/v1";
 const DEFAULT_MODEL = "dnc-llm";
+
+function resolveAppVersion(): string {
+  if (process.env.VITE_APP_VERSION) return process.env.VITE_APP_VERSION;
+  try {
+    const commitCount = execSync("git rev-list --count HEAD", { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+    const commitHash = execSync("git rev-parse --short HEAD", { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, "0");
+    const dd = String(now.getDate()).padStart(2, "0");
+    if (commitCount && commitHash) return `v${yyyy}.${mm}.${dd}.${commitCount}-${commitHash}`;
+  } catch {
+    /* git metadata may be unavailable in packaged builds */
+  }
+  return "v2026.1.0-alpha";
+}
+
+const APP_VERSION = resolveAppVersion();
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
@@ -64,6 +83,9 @@ export default defineConfig(({ mode }) => {
 
   return {
     base: "./",
+    define: {
+      "import.meta.env.VITE_APP_VERSION": JSON.stringify(APP_VERSION),
+    },
     resolve: {
       alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
     },

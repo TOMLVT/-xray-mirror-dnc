@@ -22,6 +22,19 @@ import { mountTurnstile, type TurnstileHandle } from "./turnstile";
 
 const TURNSTILE_SITE_KEY =
   (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined) || "0x4AAAAAADswNPVVui1H1k7h";
+const APP_VERSION =
+  (import.meta.env.VITE_APP_VERSION as string | undefined) || "v2026.1.0-alpha";
+
+const LANG_META: Record<AuthLocale, { label: string; flagSvg: string }> = {
+  vi: {
+    label: "Tiếng Việt",
+    flagSvg: `<svg viewBox="0 0 30 20" width="20" height="13.33" xmlns="http://www.w3.org/2000/svg"><rect width="30" height="20" fill="#DA251D"/><polygon points="15,4 16.76,9.42 22.46,9.42 17.85,12.77 19.61,18.19 15,14.84 10.39,18.19 12.15,12.77 7.54,9.42 13.24,9.42" fill="#FFFF00"/></svg>`,
+  },
+  en: {
+    label: "English",
+    flagSvg: `<svg viewBox="0 0 30 20" width="20" height="13.33" xmlns="http://www.w3.org/2000/svg"><rect width="30" height="20" fill="#B22234"/><path d="M0,2.31h30M0,5.38h30M0,8.46h30M0,11.54h30M0,14.62h30M0,17.69h30" stroke="#FFFFFF" stroke-width="1.54"/><rect width="12.6" height="10.77" fill="#3C3B6E"/><g fill="#FFFFFF"><circle cx="2.1" cy="1.8" r="0.55"/><circle cx="4.2" cy="1.8" r="0.55"/><circle cx="6.3" cy="1.8" r="0.55"/><circle cx="8.4" cy="1.8" r="0.55"/><circle cx="10.5" cy="1.8" r="0.55"/><circle cx="3.15" cy="3.6" r="0.55"/><circle cx="5.25" cy="3.6" r="0.55"/><circle cx="7.35" cy="3.6" r="0.55"/><circle cx="9.45" cy="3.6" r="0.55"/><circle cx="2.1" cy="5.4" r="0.55"/><circle cx="4.2" cy="5.4" r="0.55"/><circle cx="6.3" cy="5.4" r="0.55"/><circle cx="8.4" cy="5.4" r="0.55"/><circle cx="10.5" cy="5.4" r="0.55"/><circle cx="3.15" cy="7.2" r="0.55"/><circle cx="5.25" cy="7.2" r="0.55"/><circle cx="7.35" cy="7.2" r="0.55"/><circle cx="9.45" cy="7.2" r="0.55"/><circle cx="2.1" cy="9.0" r="0.55"/><circle cx="4.2" cy="9.0" r="0.55"/><circle cx="6.3" cy="9.0" r="0.55"/><circle cx="8.4" cy="9.0" r="0.55"/><circle cx="10.5" cy="9.0" r="0.55"/></g></svg>`,
+  },
+};
 
 const COUNTRY_CODES = [
   "VN", "US", "CN", "JP", "KR", "TH", "SG", "MY", "ID", "PH", "IN", "AU", "GB", "FR", "DE", "CA",
@@ -49,6 +62,15 @@ function byId<T extends HTMLElement>(id: string): T {
   if (!el) throw new Error(`Missing #${id}`);
   return el as T;
 }
+
+const loginHeading = byId<HTMLHeadingElement>("loginHeading");
+const loginSubtitle = byId<HTMLParagraphElement>("loginSubtitle");
+const langSwitcher = byId<HTMLDivElement>("langSwitcher");
+const langTrigger = byId<HTMLButtonElement>("langTrigger");
+const langTriggerFlag = byId<HTMLSpanElement>("langTriggerFlag");
+const langTriggerLabel = byId<HTMLSpanElement>("langTriggerLabel");
+const langMenu = byId<HTMLDivElement>("langMenu");
+const loginVersion = byId<HTMLDivElement>("loginVersion");
 
 const googleLogin = byId<HTMLAnchorElement>("googleLogin");
 const googleLabel = byId<HTMLSpanElement>("googleLabel");
@@ -154,6 +176,24 @@ function populateCountries(): void {
   if (current) regCountry.value = current;
 }
 
+function setLangMenuOpen(open: boolean): void {
+  langMenu.hidden = !open;
+  langTrigger.setAttribute("aria-expanded", String(open));
+}
+
+function syncViewHeading(): void {
+  if (currentView === "forgot") {
+    loginHeading.textContent = t("forgotPasswordTitle");
+    loginSubtitle.textContent = t("forgotPasswordDescription");
+  } else if (currentView === "register") {
+    loginHeading.textContent = t("guestRegisterTitle");
+    loginSubtitle.textContent = t("guestRegisterSubtitle");
+  } else {
+    loginHeading.textContent = t("loginTitle");
+    loginSubtitle.textContent = t("loginSubtitle");
+  }
+}
+
 function applyLanguage(): void {
   document.documentElement.lang = locale;
   document.title = t("pageTitleLogin");
@@ -169,12 +209,16 @@ function applyLanguage(): void {
     const key = el.dataset.i18nAria as AuthTextKey | undefined;
     if (key) el.setAttribute("aria-label", t(key));
   }
+  const meta = LANG_META[locale];
+  langTriggerLabel.textContent = meta.label;
+  langTriggerFlag.innerHTML = meta.flagSvg;
   for (const btn of Array.from(document.querySelectorAll<HTMLButtonElement>("[data-lang]"))) {
     const active = btn.dataset.lang === locale;
     btn.classList.toggle("on", active);
-    btn.setAttribute("aria-pressed", String(active));
+    btn.setAttribute("aria-checked", String(active));
   }
   populateCountries();
+  syncViewHeading();
   if (currentView === "login") {
     googleLabel.textContent = googleLogin.getAttribute("aria-busy") === "true"
       ? t("googleRedirecting")
@@ -183,6 +227,7 @@ function applyLanguage(): void {
 }
 
 function setLocale(next: AuthLocale): void {
+  setLangMenuOpen(false);
   if (next === locale) return;
   locale = next;
   saveAuthLocale(locale);
@@ -194,6 +239,7 @@ function showView(view: ViewName): void {
   for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-view]"))) {
     el.hidden = el.dataset.view !== view;
   }
+  syncViewHeading();
   document.title = t("pageTitleLogin");
 }
 
@@ -440,9 +486,24 @@ async function handleRegister(): Promise<void> {
 }
 
 function bindEvents(): void {
+  langTrigger.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setLangMenuOpen(langMenu.hidden);
+  });
   for (const btn of Array.from(document.querySelectorAll<HTMLButtonElement>("[data-lang]"))) {
     btn.addEventListener("click", () => setLocale(btn.dataset.lang === "en" ? "en" : "vi"));
   }
+  document.addEventListener("click", (event) => {
+    if (!langMenu.hidden && !langSwitcher.contains(event.target as Node)) {
+      setLangMenuOpen(false);
+    }
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !langMenu.hidden) {
+      setLangMenuOpen(false);
+      langTrigger.focus();
+    }
+  });
   googleLogin.addEventListener("click", (event) => {
     event.preventDefault();
     void handleGoogleLogin();
@@ -535,6 +596,7 @@ function bindEvents(): void {
 
 async function init(): Promise<void> {
   loginYear.textContent = String(new Date().getFullYear());
+  loginVersion.textContent = APP_VERSION;
   const params = new URLSearchParams(window.location.search);
   const callbackParam = params.get("callback");
   if (callbackParam) {

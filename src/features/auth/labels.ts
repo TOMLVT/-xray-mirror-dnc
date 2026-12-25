@@ -54,8 +54,8 @@ export function saveAuthLocale(locale: AuthLocale): void {
 const VI = {
   pageTitleLogin: "Đăng nhập · X-Ray Mirror",
   pageTitleCallback: "Đang hoàn tất đăng nhập · X-Ray Mirror",
-  loginTitle: "Đăng nhập X-Ray Mirror",
-  loginSubtitle: "Đăng nhập bằng tài khoản của bạn để tiếp tục sử dụng X-Ray Mirror.",
+  loginTitle: "Đăng nhập Anatomy",
+  loginSubtitle: "Đăng nhập sử dụng tài khoản của bạn",
   loginWithGoogle: "Đăng nhập với Google",
   googleRedirecting: "Đang chuyển đến Google…",
   loginWithGuest: "Đăng nhập với khách",
@@ -132,8 +132,8 @@ type TextShape = {
 const EN: TextShape = {
   pageTitleLogin: "Sign in · X-Ray Mirror",
   pageTitleCallback: "Completing sign-in · X-Ray Mirror",
-  loginTitle: "Sign in to X-Ray Mirror",
-  loginSubtitle: "Sign in with your account to continue using X-Ray Mirror.",
+  loginTitle: "Sign in to Anatomy",
+  loginSubtitle: "Sign in using your account",
   loginWithGoogle: "Sign in with Google",
   googleRedirecting: "Redirecting to Google…",
   loginWithGuest: "Sign in as guest",

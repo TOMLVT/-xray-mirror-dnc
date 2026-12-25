@@ -446,6 +446,14 @@ export function copyPicked(cut = false): void {
   pasted = 0;
   if (cut) removeItems();
 }
+/** Put a single structure from the 3D model view onto the board clipboard so Ctrl+V works on a blank board too. */
+export function copyConceptToBoard(concept: string): void {
+  if (!state.file) return;
+  const it = makeOrgan(concept, PUT_SIZE);
+  if (!it) return;
+  clipboard = { source: state.file.source, items: [it], marks: [] };
+  pasted = 0;
+}
 export function paste(at?: Pt): void {
   if (!clipboard || !canPaste()) return;
   const b = boxOfAll(clipboard.items);

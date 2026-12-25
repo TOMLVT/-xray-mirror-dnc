@@ -61,6 +61,17 @@ export interface SceneItem {
   ghost?: number;
 }
 
+/** A detached 3D copy placed beside the body in the main 3D view (see clones.ts). */
+export interface ExtraItem {
+  els: readonly number[];
+  /** Column-major 4x4 model matrix placing the meshes in world space. */
+  model: Float32Array;
+  /** Transform a world-space camera eye into this item's mesh-local space for lighting. */
+  localEye: (eye: readonly number[]) => [number, number, number];
+  /** Highlighted in the selection colour. */
+  selected: boolean;
+}
+
 const VS = `#version 300 es
 layout(location=0) in vec3 aPos;
 layout(location=1) in vec3 aNor;
@@ -237,6 +248,48 @@ function multiply(a: Mat4, b: Mat4): Mat4 {
 
 const reduceMotion = (): boolean => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
+/** Camera basis vectors in world space: screen right, screen up, and view forward. */
+export function cameraBasis(yaw: number, pitch: number): {
+  right: [number, number, number];
+  up: [number, number, number];
+  forward: [number, number, number];
+} {
+  const cy = Math.cos(yaw);
+  const sy = Math.sin(yaw);
+  const cp = Math.cos(pitch);
+  const sp = Math.sin(pitch);
+  return {
+    right: [cy, 0, -sy],
+    up: [-sp * sy, cp, -sp * cy],
+    forward: [-cp * sy, -sp, -cp * cy],
+  };
+}
+
+/**
+ * Zoom a camera by `factor` while keeping the focal-plane point under `(offsetX, offsetY)`
+ * (in CSS pixels from viewport centre) stationary on screen.
+ */
+export function zoomCameraAt(
+  cam: Camera,
+  factor: number,
+  offsetX: number,
+  offsetY: number,
+  viewHeight: number,
+  minDist: number,
+  maxDist: number,
+): { dist: number; target: [number, number, number] } {
+  const oldDist = cam.dist;
+  const newDist = Math.max(minDist, Math.min(maxDist, oldDist * factor));
+  const target: [number, number, number] = [cam.target[0], cam.target[1], cam.target[2]];
+  if (newDist === oldDist || viewHeight <= 0) return { dist: newDist, target };
+  const deltaS = (2 * (oldDist - newDist) * Math.tan(cam.fov / 2)) / viewHeight;
+  const { right, up } = cameraBasis(cam.yaw, cam.pitch);
+  target[0] += (right[0] * offsetX - up[0] * offsetY) * deltaS;
+  target[1] += (right[1] * offsetX - up[1] * offsetY) * deltaS;
+  target[2] += (right[2] * offsetX - up[2] * offsetY) * deltaS;
+  return { dist: newDist, target };
+}
+
 export class AtlasRenderer {
   readonly canvas: HTMLCanvasElement;
   readonly gl: WebGL2RenderingContext;
@@ -265,6 +318,8 @@ export class AtlasRenderer {
   glow: Float32Array | null = null;
   /** What lies on the board that is open, back to front; null while the body is shown. */
   scene: SceneItem[] | null = null;
+  /** Detached 3D copies rendered alongside the body in world space; null when none. */
+  extras: ExtraItem[] | null = null;
   /** Pixels at the top of the view that something lies over: `frame` keeps a box clear of them. */
   headroom: () => number = () => 0;
   /** Called before each picture, to bring `offsets` in line with the camera. */
@@ -438,14 +493,54 @@ export class AtlasRenderer {
 
   pan(dx: number, dy: number): void {
     this.anim = null;
-    const { yaw, dist, fov } = this.camera;
+    const { yaw, pitch, dist, fov } = this.camera;
     const s = (2 * dist * Math.tan(fov / 2)) / Math.max(1, this.canvas.clientHeight);
-    const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
+    const { right, up } = cameraBasis(yaw, pitch);
     const t = this.camera.target;
-    t[0] -= right[0] * dx * s;
-    t[2] -= right[2] * dx * s;
-    t[1] += dy * s;
+    t[0] += (-right[0] * dx + up[0] * dy) * s;
+    t[1] += (-right[1] * dx + up[1] * dy) * s;
+    t[2] += (-right[2] * dx + up[2] * dy) * s;
     this.requestRender();
+  }
+
+  /** World point on the camera's focal plane (through `target`) under a client coordinate. */
+  screenToFocalWorld(clientX: number, clientY: number): [number, number, number] {
+    const r = this.canvas.getBoundingClientRect();
+    const ox = clientX - r.left - r.width / 2;
+    const oy = clientY - r.top - r.height / 2;
+    const s = (2 * this.camera.dist * Math.tan(this.camera.fov / 2)) / Math.max(1, r.height);
+    const { right, up } = cameraBasis(this.camera.yaw, this.camera.pitch);
+    const t = this.camera.target;
+    return [
+      t[0] + (right[0] * ox - up[0] * oy) * s,
+      t[1] + (right[1] * ox - up[1] * oy) * s,
+      t[2] + (right[2] * ox - up[2] * oy) * s,
+    ];
+  }
+
+  /** World units (metres) per CSS pixel at `worldPoint`'s depth along the view axis. */
+  worldPerPixel(worldPoint?: readonly number[]): number {
+    const { yaw, pitch, dist, fov } = this.camera;
+    let depth = dist;
+    if (worldPoint) {
+      const { forward } = cameraBasis(yaw, pitch);
+      const eye = this.eye();
+      const d = (worldPoint[0] - eye[0]) * forward[0] + (worldPoint[1] - eye[1]) * forward[1] + (worldPoint[2] - eye[2]) * forward[2];
+      depth = Math.max(0.05, d);
+    }
+    return (2 * depth * Math.tan(fov / 2)) / Math.max(1, this.canvas.clientHeight);
+  }
+
+  /** Convert a screen pixel delta `(dx, dy)` to a world-space translation at `worldPoint`'s depth. */
+  screenDeltaToWorld(dx: number, dy: number, worldPoint?: readonly number[]): [number, number, number] {
+    const { yaw, pitch } = this.camera;
+    const { right, up } = cameraBasis(yaw, pitch);
+    const s = this.worldPerPixel(worldPoint);
+    return [
+      (right[0] * dx - up[0] * dy) * s,
+      (right[1] * dx - up[1] * dy) * s,
+      (right[2] * dx - up[2] * dy) * s,
+    ];
   }
 
   /** The usual field of view, which saved cameras are measured in. */
@@ -473,6 +568,19 @@ export class AtlasRenderer {
     this.anim = null;
     const size = this.sceneBox ? Math.max(this.sceneBox[4] - this.sceneBox[1], 0.1) : 2;
     this.camera.dist = Math.max(this.distAt(size * 0.01), Math.min(this.distAt(size * 8), this.camera.dist * factor));
+    this.requestRender();
+  }
+
+  /** Zoom towards a client coordinate on the canvas instead of staying locked to the viewport centre. */
+  zoomAt(factor: number, clientX: number, clientY: number): void {
+    this.anim = null;
+    const size = this.sceneBox ? Math.max(this.sceneBox[4] - this.sceneBox[1], 0.1) : 2;
+    const r = this.canvas.getBoundingClientRect();
+    const ox = clientX - r.left - r.width / 2;
+    const oy = clientY - r.top - r.height / 2;
+    const next = zoomCameraAt(this.camera, factor, ox, oy, Math.max(1, r.height), this.distAt(size * 0.01), this.distAt(size * 8));
+    this.camera.dist = next.dist;
+    this.camera.target = next.target;
     this.requestRender();
   }
 
@@ -667,6 +775,7 @@ export class AtlasRenderer {
     const anySel = this.selected.some(Boolean);
     if (this.style === "film") {
       this.drawFilm(anySel);
+      if (this.extras?.length) this.drawExtras(vp, eye, true);
       gl.bindVertexArray(null);
       return;
     }
@@ -694,10 +803,12 @@ export class AtlasRenderer {
         gl.disable(gl.BLEND);
         gl.depthFunc(gl.LESS);
       }
+      if (this.extras?.length) this.drawExtras(vp, eye, false);
       gl.bindVertexArray(null);
       return;
     }
     this.drawSolid(this.all(), anySel);
+    if (this.extras?.length) this.drawExtras(vp, eye, false);
     if (this.xray) {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -745,6 +856,49 @@ export class AtlasRenderer {
     gl.depthFunc(gl.LESS);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
+  }
+
+  /** Detached 3D copies placed beside the body in world space. */
+  private drawExtras(vp: Mat4, eye: number[], film: boolean): void {
+    const items = this.extras;
+    if (!items?.length) return;
+    const gl = this.gl;
+    const u = this.main.u;
+    gl.uniform1i(u.uClipOn, 0);
+    if (film) {
+      gl.uniform1i(u.uStyle, 1);
+      gl.uniform1f(u.uAlpha, 1);
+      gl.disable(gl.DEPTH_TEST);
+      gl.depthMask(false);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE);
+    } else {
+      gl.uniform1i(u.uStyle, 0);
+      gl.uniform1f(u.uAlpha, 1);
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthFunc(gl.LESS);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+    }
+    for (const it of items) {
+      gl.uniformMatrix4fv(u.uVP, false, multiply(vp, it.model));
+      gl.uniform3fv(u.uEye, it.localEye(eye));
+      gl.uniform1f(u.uSel, it.selected ? 1 : 0);
+      for (const i of it.els) {
+        if (film) gl.uniform1f(u.uGain, this.filmGain * this.density(i));
+        gl.uniform3fv(u.uColor, this.colors.subarray(i * 3, i * 3 + 3));
+        this.drawEl(i);
+      }
+    }
+    if (film) {
+      gl.disable(gl.BLEND);
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthMask(true);
+      gl.uniform1i(u.uStyle, 0);
+    }
+    gl.uniformMatrix4fv(u.uVP, false, vp);
+    gl.uniform3fv(u.uEye, eye);
+    gl.uniform1i(u.uClipOn, this.clip.on ? 1 : 0);
   }
 
   /** The things on a board, each with its own depth, so that one lies wholly over the other. */
@@ -881,18 +1035,28 @@ export class AtlasRenderer {
     gl.uniform1i(u.uStyle, 0);
   }
 
-  /** Element index under the given client coordinates, or -1. */
+  /** Element index under the given client coordinates, or -1 (ignores detached clones). */
   pick(clientX: number, clientY: number): number {
-    if (!this.n || !this.vao) return -1;
+    const hit = this.pickHit(clientX, clientY);
+    return hit?.kind === "body" ? hit.mesh : -1;
+  }
+
+  /** Hit test returning either a body mesh or a detached 3D clone under the client coordinates. */
+  pickHit(clientX: number, clientY: number): { kind: "body"; mesh: number } | { kind: "extra"; index: number } | null {
+    if (!this.n || !this.vao) return null;
     this.resize();
     const W = this.canvas.width;
     const H = this.canvas.height;
     const rect = this.canvas.getBoundingClientRect();
     const x = Math.floor((clientX - rect.left) * (W / rect.width));
     const y = Math.floor((rect.bottom - clientY) * (H / rect.height));
-    if (x < 0 || y < 0 || x >= W || y >= H) return -1;
+    if (x < 0 || y < 0 || x >= W || y >= H) return null;
     const px = this.readIds(x, y, 1, 1);
-    return (px[0] | (px[1] << 8) | (px[2] << 16)) - 1;
+    const id = px[0] | (px[1] << 8) | (px[2] << 16);
+    if (id <= 0) return null;
+    if (id <= this.n) return { kind: "body", mesh: id - 1 };
+    const idx = id - this.n - 1;
+    return this.extras && idx < this.extras.length ? { kind: "extra", index: idx } : null;
   }
 
   /**
@@ -1015,6 +1179,19 @@ export class AtlasRenderer {
         id[2] = ((k >> 16) & 255) / 255;
         gl.uniform3fv(this.pickProg.u.uColor, id);
         this.drawEl(i);
+      }
+    }
+    if (!this.scene && this.extras?.length) {
+      gl.uniform1i(this.pickProg.u.uClipOn, 0);
+      for (let ei = 0; ei < this.extras.length; ei++) {
+        const it = this.extras[ei];
+        const k = this.n + 1 + ei;
+        id[0] = (k & 255) / 255;
+        id[1] = ((k >> 8) & 255) / 255;
+        id[2] = ((k >> 16) & 255) / 255;
+        gl.uniformMatrix4fv(this.pickProg.u.uVP, false, multiply(vp, it.model));
+        gl.uniform3fv(this.pickProg.u.uColor, id);
+        for (const i of it.els) this.drawEl(i);
       }
     }
     const px = new Uint8Array(w * h * 4);

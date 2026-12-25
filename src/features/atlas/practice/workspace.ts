@@ -8,6 +8,25 @@ import { toggleSideMini, isSideMini } from "../ui/sidebar";
 import { toast } from "../ui/toast";
 import { hideSelection, isolateSelection } from "../viewer/isolation";
 import { saveImage } from "../viewer/saveImage";
+import {
+  canPasteClone,
+  clearAllClones,
+  clearCloneSelection,
+  cloneAt,
+  copiedStructureName,
+  copyStructure,
+  duplicateStructure,
+  focusClone,
+  inspectClone,
+  pasteStructure,
+  removeClone,
+  resetCloneRotation,
+  resetCloneScale,
+  scaleClone,
+  selectClone,
+  selectedCloneId,
+  stageClones,
+} from "../viewer/clones";
 import { focusSelection, select } from "../viewer/selection";
 import { planOf, toggleSplit } from "../viewer/splitMode";
 import { backToStart } from "../viewer/startView";
@@ -120,13 +139,22 @@ export function syncToolbar(): void {
 
 // ---- right click on the model ----
 
-/** What can be done with the structure under the pointer, or with the view. */
-export function stageMenu(mesh: number, at: { x: number; y: number }): void {
+/** What can be done with the structure (or pasted clone) under the pointer, or with the empty view. */
+export function stageMenu(
+  hit: { kind: "body"; mesh: number } | { kind: "extra"; index: number } | { kind: "clone"; id: string } | null,
+  at: { x: number; y: number },
+): void {
   if (!state.atlas || state.mode !== "explore" || presenting || board.inBody) return;
-  if (mesh < 0) {
+  if (!hit) {
+    const pasted = canPasteClone();
+    const clones = stageClones();
     openMenu(at, [
+      pasted && { label: tr("clone.pasteHere", { name: copiedStructureName() }), keys: "Ctrl+V", run: () => pasteStructure(at) },
+      pasted && "-",
       { label: tr("zoom.fit"), keys: "Shift+1", run: zoomToFit },
       { label: tr("help.reset"), keys: "A", run: resetAll },
+      clones.length > 0 && "-",
+      clones.length > 0 && { label: tr("clone.clearAll", { n: clones.length }), danger: true, run: clearAllClones },
       "-",
       { label: tr("practice.toggleUi"), keys: "Ctrl+\\", run: toggleUi },
       !state.file && { label: tr("practice.keepTitle"), run: createFromView },
@@ -134,18 +162,43 @@ export function stageMenu(mesh: number, at: { x: number; y: number }): void {
     ]);
     return;
   }
+  if (hit.kind === "extra" || hit.kind === "clone") {
+    const clone = hit.kind === "extra" ? cloneAt(hit.index) : stageClones().find((c) => c.id === hit.id) ?? null;
+    if (!clone) return;
+    selectClone(clone.id);
+    openMenu(at, [
+      { label: tr("clone.inspect"), run: () => inspectClone(clone.id) },
+      { label: tr("clone.focus"), keys: "Shift+2", run: () => focusClone(clone.id) },
+      { label: tr("clone.copy"), keys: "Ctrl+C", run: () => copyStructure(clone.concept, clone) },
+      { label: tr("clone.duplicate"), keys: "Ctrl+D", run: () => duplicateStructure(clone.concept, clone) },
+      "-",
+      { label: tr("clone.scaleUp"), run: () => scaleClone(clone.id, 1.25) },
+      { label: tr("clone.scaleDown"), run: () => scaleClone(clone.id, 0.8) },
+      (clone.scale !== 1 || Boolean(clone.cardSize)) && { label: tr("clone.scaleReset"), run: () => resetCloneScale(clone.id) },
+      (clone.yaw !== 0 || clone.pitch !== 0) && { label: tr("clone.rotateReset"), run: () => resetCloneRotation(clone.id) },
+      "-",
+      Boolean(state.file) && { label: tr("board.send"), run: () => addOrganHere(clone.concept) },
+      { label: tr("clone.delete"), keys: "Del", danger: true, run: () => removeClone(clone.id) },
+    ]);
+    return;
+  }
+  const mesh = hit.mesh;
   const ci = state.atlas.conceptOf(mesh);
   if (!state.split.open && !(state.selection >= 0 && state.atlas.concepts[state.selection].el.includes(mesh))) select(ci);
   const subject = state.selection >= 0 ? state.selection : ci;
+  const conceptId = state.atlas.concepts[subject].id;
   openMenu(at, [
     { label: tr("zoom.selection"), keys: "Shift+2", run: focusSelection },
     { label: tr(state.isolateSnap ? "insp.showAll" : "insp.isolate"), keys: "I", run: isolateSelection },
     planOf(subject) !== null && { label: tr(state.split.open ? "split.join" : "split.open"), keys: "L", run: toggleSplit },
     { label: tr("insp.hide"), keys: "H", run: hideSelection },
     "-",
+    { label: tr("clone.copy"), keys: "Ctrl+C", run: () => copyStructure(conceptId) },
+    { label: tr("clone.duplicateOut"), keys: "Ctrl+D", run: () => duplicateStructure(conceptId) },
+    "-",
     Boolean(state.file) && { label: tr("practice.labelIt", { name: nameOf(subject) }), run: () => labelStructure(subject) },
     Boolean(state.file) && { label: tr("practice.toolNote"), keys: "C", run: () => setTool("note") },
-    Boolean(state.file) && { label: tr("board.send"), run: () => addOrganHere(state.atlas!.concepts[subject].id) },
+    Boolean(state.file) && { label: tr("board.send"), run: () => addOrganHere(conceptId) },
     "-",
     { label: tr("practice.copyLink"), run: () => copyLink(subject) },
   ]);
@@ -244,6 +297,19 @@ export function practiceKey(e: KeyboardEvent): boolean {
   if (e.altKey) return false;
   if (ctrl) {
     if (board.on && boardCtrlKey(e)) return true;
+    if (state.mode === "explore" && !board.on && !board.inBody && !state.split.open && !e.shiftKey) {
+      if (k === "c" && !window.getSelection()?.toString() && (selectedCloneId() || state.selection >= 0)) {
+        return copyStructure();
+      }
+      if (k === "v" && canPasteClone()) {
+        pasteStructure();
+        return true;
+      }
+      if (k === "d" && (selectedCloneId() || state.selection >= 0)) {
+        duplicateStructure();
+        return true;
+      }
+    }
     if (e.code === "Backslash") toggleUi();
     else if (k === "0" && state.mode === "explore") zoomTo(100);
     else if (!state.file) return false;
@@ -261,7 +327,12 @@ export function practiceKey(e: KeyboardEvent): boolean {
   if (board.on) return boardKey(e);
   if (board.inBody) return bodyKey(e);
   if (e.shiftKey && e.code === "Digit1") zoomToFit();
-  else if (e.shiftKey && e.code === "Digit2") focusSelection();
+  else if (e.shiftKey && e.code === "Digit2") {
+    const cid = selectedCloneId();
+    if (cid) focusClone(cid);
+    else focusSelection();
+  } else if ((e.key === "Delete" || e.key === "Backspace") && selectedCloneId()) removeClone(selectedCloneId()!);
+  else if (e.key === "Escape" && selectedCloneId()) clearCloneSelection();
   else if (!state.file) return false;
   else if (e.key === " ") {
     const at = document.activeElement;

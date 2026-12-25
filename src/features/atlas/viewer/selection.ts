@@ -6,6 +6,7 @@ import { state } from "../app/state";
 import { showInspector, updateActions } from "../ui/inspector";
 import { applyVisibility, ensureVisible } from "../ui/layers";
 import { markTree, revealInTree } from "../ui/tree";
+import { clearCloneSelection } from "./clones";
 import { endIsolation, restoreIsolation } from "./isolation";
 
 export function select(ci: number, { focus = false, reveal = true }: { focus?: boolean; reveal?: boolean } = {}): void {
@@ -14,6 +15,7 @@ export function select(ci: number, { focus = false, reveal = true }: { focus?: b
     clearSelection();
     return;
   }
+  clearCloneSelection();
   state.selection = ci;
   unmarked = false;
   state.focused = false;
@@ -62,6 +64,7 @@ export function unmark(): void {
 }
 
 export function clearSelection(): void {
+  clearCloneSelection();
   state.split.close(false);
   state.selection = -1;
   state.renderer.selected.fill(0);

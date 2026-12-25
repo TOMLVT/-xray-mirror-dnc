@@ -5,6 +5,7 @@ import { state, tr } from "../app/state";
 import { type MenuEntry, openMenu } from "../ui/menu";
 import { board, fitBoard, fitPicked, zoomBoard, zoomBoardTo } from "../board/board";
 import { frameInBody } from "../board/inBody";
+import { focusClone, selectedCloneId } from "./clones";
 import { focusSelection, visibleBox } from "./selection";
 
 function fullDist(): number {
@@ -55,7 +56,12 @@ export function bindZoom(): void {
         { label: tr("zoom.in"), keys: "+", run: () => zoomStep(1.25) },
         { label: tr("zoom.out"), keys: "−", run: () => zoomStep(0.8) },
         { label: tr("zoom.fit"), keys: "Shift+1", run: zoomToFit },
-        { label: tr("zoom.selection"), keys: "Shift+2", disabled: board.on ? !board.picked.size : !board.inBody && state.selection < 0, run: board.on ? fitPicked : board.inBody ? frameInBody : focusSelection },
+        {
+          label: tr("zoom.selection"),
+          keys: "Shift+2",
+          disabled: board.on ? !board.picked.size : !board.inBody && state.selection < 0 && !selectedCloneId(),
+          run: board.on ? fitPicked : board.inBody ? frameInBody : () => (selectedCloneId() ? focusClone(selectedCloneId()!) : focusSelection()),
+        },
         "-",
         at(50),
         at(100),

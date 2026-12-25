@@ -47,6 +47,7 @@ import { bindPaneResizer, PANES } from "./ui/panes";
 import { quiz } from "./ui/quiz";
 import { closeDrawers, nameSidePage, nameSideToggle, openDrawer, setSideMini, showTab, sideItem, sideTab } from "./ui/sidebar";
 import { showCatalogModel } from "./viewer/catalogMode";
+import { syncCloneCards, syncClones } from "./viewer/clones";
 import { syncOrientation } from "./viewer/orientationMarks";
 import { AtlasRenderer } from "./viewer/renderer";
 import { paintMark, select } from "./viewer/selection";
@@ -112,6 +113,7 @@ function boot(): void {
   state.renderer.beforeDraw = () => {
     state.split.beforeDraw();
     layScene();
+    syncClones();
   };
   applyTheme(resolveTheme(themePref));
   darkQuery.addEventListener("change", () => {
@@ -123,6 +125,7 @@ function boot(): void {
     syncOrientation();
     syncStageNav();
     syncZoom();
+    syncCloneCards();
     placeMarks();
     positionCommentPins();
     if (state.mode === "film") state.films.overlay();

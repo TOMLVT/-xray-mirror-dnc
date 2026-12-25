@@ -123,6 +123,60 @@ function buildElementGeometry(
   return geo;
 }
 
+/** Merge several atlas elements into one BufferGeometry for fast translucent body context rendering. */
+function buildMergedGeometry(
+  atlas: Atlas,
+  g: AtlasGeometry,
+  els: readonly number[],
+  origin: [number, number, number],
+): THREE.BufferGeometry | null {
+  if (!els.length) return null;
+  let totalVerts = 0;
+  let totalIdx = 0;
+  const pSize = g.positionSize;
+  const nSize = g.normalSize;
+  const nScale = g.normals instanceof Int8Array ? 127 : 32767;
+  const q = g.quant;
+  const outPos: number[] = [];
+  const outNor: number[] = [];
+  const outIdx: number[] = [];
+
+  for (const ei of els) {
+    const { o, n } = atlas.elements[ei];
+    let low = Infinity;
+    let high = -1;
+    for (let k = o; k < o + n; k++) {
+      const v = g.indices[k];
+      if (v < low) low = v;
+      if (v > high) high = v;
+    }
+    const known = new Int32Array(Math.max(0, high - low + 1)).fill(-1);
+    for (let k = o; k < o + n; k++) {
+      const vi = g.indices[k];
+      let mapped = known[vi - low];
+      if (mapped < 0) {
+        mapped = totalVerts++;
+        known[vi - low] = mapped;
+        const pv = vi * pSize;
+        const px = q ? q.min[0] + (g.positions[pv] / 65535) * q.extent[0] : g.positions[pv];
+        const py = q ? q.min[1] + (g.positions[pv + 1] / 65535) * q.extent[1] : g.positions[pv + 1];
+        const pz = q ? q.min[2] + (g.positions[pv + 2] / 65535) * q.extent[2] : g.positions[pv + 2];
+        outPos.push(px - origin[0], py - origin[1], pz - origin[2]);
+        const nv = vi * nSize;
+        outNor.push(g.normals[nv] / nScale, g.normals[nv + 1] / nScale, g.normals[nv + 2] / nScale);
+      }
+      outIdx.push(mapped);
+      totalIdx++;
+    }
+  }
+  if (!totalIdx) return null;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(outPos, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(outNor, 3));
+  geo.setIndex(outIdx);
+  return geo;
+}
+
 export class SplitDetailPopup {
   private backdrop: HTMLElement | null = null;
   private modal: HTMLElement | null = null;
@@ -149,6 +203,12 @@ export class SplitDetailPopup {
   private autoRotate = false;
   private xray = false;
   private wireframe = false;
+  private inBody = false;
+  private bodyGroup: THREE.Group | null = null;
+  private bodyMeshes: THREE.Mesh[] = [];
+  private ensureBody: (() => void) | null = null;
+  private bodyFrameDist = 8;
+  private bodyMaxDist = 12;
   /** The meshes that stand out; null when none is chosen. */
   private lit: ReadonlySet<number> | null = null;
   private tab: TabId = "info";
@@ -218,6 +278,7 @@ export class SplitDetailPopup {
     this.autoRotate = false;
     this.xray = false;
     this.wireframe = false;
+    this.inBody = false;
 
     this.disposeViewer();
     if (!this.backdrop) {
@@ -266,6 +327,14 @@ export class SplitDetailPopup {
       (item.mesh.material as THREE.Material).dispose();
     }
     this.entries = [];
+    for (const mesh of this.bodyMeshes) {
+      mesh.geometry.dispose();
+      (mesh.material as THREE.Material).dispose();
+    }
+    this.bodyMeshes = [];
+    this.bodyGroup = null;
+    this.ensureBody = null;
+    this.inBody = false;
     this.placeOf = null;
     this.renderer?.dispose();
     this.renderer?.forceContextLoss(); // a browser keeps only so many of them, and the page needs its own
@@ -379,29 +448,47 @@ export class SplitDetailPopup {
       this.zoom(1 / 1.2);
     });
     const btnReset = mkBtn("sp-tool-btn", ICON.reset, this.tr("tool.reset"), () => {
+      if (this.inBody) {
+        this.targetYaw = 0;
+        this.targetPitch = 0.08;
+        this.targetLook.set(0, 0, 0);
+        this.targetDist = this.bodyFrameDist;
+        return;
+      }
       this.targetYaw = 0.4;
       this.targetPitch = 0.16;
       this.tree?.reset();
       this.lookAt(null);
     });
     toolsBar.append(btnAuto, btnXray, btnWire, btnZoomOut, btnZoomIn, btnReset);
-    const { onOpenFull, onSeeInBody } = this.cb;
-    if (onOpenFull || onSeeInBody) {
-      const sep = createEl("span", "sp-tool-sep");
-      sep.setAttribute("aria-hidden", "true");
-      const btnFull = mkBtn(
-        "sp-tool-btn",
-        onOpenFull ? ICON.expand : ICON.body,
-        onOpenFull ? this.tr("split.popupFullView") : this.tr("body.see"),
-        () => {
-          const idx = this.currentIndex;
-          const ci = this.chosen && !this.chosen.whole ? this.chosen.part.ci : -1;
-          this.close();
-          if (onOpenFull) onOpenFull(idx);
-          else onSeeInBody!(ci);
-        },
-      );
-      toolsBar.append(sep, btnFull);
+    const sep = createEl("span", "sp-tool-sep");
+    sep.setAttribute("aria-hidden", "true");
+    const btnBody = mkBtn("sp-tool-btn", ICON.body, this.tr("body.see"), () => {
+      this.inBody = !this.inBody;
+      btnBody.classList.toggle("on", this.inBody);
+      btnBody.setAttribute("aria-pressed", String(this.inBody));
+      if (this.inBody) {
+        this.ensureBody?.();
+        if (this.bodyGroup) this.bodyGroup.visible = true;
+        this.targetYaw = 0;
+        this.targetPitch = 0.08;
+        this.targetLook.set(0, 0, 0);
+        this.targetDist = this.bodyFrameDist;
+      } else {
+        if (this.bodyGroup) this.bodyGroup.visible = false;
+        this.lookAt(this.chosen && !this.chosen.whole ? this.chosen.part.els : null);
+      }
+    });
+    btnBody.setAttribute("aria-pressed", "false");
+    toolsBar.append(sep, btnBody);
+    const { onOpenFull } = this.cb;
+    if (onOpenFull) {
+      const btnFull = mkBtn("sp-tool-btn", ICON.expand, this.tr("split.popupFullView"), () => {
+        const idx = this.currentIndex;
+        this.close();
+        onOpenFull(idx);
+      });
+      toolsBar.append(btnFull);
     }
     stageWrap.append(canvas, viewsBar, hint, toolsBar);
 
@@ -561,7 +648,8 @@ export class SplitDetailPopup {
   }
 
   private zoom(k: number): void {
-    this.targetDist = Math.max(0.3, Math.min(this.home * 2, this.targetDist * k));
+    const maxD = this.inBody ? this.bodyMaxDist : this.home * 2;
+    this.targetDist = Math.max(0.3, Math.min(maxD, this.targetDist * k));
   }
   /** Go up to these meshes, or back to where the whole is seen. */
   private lookAt(els: readonly number[] | null): void {
@@ -633,6 +721,46 @@ export class SplitDetailPopup {
     const normScale = 1.35 / maxExtent;
     group.scale.setScalar(normScale);
 
+    const wholeBbox = atlas.index.bbox;
+    const wholeExtent = Math.max(wholeBbox[3] - wholeBbox[0], wholeBbox[4] - wholeBbox[1], wholeBbox[5] - wholeBbox[2], maxExtent);
+    const wholeSpan = wholeExtent * normScale;
+    camera.far = Math.max(40, wholeSpan * 6);
+    camera.updateProjectionMatrix();
+
+    const ownSet = new Set(layer.els);
+    this.ensureBody = () => {
+      if (this.bodyGroup) return;
+      const bg = new THREE.Group();
+      const skinEls: number[] = [];
+      const boneEls: number[] = [];
+      atlas.elements.forEach((e, i) => {
+        if (ownSet.has(i)) return;
+        if (e.t === "skin") skinEls.push(i);
+        else if (e.t === "bone" || e.t === "cartilage") boneEls.push(i);
+      });
+      const addLayer = (els: number[], color: number, opacity: number): void => {
+        const geo = buildMergedGeometry(atlas, geometry, els, center);
+        if (!geo) return;
+        const mat = new THREE.MeshStandardMaterial({
+          color,
+          roughness: 0.78,
+          metalness: 0.02,
+          transparent: true,
+          opacity,
+          depthWrite: false,
+          side: THREE.FrontSide,
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.renderOrder = -1;
+        bg.add(mesh);
+        this.bodyMeshes.push(mesh);
+      };
+      addLayer(boneEls, 0xb8c4d4, 0.24);
+      addLayer(skinEls, 0xd9bda1, 0.14);
+      group.add(bg);
+      this.bodyGroup = bg;
+    };
+
     this.entries = [];
     for (const elIndex of layer.els) {
       const m = atlas.elements[elIndex];
@@ -661,14 +789,35 @@ export class SplitDetailPopup {
       return { at, size: Math.max(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / maxExtent };
     };
 
-    // Orbit, zoom, and raycast picking on the mini-canvas
+    // Orbit (on model / right-drag / Shift-drag), pan (on empty space / middle-drag / Ctrl-drag), zoom, and picking
     const raycaster = new THREE.Raycaster();
-    let pointer: { x: number; y: number; moved: boolean } | null = null;
+    const panRight = new THREE.Vector3();
+    const panUp = new THREE.Vector3();
+    const hitTargets = (clientX: number, clientY: number, includeBody: boolean): THREE.Intersection[] => {
+      if (!this.camera) return [];
+      const targets: THREE.Object3D[] = this.entries.map((x) => x.mesh);
+      if (includeBody && this.inBody && this.bodyGroup?.visible) targets.push(...this.bodyMeshes);
+      if (!targets.length) return [];
+      const rect = canvas.getBoundingClientRect();
+      const ndc = new THREE.Vector2(
+        ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
+        -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1,
+      );
+      raycaster.setFromCamera(ndc, this.camera);
+      return raycaster.intersectObjects(targets, false);
+    };
 
+    let pointer: { x: number; y: number; moved: boolean; mode: "orbit" | "pan"; btn: number } | null = null;
+
+    canvas.addEventListener("contextmenu", (e) => e.preventDefault());
     canvas.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
+      if (e.button === 1) e.preventDefault();
       canvas.setPointerCapture(e.pointerId);
-      pointer = { x: e.clientX, y: e.clientY, moved: false };
+      const forcePan = e.button === 1 || (e.button === 0 && (e.ctrlKey || e.metaKey));
+      const forceOrbit = e.button === 2 || (e.button === 0 && e.shiftKey);
+      const mode: "orbit" | "pan" = forcePan ? "pan" : forceOrbit ? "orbit" : hitTargets(e.clientX, e.clientY, true).length > 0 ? "orbit" : "pan";
+      pointer = { x: e.clientX, y: e.clientY, moved: false, mode, btn: e.button };
     });
     canvas.addEventListener("pointermove", (e) => {
       if (!pointer) return;
@@ -676,24 +825,26 @@ export class SplitDetailPopup {
       const dy = e.clientY - pointer.y;
       if (!pointer.moved && Math.hypot(dx, dy) > 3) pointer.moved = true;
       if (pointer.moved) {
-        this.targetYaw -= dx * 0.009;
-        this.targetPitch = Math.max(-1.42, Math.min(1.42, this.targetPitch + dy * 0.009));
+        if (pointer.mode === "pan" && this.camera) {
+          const h = Math.max(1, canvas.clientHeight);
+          const worldPerPx = (2 * this.dist * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))) / h;
+          panRight.setFromMatrixColumn(this.camera.matrixWorld, 0);
+          panUp.setFromMatrixColumn(this.camera.matrixWorld, 1);
+          this.targetLook.addScaledVector(panRight, -dx * worldPerPx).addScaledVector(panUp, dy * worldPerPx);
+        } else {
+          this.targetYaw -= dx * 0.009;
+          this.targetPitch = Math.max(-1.42, Math.min(1.42, this.targetPitch + dy * 0.009));
+        }
         pointer.x = e.clientX;
         pointer.y = e.clientY;
       }
     });
     const endPointer = (e: PointerEvent): void => {
       if (!pointer) return;
-      const wasClick = !pointer.moved;
+      const wasClick = !pointer.moved && pointer.btn === 0;
       pointer = null;
       if (wasClick && this.camera && this.entries.length) {
-        const rect = canvas.getBoundingClientRect();
-        const ndc = new THREE.Vector2(
-          ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
-          -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1,
-        );
-        raycaster.setFromCamera(ndc, this.camera);
-        const hits = raycaster.intersectObjects(this.entries.map((x) => x.mesh), false);
+        const hits = hitTargets(e.clientX, e.clientY, false);
         if (hits.length) {
           const entry = this.entries.find((x) => x.mesh === hits[0].object);
           if (entry) {
@@ -721,6 +872,9 @@ export class SplitDetailPopup {
       camera.updateProjectionMatrix();
       const was = this.home;
       this.home = 3 / Math.min(1, camera.aspect);
+      const wholeDist = this.home * (wholeExtent / maxExtent) * 0.95;
+      this.bodyFrameDist = Math.min(wholeDist, this.home * 2.8);
+      this.bodyMaxDist = Math.max(this.home * 2, wholeDist * 1.25);
       if (this.targetDist === was) this.targetDist = this.home;
     };
     resize();

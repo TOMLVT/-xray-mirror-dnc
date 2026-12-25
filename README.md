@@ -257,14 +257,10 @@ Nguyên tắc đang áp dụng theo blueprint:
 
 ## Giao diện di động
 
-![Di động dọc: camera toàn màn hình và sidebar trượt từ bên phải](docs/mobile-drawer.png)
-
 - Từ 980px trở xuống: camera/demo lấp đầy chiều cao thực của trình duyệt, xoay dọc ↔ ngang tự cập nhật kích thước canvas 3D.
 - Thông số & điều khiển nằm trong sidebar bên phải; mở từ icon thanh trượt ở góc trên, đóng bằng **X**, chạm nền hoặc **Esc**. Desktop giữ bố cục hai cột như cũ.
 
 ## Nâng cấp mô hình từ lộ trình huấn luyện X-ray Cam
-
-![Bộ xương toàn thân chi tiết với lớp mô mềm thống nhất](docs/body-skeleton.png)
 
 Đã đối chiếu tài liệu [`docs/XRAY_CAM_TRAINING_ROADMAP.md`](docs/XRAY_CAM_TRAINING_ROADMAP.md) và triển khai các phần phù hợp với web realtime:
 
@@ -279,8 +275,6 @@ Nguyên tắc đang áp dụng theo blueprint:
 
 ### Kiến trúc nội tạng chuẩn hóa + VLM hai tầng
 
-![Nội tạng trong hệ tọa độ thân chuẩn hóa](docs/organs-normalized.png)
-
 Đối chiếu [`docs/VLM_ARCHITECTURE_GUIDE.md`](docs/VLM_ARCHITECTURE_GUIDE.md) và đã triển khai:
 
 - **Không gian thân chuẩn hóa (`normalizedAnchor`)**: `OrganDef` dùng `x ∈ [-1, 1]` theo nửa bề rộng thân, `y ∈ [0, 1]` từ vai (0) xuống hông (1), `z ∈ [-1, 1]` theo nửa độ sâu; geometry được đưa về tâm cục bộ rồi scale theo kích thước thân thực đo, không còn neo cm cứng.
@@ -290,8 +284,6 @@ Nguyên tắc đang áp dụng theo blueprint:
 - **Chỉ cơ quan bằng đầu ngón tay**: Layer 1 chọn `OrganDef.id` gần đầu ngón trỏ nhất (`pointerOrganAt`), hiển thị tên cơ quan; khi bật tự động VLM hoặc bấm **Analyze with AI**, VLM nhận `task: "organ"` + `focusOrgan` để thuyết minh cơ quan đó bằng lời (không chẩn đoán). Prompt server có ngữ cảnh `normalized_anchor`/`spine_blend`.
 
 ## Pipeline CT/MRI theo từng người (Level C)
-
-![Nghiên cứu CT demo tổng hợp với TRE và cổng chất lượng](docs/patient-study.png)
 
 Mã nguồn Python nằm ở `pipeline/`; hướng dẫn chi tiết và định dạng landmark ở [`pipeline/README.md`](pipeline/README.md).
 

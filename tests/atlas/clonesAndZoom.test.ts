@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { buildCloneTransform, cloneOk, cloneWorldBox, type StageClone } from "@/features/atlas/viewer/cloneModel";
+import { buildCloneTransform, cloneOk, cloneWorldBox, frameOk, frameRect, hugRect, memberRect, onPlane, reframe, type StageClone, type StageFrame, tidyMembers, faced, facedModel, holdStill, unfaced, writeFacing } from "@/features/atlas/viewer/cloneModel";
 import { cameraBasis, zoomCameraAt, type Camera } from "@/features/atlas/viewer/renderer";
-import { changeSource, duplicatePage, exportFiles, History, importFiles, newFile, pageState, parseFile } from "@/features/atlas/practice/model";
+import { changeSource, duplicatePage, exportFiles, History, importFiles, newFile, pageState, parseFile, restoreState } from "@/features/atlas/practice/model";
 
 function applyMat4(m: Float32Array, p: readonly [number, number, number]): [number, number, number] {
   return [
@@ -127,5 +127,110 @@ describe("3D stage clone transform and persistence", () => {
     expect(file.pages[0].clones).toBeUndefined();
     changeSource(file, "bp3d43-lite");
     expect(file.pages[0].clones).toHaveLength(1);
+  });
+});
+
+describe("cards that stay in place while the body turns", () => {
+  const mid = [0.02, 0.86, -0.03];
+  const at = (yaw: number, pitch: number, off: number[] = [0, 0, 0]) => ({ mid, off, axes: cameraBasis(yaw, pitch) });
+  /** A place as the viewer sees it, turning about a point that keeps still. */
+  const onScreen = (w: readonly number[], about: readonly number[], a: ReturnType<typeof cameraBasis>): number[] =>
+    [a.right, a.up, a.forward].map((k) => k.reduce((s, v, i) => s + v * (w[i] - about[i]), 0));
+
+  it("goes to the world and back", () => {
+    const f = at(2.1, -0.6, [0.1, -0.2, 0.05]);
+    unfaced(faced([0.5, 1.4, 0.2], f), f).forEach((v, i) => expect(v).toBeCloseTo([0.5, 1.4, 0.2][i], 6));
+    faced([0.5, 1.4, 0.2], at(0, 0)).forEach((v, i) => expect(v).toBeCloseTo([0.5, 1.4, 0.2][i], 6));
+  });
+
+  it("is seen at the same place whatever the view turns about", () => {
+    const [was, now] = [at(0.3, 0.05, [0.04, 0, 0]), at(2.6, 0.9)];
+    const about = [0.3, 1.5, 0.1];
+    now.off = holdStill(was.off, about, mid, was.axes, now.axes);
+    const p = [0.6, 1.7, 0];
+    const before = onScreen(faced(p, was), about, was.axes);
+    onScreen(faced(p, now), about, now.axes).forEach((v, i) => expect(v).toBeCloseTo(before[i], 6));
+  });
+
+  it("keeps an older page as it was last seen", () => {
+    const old = { id: "a", concept: "x", pos: [0.5, 1.2, 0.3] as [number, number, number], yaw: 0.4, pitch: 0.2, scale: 1.5 };
+    const c = structuredClone(old);
+    const f = at(1.1, 0.3);
+    writeFacing([c], [], f);
+    const now = facedModel(buildCloneTransform([0, 0, 0], c.pos, c.yaw, c.pitch, c.scale, (c as { roll?: number }).roll).model, f);
+    const then = buildCloneTransform([0, 0, 0], old.pos, old.yaw, old.pitch, old.scale).model;
+    now.forEach((v, i) => expect(v).toBeCloseTo(then[i], 5));
+  });
+});
+
+describe("frames that gather cards", () => {
+  const axes = cameraBasis(0.7, -0.3);
+  const card = (id: string, at: [number, number], size: [number, number] = [0.2, 0.1]): StageClone => ({
+    id, concept: "FMA7088", pos: [0, 0, 0], yaw: 0, pitch: 0, scale: 1, cardSize: size, frame: "f1", at,
+  });
+  const frame = (): StageFrame => ({ id: "f1", name: "Khung 1", pos: [0.4, 1.2, -0.1], size: [1, 0.6] });
+
+  it("keeps the cards where they are when its edges are moved", () => {
+    const f = frame();
+    const cards = [card("a", [-0.2, 0.1]), card("b", [0.3, -0.15])];
+    const before = cards.map((c) => onPlane(f.pos, c.at!, axes));
+    reframe(f, cards, { l: -0.9, t: -0.3, r: 0.5, b: 0.7 }, axes);
+    expect(f.size[0]).toBeCloseTo(1.4, 9);
+    expect(f.size[1]).toBeCloseTo(1, 9);
+    cards.forEach((c, i) => onPlane(f.pos, c.at!, axes).forEach((v, k) => expect(v).toBeCloseTo(before[i][k], 9)));
+  });
+
+  it("lays cards out without overlap and closes round them", () => {
+    const f = frame();
+    const cards = Array.from({ length: 7 }, (_, i) => card(`c${i}`, [0, 0], [0.1 + i * 0.02, 0.1]));
+    tidyMembers(cards, 0.02);
+    const rects = cards.map(memberRect);
+    rects.forEach((p, i) => rects.slice(i + 1).forEach((q) => expect(p.r <= q.l || q.r <= p.l || p.b <= q.t || q.b <= p.t).toBe(true)));
+    reframe(f, cards, hugRect(cards, 0.03)!, axes);
+    const edge = frameRect(f);
+    for (const r of cards.map(memberRect)) {
+      expect(r.l).toBeGreaterThanOrEqual(edge.l + 0.03 - 1e-9);
+      expect(r.b).toBeLessThanOrEqual(edge.b - 0.03 + 1e-9);
+    }
+    expect(hugRect([], 0.03)).toBeNull();
+  });
+
+  it("checks what comes from storage", () => {
+    expect(frameOk(frame())).toBe(true);
+    expect(frameOk({ ...frame(), size: [0, 1] })).toBe(false);
+    expect(frameOk({ ...frame(), pos: [0, 1] })).toBe(false);
+    expect(cloneOk(card("a", [0, 0]))).toBe(true);
+    expect(cloneOk({ ...card("a", [0, 0]), at: undefined })).toBe(false);
+    expect(cloneOk({ ...card("a", [0, 0]), frame: undefined })).toBe(false);
+  });
+
+  it("goes with its page: export, copy, the other body, and undo", () => {
+    const file = newFile("u1", "Test", "bp3d43-lite", "Trang 1", 1000);
+    const page = file.pages[0];
+    const history = new History(pageState(page));
+    page.clones = [card("a", [0.1, 0])];
+    page.frames = [frame()];
+    expect(history.note(pageState(page))).toBe(true);
+    page.frames[0].name = "Tiêu hóa";
+    expect(history.note(pageState(page))).toBe(true);
+
+    const [read] = importFiles(exportFiles([file]), "u2", 2000)!;
+    expect(read.pages[0].frames![0].name).toBe("Tiêu hóa");
+    expect(read.pages[0].clones![0].frame).toBe(read.pages[0].frames![0].id);
+
+    const dup = duplicatePage(file, page.id)!;
+    expect(dup.frames![0].id).not.toBe("f1");
+    expect(dup.clones![0].frame).toBe(dup.frames![0].id);
+
+    changeSource(file, "hra-vhf-lite");
+    expect(page.frames).toBeUndefined();
+    changeSource(file, "bp3d43-lite");
+    expect(page.frames).toHaveLength(1);
+
+    restoreState(page, history.undo()!);
+    expect(page.frames![0].name).toBe("Khung 1");
+    restoreState(page, history.undo()!);
+    expect(page.frames).toBeUndefined();
+    expect(page.clones).toBeUndefined();
   });
 });

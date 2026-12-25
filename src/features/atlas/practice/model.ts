@@ -7,7 +7,7 @@
 
 import { type Board, boardOk, newBoard } from "../board/model";
 import type { AtlasSession, SessionCamera } from "../data/session";
-import { cloneOk, type StageClone } from "../viewer/cloneModel";
+import { cloneOk, frameOk, type StageClone, type StageFrame, withNewIds } from "../viewer/cloneModel";
 
 export interface Look {
   xray: boolean;
@@ -43,10 +43,14 @@ export interface PracticePage {
   marks: Mark[];
   /** Detached 3D structure copies placed beside the body on a model page. */
   clones?: StageClone[];
+  /** The frames those copies are gathered in. */
+  frames?: StageFrame[];
+  /** How far they have shifted from the body on the screen, by turning it; absent where they were written before they faced the viewer. */
+  facing?: [number, number, number];
   /** What lies on a page without the model; absent on a page with it. */
   board?: Board;
   /** What was made on the other body, by atlas: meshes and places only mean something on their own one. */
-  kept?: Record<string, Pick<PracticePage, "session" | "marks" | "board" | "clones">>;
+  kept?: Record<string, Pick<PracticePage, "session" | "marks" | "board" | "clones" | "frames" | "facing">>;
 }
 
 export interface PracticeFile {
@@ -95,13 +99,17 @@ export function freeName(base: string, taken: Iterable<string>): string {
   for (let n = 2; ; n++) if (!used.has(`${stem} ${n}`)) return `${stem} ${n}`;
 }
 
-const copyPage = (p: PracticePage, name: string): PracticePage => ({
-  ...structuredClone(p),
-  id: newId(),
-  name,
-  marks: p.marks.map((m) => ({ ...structuredClone(m), id: newId() })),
-  ...(p.clones && { clones: p.clones.map((c) => ({ ...structuredClone(c), id: newId() })) }),
-});
+function copyPage(p: PracticePage, name: string): PracticePage {
+  const { clones, frames } = withNewIds(p.clones ?? [], p.frames ?? [], newId);
+  return {
+    ...structuredClone(p),
+    id: newId(),
+    name,
+    marks: p.marks.map((m) => ({ ...structuredClone(m), id: newId() })),
+    ...(p.clones && { clones }),
+    ...(p.frames && { frames }),
+  };
+}
 
 export function duplicatePage(f: PracticeFile, id: string): PracticePage | null {
   const i = f.pages.findIndex((p) => p.id === id);
@@ -140,11 +148,15 @@ export function changeSource(f: PracticeFile, source: string): void {
   if (f.source === source) return;
   for (const p of f.pages) {
     const { [source]: back, ...rest } = p.kept ?? {};
-    p.kept = { ...rest, [f.source]: { session: p.session, marks: p.marks, ...(p.clones && { clones: p.clones }), ...(p.board && { board: p.board }) } };
+    p.kept = { ...rest, [f.source]: { session: p.session, marks: p.marks, ...(p.clones && { clones: p.clones }), ...(p.frames && { frames: p.frames }), ...(p.facing && { facing: p.facing }), ...(p.board && { board: p.board }) } };
     p.session = back?.session ?? null;
     p.marks = back?.marks ?? [];
     if (back?.clones) p.clones = back.clones;
     else delete p.clones;
+    if (back?.frames) p.frames = back.frames;
+    else delete p.frames;
+    if (back?.facing) p.facing = back.facing;
+    else delete p.facing;
     if (p.board) p.board = back?.board ?? newBoard();
   }
   f.source = source;
@@ -207,15 +219,22 @@ export function timeAgo(then: number, now: number, locale: string): string | nul
 // ---- undo ----
 
 /** What undo brings back: everything on a page but its name. */
-export type PageState = Pick<PracticePage, "session" | "look" | "marks" | "board" | "clones">;
+export type PageState = Pick<PracticePage, "session" | "look" | "marks" | "board" | "clones" | "frames">;
 
 export const pageState = (p: PracticePage): PageState =>
-  structuredClone({ session: p.session, look: p.look, marks: p.marks, ...(p.clones && { clones: p.clones }), ...(p.board && { board: p.board }) });
+  structuredClone({ session: p.session, look: p.look, marks: p.marks, ...(p.clones && { clones: p.clones }), ...(p.frames && { frames: p.frames }), ...(p.board && { board: p.board }) });
+
+/** Put a page back into a state. What the state does not have goes from the page too. */
+export function restoreState(p: PracticePage, s: PageState): void {
+  delete p.clones;
+  delete p.frames;
+  Object.assign(p, s);
+}
 
 /** Says whether two states of a page differ in what was made, not merely in where one looks from. */
 export function contentKey(p: PageState): string {
   const s = p.session;
-  return JSON.stringify([s && [s.cat, s.hidden, s.isolated ?? null, s.layers ?? null, s.mirrored, s.plane], p.look, p.marks, p.clones ?? null, p.board && [p.board.items, p.board.names]]);
+  return JSON.stringify([s && [s.cat, s.hidden, s.isolated ?? null, s.layers ?? null, s.mirrored, s.plane], p.look, p.marks, p.clones ?? null, p.frames ?? null, p.board && [p.board.items, p.board.names]]);
 }
 
 const DEPTH = 100;
@@ -300,6 +319,8 @@ const madeOk = (p: unknown): boolean =>
   Array.isArray(p.marks) &&
   p.marks.every(markOk) &&
   (p.clones === undefined || (Array.isArray(p.clones) && p.clones.every(cloneOk))) &&
+  (p.frames === undefined || (Array.isArray(p.frames) && p.frames.every(frameOk))) &&
+  (p.facing === undefined || vec(p.facing, 3)) &&
   (p.board === undefined || boardOk(p.board));
 const pageOk = (p: unknown): p is PracticePage =>
   isObj(p) && str(p.id, 64) && str(p.name, NAME_MAX) && madeOk(p) && (p.kept === undefined || (isObj(p.kept) && Object.values(p.kept).every(madeOk))) &&

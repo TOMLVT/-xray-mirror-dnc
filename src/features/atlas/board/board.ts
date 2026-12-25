@@ -10,7 +10,7 @@ import { marksChanged, presenting } from "../practice/controller";
 import { newId, type Mark } from "../practice/model";
 import { pageMarks } from "../practice/marks";
 import { syncToolbar } from "../practice/workspace";
-import { toast } from "../ui/toast";
+import { toast, toastDone } from "../ui/toast";
 import { nameOf } from "../ui/names";
 import { planOf } from "../viewer/splitMode";
 import { clearInBody, paintInBody, syncBodyBar, syncInBody } from "./inBody";
@@ -592,7 +592,7 @@ export function takeApart(it: OrganItem): void {
   board.data.items.splice(board.data.items.indexOf(it), 1, ...made.map(({ o }) => o));
   pick(made.map(({ o }) => o.id));
   commit();
-  toast(tr("board.apart", { n: made.length }), { label: tr("board.tidy"), run: () => tidyPicked() });
+  toastDone(tr("board.apart", { n: made.length }), { label: tr("board.tidy"), run: () => tidyPicked() });
 }
 
 // ---- drawing over the picture ----

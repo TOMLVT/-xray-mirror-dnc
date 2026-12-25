@@ -265,6 +265,17 @@ export function cameraBasis(yaw: number, pitch: number): {
   };
 }
 
+/** Where the view's centre is from a point, along the screen's axes; and the centre that is there once the view has turned. */
+function fromPoint({ yaw, pitch, target: t }: Pick<Camera, "yaw" | "pitch" | "target">, p: readonly number[]): [number, number, number] {
+  const { right, up, forward } = cameraBasis(yaw, pitch);
+  const d = [t[0] - p[0], t[1] - p[1], t[2] - p[2]];
+  return [right, up, forward].map((a) => d[0] * a[0] + d[1] * a[1] + d[2] * a[2]) as [number, number, number];
+}
+function atPoint({ yaw, pitch }: Pick<Camera, "yaw" | "pitch">, p: readonly number[], at: readonly number[]): [number, number, number] {
+  const { right, up, forward } = cameraBasis(yaw, pitch);
+  return [0, 1, 2].map((i) => p[i] + right[i] * at[0] + up[i] * at[1] + forward[i] * at[2]) as [number, number, number];
+}
+
 /**
  * Zoom a camera by `factor` while keeping the focal-plane point under `(offsetX, offsetY)`
  * (in CSS pixels from viewport centre) stationary on screen.
@@ -320,8 +331,14 @@ export class AtlasRenderer {
   scene: SceneItem[] | null = null;
   /** Detached 3D copies rendered alongside the body in world space; null when none. */
   extras: ExtraItem[] | null = null;
+  /** Parts of the picture kept clear of the body, under those copies, in CSS pixels: the ground of frames. */
+  panels: { x: number; y: number; w: number; h: number }[] = [];
   /** Pixels at the top of the view that something lies over: `frame` keeps a box clear of them. */
   headroom: () => number = () => 0;
+  /** The middle of what is shown, for turning it in place; null: about the view's centre. */
+  middle: () => readonly number[] | null = () => null;
+  /** What the view last turned about; "home" on the way back to the start, null when it was simply put somewhere. */
+  pivot: readonly number[] | "home" | null = null;
   /** Called before each picture, to bring `offsets` in line with the camera. */
   beforeDraw: (() => void) | null = null;
   /** Where blood flows from, and how far the pulses have run. */
@@ -337,7 +354,7 @@ export class AtlasRenderer {
   private vao: WebGLVertexArrayObject | null = null;
   private buffers: WebGLBuffer[] = [];
   private dirty = true;
-  private anim: { from: Camera; to: Camera; t0: number | null; dur: number } | null = null;
+  private anim: { from: Camera; to: Camera; t0: number | null; dur: number; about?: readonly number[] } | null = null;
   private fbo: WebGLFramebuffer | null = null;
   private rbC: WebGLRenderbuffer | null = null;
   private rbD: WebGLRenderbuffer | null = null;
@@ -444,18 +461,20 @@ export class AtlasRenderer {
     return { vp: multiply(proj, view), eye };
   }
 
-  /** Spin around the vertical axis through the view centre (360°, no tilt). */
+  /** Spin what is shown where it stands (360°, no tilt). */
   orbit(dx: number): void {
-    this.anim = null;
-    this.camera.yaw -= dx * 0.006;
-    this.requestRender();
+    this.tilt(dx, 0, this.middle());
   }
 
-  /** Free orbit: spin and tilt up or down (to look from above or below). */
-  tilt(dx: number, dy: number): void {
+  /** Turn the body sideways and look from above or below; `about` stays where it is on the screen, or else the view's centre. */
+  tilt(dx: number, dy: number, about: readonly number[] | null = null): void {
     this.anim = null;
+    const t = this.camera.target;
+    this.pivot = about ?? [...t];
+    const at = about && fromPoint(this.camera, about);
     this.camera.yaw -= dx * 0.006;
     this.camera.pitch = Math.max(-1.45, Math.min(1.45, this.camera.pitch + dy * 0.006));
+    if (about) this.camera.target = atPoint(this.camera, about, at!);
     this.requestRender();
   }
 
@@ -587,7 +606,22 @@ export class AtlasRenderer {
   view(name: ViewName): void {
     const yaw = { front: 0, back: Math.PI, left: Math.PI / 2, right: -Math.PI / 2 }[name];
     const to = this.goal; // a move still under way keeps its zoom and place
-    this.animateTo({ ...to, yaw, pitch: 0.02, target: [...to.target] });
+    const mid = this.middle();
+    if (!mid) {
+      this.animateTo({ ...to, yaw, pitch: 0.02, target: [...to.target] });
+      this.pivot = [...to.target];
+      return;
+    }
+    const about = [mid[0], to.target[1], mid[2]];
+    const at = fromPoint(to, about);
+    this.animateTo({ ...to, yaw, pitch: 0.02, target: atPoint({ yaw, pitch: 0.02 }, about, at) });
+    this.pivot = about;
+    if (this.anim) this.anim.about = about;
+  }
+
+  /** On the way to somewhere. */
+  get moving(): boolean {
+    return this.anim !== null;
   }
 
   /** How far off a box standing upright fills the height and width of the view, seen from a side. */
@@ -610,8 +644,9 @@ export class AtlasRenderer {
    * view while it turns. `tight` fits the box as seen from the current side instead: a standing body
    * then fills the height of the view, head to feet.
    */
-  frame(b: number[] | null, animate = true, tight = false, from: { yaw: number; pitch: number } = this.camera): void {
+  frame(b: number[] | null, animate = true, tight = false, start?: { yaw: number; pitch: number }): void {
     if (!b) return;
+    const from = start ?? this.camera;
     const c: [number, number, number] = [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2];
     const r = Math.max(0.01, Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2);
     const aspect = Math.max(0.3, this.canvas.clientWidth / Math.max(1, this.canvas.clientHeight));
@@ -625,9 +660,11 @@ export class AtlasRenderer {
     const goal: Camera = { ...this.camera, yaw: from.yaw, pitch: from.pitch, dist, target: c };
     if (animate) this.animateTo(goal);
     else {
+      this.pivot = null;
       Object.assign(this.camera, goal);
       this.requestRender();
     }
+    if (start) this.pivot = "home";
   }
 
   /** Where the camera is, or is on its way to. */
@@ -638,11 +675,13 @@ export class AtlasRenderer {
   /** Put the camera somewhere at once, stopping any move under way. */
   jump(to: Omit<Camera, "fov">): void {
     this.anim = null;
+    this.pivot = null;
     Object.assign(this.camera, to, { target: [...to.target] });
     this.requestRender();
   }
 
   animateTo(goal: Camera, dur = 420): void {
+    this.pivot = null;
     if (reduceMotion()) {
       Object.assign(this.camera, goal);
       this.anim = null;
@@ -669,7 +708,10 @@ export class AtlasRenderer {
     this.camera.yaw = L(a.from.yaw, a.to.yaw);
     this.camera.pitch = L(a.from.pitch, a.to.pitch);
     this.camera.dist = L(a.from.dist, a.to.dist);
-    this.camera.target = [L(a.from.target[0], a.to.target[0]), L(a.from.target[1], a.to.target[1]), L(a.from.target[2], a.to.target[2])];
+    if (a.about) {
+      const [p, q] = [fromPoint(a.from, a.about), fromPoint(a.to, a.about)];
+      this.camera.target = atPoint(this.camera, a.about, [L(p[0], q[0]), L(p[1], q[1]), L(p[2], q[2])]);
+    } else this.camera.target = [L(a.from.target[0], a.to.target[0]), L(a.from.target[1], a.to.target[1]), L(a.from.target[2], a.to.target[2])];
     if (k >= 1) this.anim = null;
     this.dirty = true;
   }
@@ -775,7 +817,7 @@ export class AtlasRenderer {
     const anySel = this.selected.some(Boolean);
     if (this.style === "film") {
       this.drawFilm(anySel);
-      if (this.extras?.length) this.drawExtras(vp, eye, true);
+      this.drawBeside(vp, eye, true);
       gl.bindVertexArray(null);
       return;
     }
@@ -803,12 +845,11 @@ export class AtlasRenderer {
         gl.disable(gl.BLEND);
         gl.depthFunc(gl.LESS);
       }
-      if (this.extras?.length) this.drawExtras(vp, eye, false);
+      this.drawBeside(vp, eye, false);
       gl.bindVertexArray(null);
       return;
     }
     this.drawSolid(this.all(), anySel);
-    if (this.extras?.length) this.drawExtras(vp, eye, false);
     if (this.xray) {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -825,6 +866,7 @@ export class AtlasRenderer {
       gl.disable(gl.BLEND);
       gl.disable(gl.CULL_FACE);
     }
+    this.drawBeside(vp, eye, false);
     gl.bindVertexArray(null);
   }
 
@@ -858,7 +900,25 @@ export class AtlasRenderer {
     gl.disable(gl.BLEND);
   }
 
-  /** Detached 3D copies placed beside the body in world space. */
+  private drawBeside(vp: Mat4, eye: number[], film: boolean): void {
+    const gl = this.gl;
+    if (this.panels.length) {
+      const k = this.canvas.width / Math.max(1, this.canvas.clientWidth);
+      // A little lighter than the ground of the picture.
+      const light = this.ground[1] > 0.5 ? 0.6 : 0.05;
+      const [r, g, b] = this.ground.map((v) => v + (1 - v) * light);
+      gl.clearColor(r, g, b, 1);
+      gl.enable(gl.SCISSOR_TEST);
+      for (const p of this.panels) {
+        gl.scissor(Math.round(p.x * k), Math.round(this.canvas.height - (p.y + p.h) * k), Math.max(0, Math.round(p.w * k)), Math.max(0, Math.round(p.h * k)));
+        gl.clear(gl.COLOR_BUFFER_BIT);
+      }
+      gl.disable(gl.SCISSOR_TEST);
+    }
+    if (this.extras?.length) this.drawExtras(vp, eye, film);
+  }
+
+  /** Detached 3D copies placed beside the body in world space. Their cards lie over the picture, and so does what is on them. */
   private drawExtras(vp: Mat4, eye: number[], film: boolean): void {
     const items = this.extras;
     if (!items?.length) return;
@@ -881,6 +941,7 @@ export class AtlasRenderer {
       gl.disable(gl.BLEND);
     }
     for (const it of items) {
+      if (!film) gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.uniformMatrix4fv(u.uVP, false, multiply(vp, it.model));
       gl.uniform3fv(u.uEye, it.localEye(eye));
       gl.uniform1f(u.uSel, it.selected ? 1 : 0);
@@ -1185,6 +1246,7 @@ export class AtlasRenderer {
       gl.uniform1i(this.pickProg.u.uClipOn, 0);
       for (let ei = 0; ei < this.extras.length; ei++) {
         const it = this.extras[ei];
+        gl.clear(gl.DEPTH_BUFFER_BIT);
         const k = this.n + 1 + ei;
         id[0] = (k & 255) / 255;
         id[1] = ((k >> 8) & 255) / 255;

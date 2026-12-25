@@ -5,7 +5,7 @@ import { state, tr } from "../app/state";
 import { type MenuAt, openMenu } from "../ui/menu";
 import { nameOf } from "../ui/names";
 import { toggleSideMini, isSideMini } from "../ui/sidebar";
-import { toast } from "../ui/toast";
+import { toast, toastDone } from "../ui/toast";
 import { hideSelection, isolateSelection } from "../viewer/isolation";
 import { saveImage } from "../viewer/saveImage";
 import {
@@ -19,14 +19,19 @@ import {
   focusClone,
   inspectClone,
   pasteStructure,
-  removeClone,
   resetCloneRotation,
   resetCloneScale,
   scaleClone,
   selectClone,
   selectedCloneId,
+  selectClones,
   stageClones,
 } from "../viewer/clones";
+import {
+  anyPicked, canPasteSet, copySet, duplicateSet, focusFrame, focusPicked, groupPicked, pasteSet, removeFrame, removePicked, renameFrame, selectFrame, splitCard,
+  splitParts, takeOut, tidyFrame, ungroupFrame, ungroupPicked,
+} from "../viewer/frames";
+import { membersOf, picked } from "../viewer/stagePage";
 import { focusSelection, select } from "../viewer/selection";
 import { planOf, toggleSplit } from "../viewer/splitMode";
 import { backToStart } from "../viewer/startView";
@@ -61,7 +66,7 @@ export function renderToolbar(): void {
     return b;
   };
   const drop = (title: string, open: (b: HTMLElement) => void): HTMLElement => button("caret", title, { class: "tool-drop", "aria-haspopup": "menu" }, open);
-  const pressed = (t: "label" | "note"): void => setTool(tool === t ? "select" : t);
+  const pressed = (t: "label" | "note" | "frame"): void => setTool(tool === t ? "select" : t);
   const looks = el("div", { class: "tool-seg", role: "group", "aria-label": tr("vm.title") });
   for (const [look, ic, key] of LOOKS) looks.appendChild(button(ic, tr(key), { "data-look": look }, () => setLook(look)));
   const hand = el("div", { class: "tool-pair" }, [
@@ -70,10 +75,20 @@ export function renderToolbar(): void {
         openMenu(b, [
           { label: tr("practice.toolSelect"), keys: "V", checked: tool === "select", run: () => setTool("select") },
           { label: tr("practice.toolHand"), keys: tr("practice.space"), checked: tool === "hand", run: () => setTool("hand") },
+          ...(board.data
+            ? []
+            : [
+                { label: tr("frame.tool"), keys: "Shift+F", checked: tool === "frame", run: () => setTool("frame") },
+                "-" as const,
+                { label: tr("frame.pickAll"), keys: "Ctrl+A", disabled: !stageClones().length, run: pickAllCards },
+                { label: tr("frame.group"), keys: "Ctrl+G", disabled: !picked.clones.size, run: groupPicked },
+                { label: tr("frame.ungroup"), keys: "Ctrl+Shift+G", disabled: !canUngroup(), run: ungroupPicked },
+              ]),
         ]),
       ),
     ]);
   if (board.data) {
+    if (tool === "frame") setTool("select");
     bar.append(
       hand,
       button("library", `${tr("board.openLibrary")} (Shift+I)`, { id: "toolLibrary" }, openLibrary),
@@ -91,6 +106,7 @@ export function renderToolbar(): void {
   }
   bar.append(
     hand,
+    button("frame", `${tr("frame.tool")} (Shift+F)`, { "data-tool-set": "frame" }, () => pressed("frame")),
     button("label", `${tr("practice.toolLabel")} (T)`, { "data-tool-set": "label" }, () => pressed("label")),
     button("note", `${tr("practice.toolNote")} (C)`, { "data-tool-set": "note" }, () => pressed("note")),
     el("hr"),
@@ -113,6 +129,9 @@ export function renderToolbar(): void {
   setTool(tool);
   syncToolbar();
 }
+
+const pickAllCards = (): void => selectClones(stageClones().map((c) => c.id));
+const canUngroup = (): boolean => picked.frame !== null || stageClones().some((c) => c.frame && picked.clones.has(c.id));
 
 /** How far down the bar reaches over the model; 0 while it is away, or below a structure in layers. */
 function toolbarReach(): number {
@@ -141,16 +160,18 @@ export function syncToolbar(): void {
 
 /** What can be done with the structure (or pasted clone) under the pointer, or with the empty view. */
 export function stageMenu(
-  hit: { kind: "body"; mesh: number } | { kind: "extra"; index: number } | { kind: "clone"; id: string } | null,
+  hit: { kind: "body"; mesh: number } | { kind: "extra"; index: number } | { kind: "clone"; id: string } | { kind: "frame"; id: string } | null,
   at: { x: number; y: number },
 ): void {
   if (!state.atlas || state.mode !== "explore" || presenting || board.inBody) return;
   if (!hit) {
-    const pasted = canPasteClone();
+    const set = canPasteSet();
+    const pasted = !set && canPasteClone();
     const clones = stageClones();
     openMenu(at, [
       pasted && { label: tr("clone.pasteHere", { name: copiedStructureName() }), keys: "Ctrl+V", run: () => pasteStructure(at) },
-      pasted && "-",
+      set && { label: tr("frame.pasteHere"), keys: "Ctrl+V", run: () => pasteSet(at) },
+      (pasted || set) && "-",
       { label: tr("zoom.fit"), keys: "Shift+1", run: zoomToFit },
       { label: tr("help.reset"), keys: "A", run: resetAll },
       clones.length > 0 && "-",
@@ -162,9 +183,43 @@ export function stageMenu(
     ]);
     return;
   }
+  if (hit.kind === "frame") {
+    const { id } = hit;
+    const cards = membersOf(id);
+    selectFrame(id);
+    openMenu(at, [
+      canPasteSet() ? { label: tr("frame.pasteHere"), keys: "Ctrl+V", run: () => pasteSet(at) } : canPasteClone() && { label: tr("clone.pasteHere", { name: copiedStructureName() }), keys: "Ctrl+V", run: () => pasteStructure(at) },
+      "-",
+      { label: tr("frame.focus"), keys: "Shift+2", run: () => focusFrame(id) },
+      { label: tr("frame.rename"), run: () => renameFrame(id) },
+      { label: tr("frame.tidy"), disabled: !cards.length, run: () => tidyFrame(id) },
+      { label: tr("frame.pickCards"), disabled: !cards.length, run: () => selectClones(cards.map((c) => c.id)) },
+      "-",
+      { label: tr("frame.copy"), keys: "Ctrl+C", run: () => void copySet() },
+      { label: tr("clone.duplicate"), keys: "Ctrl+D", run: () => void duplicateSet() },
+      { label: tr("frame.ungroup"), keys: "Ctrl+Shift+G", run: () => ungroupFrame(id) },
+      "-",
+      { label: tr("frame.delete"), keys: "Del", danger: true, run: () => removeFrame(id) },
+    ]);
+    return;
+  }
   if (hit.kind === "extra" || hit.kind === "clone") {
     const clone = hit.kind === "extra" ? cloneAt(hit.index) : stageClones().find((c) => c.id === hit.id) ?? null;
     if (!clone) return;
+    const several = picked.clones.size > 1 && picked.clones.has(clone.id);
+    if (several) {
+      const cards = stageClones().filter((c) => picked.clones.has(c.id));
+      openMenu(at, [
+        { label: tr("frame.group"), keys: "Ctrl+G", run: groupPicked },
+        cards.some((c) => c.frame) && { label: tr("frame.takeOut"), run: () => takeOut(cards) },
+        "-",
+        { label: tr("frame.copyCards", { n: cards.length }), keys: "Ctrl+C", run: () => void copySet() },
+        { label: tr("clone.duplicate"), keys: "Ctrl+D", run: () => void duplicateSet() },
+        "-",
+        { label: tr("frame.deleteCards", { n: cards.length }), keys: "Del", danger: true, run: removePicked },
+      ]);
+      return;
+    }
     selectClone(clone.id);
     openMenu(at, [
       { label: tr("clone.inspect"), run: () => inspectClone(clone.id) },
@@ -172,13 +227,17 @@ export function stageMenu(
       { label: tr("clone.copy"), keys: "Ctrl+C", run: () => copyStructure(clone.concept, clone) },
       { label: tr("clone.duplicate"), keys: "Ctrl+D", run: () => duplicateStructure(clone.concept, clone) },
       "-",
+      { label: tr("frame.group"), keys: "Ctrl+G", run: groupPicked },
+      Boolean(clone.frame) && { label: tr("frame.takeOut"), run: () => takeOut([clone]) },
+      splitParts(clone.concept).length > 1 && { label: tr("frame.split"), run: () => splitCard(clone) },
+      "-",
       { label: tr("clone.scaleUp"), run: () => scaleClone(clone.id, 1.25) },
       { label: tr("clone.scaleDown"), run: () => scaleClone(clone.id, 0.8) },
       (clone.scale !== 1 || Boolean(clone.cardSize)) && { label: tr("clone.scaleReset"), run: () => resetCloneScale(clone.id) },
-      (clone.yaw !== 0 || clone.pitch !== 0) && { label: tr("clone.rotateReset"), run: () => resetCloneRotation(clone.id) },
+      (clone.yaw !== 0 || clone.pitch !== 0 || Boolean(clone.roll)) && { label: tr("clone.rotateReset"), run: () => resetCloneRotation(clone.id) },
       "-",
       Boolean(state.file) && { label: tr("board.send"), run: () => addOrganHere(clone.concept) },
-      { label: tr("clone.delete"), keys: "Del", danger: true, run: () => removeClone(clone.id) },
+      { label: tr("clone.delete"), keys: "Del", danger: true, run: removePicked },
     ]);
     return;
   }
@@ -209,7 +268,7 @@ function copyLink(ci: number): void {
   if (state.loaded!.source.id !== "bp3d43-lite") p.set("atlas", state.loaded!.source.id);
   p.set("s", state.atlas!.concepts[ci].id);
   void navigator.clipboard.writeText(`${location.origin}${location.pathname}#${p}`).then(
-    () => toast(tr("practice.linkCopied")),
+    () => toastDone(tr("practice.linkCopied")),
     () => toast(tr("practice.linkFailed")),
   );
 }
@@ -297,7 +356,22 @@ export function practiceKey(e: KeyboardEvent): boolean {
   if (e.altKey) return false;
   if (ctrl) {
     if (board.on && boardCtrlKey(e)) return true;
+    if (state.mode === "explore" && !board.on && !board.inBody && !state.split.open && k === "g") {
+      if (e.shiftKey) ungroupPicked();
+      else groupPicked();
+      return true;
+    }
     if (state.mode === "explore" && !board.on && !board.inBody && !state.split.open && !e.shiftKey) {
+      if (k === "a" && stageClones().length) {
+        pickAllCards();
+        return true;
+      }
+      if (k === "c" && !window.getSelection()?.toString() && copySet()) return true;
+      if (k === "v" && canPasteSet()) {
+        pasteSet();
+        return true;
+      }
+      if (k === "d" && duplicateSet()) return true;
       if (k === "c" && !window.getSelection()?.toString() && (selectedCloneId() || state.selection >= 0)) {
         return copyStructure();
       }
@@ -315,7 +389,7 @@ export function practiceKey(e: KeyboardEvent): boolean {
     else if (!state.file) return false;
     else if (k === "z") (e.shiftKey ? redo : undo)();
     else if (k === "y") redo();
-    else if (k === "s") toast(tr("practice.autosaved"));
+    else if (k === "s") toastDone(tr("practice.autosaved"));
     else return false;
     return true;
   }
@@ -328,17 +402,17 @@ export function practiceKey(e: KeyboardEvent): boolean {
   if (board.inBody) return bodyKey(e);
   if (e.shiftKey && e.code === "Digit1") zoomToFit();
   else if (e.shiftKey && e.code === "Digit2") {
-    const cid = selectedCloneId();
-    if (cid) focusClone(cid);
+    if (anyPicked()) focusPicked();
     else focusSelection();
-  } else if ((e.key === "Delete" || e.key === "Backspace") && selectedCloneId()) removeClone(selectedCloneId()!);
-  else if (e.key === "Escape" && selectedCloneId()) clearCloneSelection();
+  } else if ((e.key === "Delete" || e.key === "Backspace") && anyPicked()) removePicked();
+  else if (e.key === "Escape" && anyPicked() && tool !== "frame") clearCloneSelection();
   else if (!state.file) return false;
   else if (e.key === " ") {
     const at = document.activeElement;
     if (at && at !== document.body && at.id !== "viewport") return false; // space presses the button in focus
     holdHand(true);
   } else if (k === "v") setTool("select");
+  else if (k === "f" && e.shiftKey) setTool("frame");
   else if (k === "t") setTool("label");
   else if (k === "c") setTool("note");
   else if (e.key === "Escape" && tool !== "select") setTool("select");

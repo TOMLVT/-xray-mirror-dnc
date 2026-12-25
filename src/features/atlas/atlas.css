@@ -283,7 +283,7 @@ svg { flex: none; }
   position: relative; display: flex; align-items: center; gap: 6px; min-height: 30px;
   padding: 3px 6px 3px calc(var(--pad) + var(--d, 0) * var(--indent)); margin: 1px 0;
   border-radius: 6px; cursor: pointer; user-select: none; outline: none;
-  transition: background 0.12s;
+  transition: background 0.12s; touch-action: pan-y; -webkit-touch-callout: none;
 }
 .tree .row:hover { background: var(--panel-2); }
 .tree .row:focus-visible { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--film) 70%, transparent); }

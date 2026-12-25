@@ -2,22 +2,26 @@
  * Detached 3D structure copies placed in empty space beside the main body on a 3D model page.
  * Supports copy/paste (Ctrl+C / Ctrl+V / right-click), duplicate (Ctrl+D), 3D dragging,
  * independent 3D rotation, scaling, focusing, and undo/redo persistence in practice files.
+ * The frames that gather them are in frames.ts.
  */
 
 import { $ } from "../app/dom";
 import { state, tr } from "../app/state";
 import { board, copyConceptToBoard } from "../board/board";
 import { elementColor } from "../data/model";
-import { marksChanged } from "../practice/controller";
-import { activePage, newId } from "../practice/model";
+import { marksChanged, presenting } from "../practice/controller";
+import { newId } from "../practice/model";
 import { SplitDetailPopup } from "../split/detailPopup";
 import type { Plan } from "../split/plan";
 import { setCommentsOpen } from "../ui/comments";
 import { showInspector } from "../ui/inspector";
 import { nameOf } from "../ui/names";
-import { toast } from "../ui/toast";
+import { toast, toastDone } from "../ui/toast";
+import { dropInFrame, forgetCopied, framePanels, syncFrames } from "./frames";
 import { cameraBasis, type ExtraItem } from "./renderer";
-import { buildCloneTransform, cloneWorldBox, MAX_CLONE_SCALE, MAX_CLONES, MIN_CLONE_SCALE, type StageClone } from "./cloneModel";
+import { buildCloneTransform, cloneWorldBox, facedModel, FRONT, MAX_CLONE_SCALE, MAX_CLONES, MIN_CLONE_SCALE, onPlane, type StageClone } from "./cloneModel";
+import { facing, frameById, holdStage, picked, setStage, stageClones, toPage, toWorld, wayOnPage } from "./stagePage";
+export { stageClones } from "./stagePage";
 export { buildCloneTransform, cloneOk, cloneWorldBox, MAX_CLONES, type StageClone } from "./cloneModel";
 
 // ---- runtime state ----
@@ -27,15 +31,13 @@ interface CloneClipboard {
   concept: string;
   yaw: number;
   pitch: number;
+  roll?: number;
   scale: number;
   cardSize?: [number, number];
 }
 
-let freeClones: StageClone[] = [];
-let freeAtlas: unknown = null;
 let clipboard: CloneClipboard | null = null;
 let pasteCount = 0;
-let pickedCloneId: string | null = null;
 let hoveredCloneId: string | null = null;
 /** Last pointer position inside the 3D canvas (for Figma-style Ctrl+V at cursor / current view). */
 let lastStagePointer: { x: number; y: number } | null = null;
@@ -60,10 +62,13 @@ interface CloneCardDom {
   meshSize: { w: number; h: number } | null;
 }
 
-type ResizeDir = "nw" | "ne" | "sw" | "se" | "n" | "s" | "e" | "w";
+export type ResizeDir = "nw" | "ne" | "sw" | "se" | "n" | "s" | "e" | "w";
 const CORNERS: ResizeDir[] = ["nw", "ne", "sw", "se"];
 const EDGES: ResizeDir[] = ["n", "s", "e", "w"];
 const MIN_CARD_PX = 88;
+/** Room round the structure in its card, and the least a card takes up on its own. */
+const PAD_PX = 18;
+const CARD_PX = 116;
 const MAX_CARD_PX = 960;
 
 const INSPECT_SVG =
@@ -72,7 +77,7 @@ let cardsLayer: HTMLDivElement | null = null;
 const cardDoms = new Map<string, CloneCardDom>();
 let detailPopup: SplitDetailPopup | null = null;
 
-function ensureCardsLayer(): HTMLDivElement {
+export function ensureCardsLayer(): HTMLDivElement {
   if (!cardsLayer) {
     cardsLayer = document.createElement("div");
     cardsLayer.className = "clone-cards-layer";
@@ -122,36 +127,18 @@ export function inspectClone(id: string): void {
   getDetailPopup().open(plan, 0, a, g, []);
 }
 
-/** Clones belonging to the active 3D model page (or free-explore session). */
-export function stageClones(): StageClone[] {
-  if (state.file) {
-    const p = activePage(state.file);
-    if (p.board) return [];
-    return p.clones ?? [];
-  }
-  if (freeAtlas !== state.atlas) {
-    freeAtlas = state.atlas;
-    freeClones = [];
-    pickedCloneId = null;
-  }
-  return freeClones;
+/** Where a card is written to be on the page, as seen from the front. One in a frame goes with the frame. */
+export function pagePos(c: StageClone): [number, number, number] {
+  const f = c.at && frameById(c.frame);
+  return f ? onPlane(f.pos, c.at!, FRONT) : c.pos;
 }
+/** Where it is in the world now: cards face the viewer, and stay in place while the body turns. */
+export const clonePos = (c: StageClone): [number, number, number] => toWorld(pagePos(c));
 
-function ensureList(): StageClone[] {
-  if (state.file) {
-    const p = activePage(state.file);
-    if (p.board) return [];
-    return (p.clones ??= []);
-  }
-  if (freeAtlas !== state.atlas) {
-    freeAtlas = state.atlas;
-    freeClones = [];
-  }
-  return freeClones;
-}
-
-export const selectedCloneId = (): string | null => pickedCloneId;
-export const selectedClone = (): StageClone | null => (pickedCloneId ? stageClones().find((c) => c.id === pickedCloneId) ?? null : null);
+/** The last one picked. */
+export const selectedCloneId = (): string | null => [...picked.clones].at(-1) ?? null;
+export const selectedClone = (): StageClone | null => stageClones().find((c) => c.id === selectedCloneId()) ?? null;
+export const selectedClones = (): StageClone[] => stageClones().filter((c) => picked.clones.has(c.id));
 export const cloneAt = (extraIndex: number): StageClone | null => renderedClones[extraIndex]?.clone ?? null;
 
 /** Find the topmost pasted clone card covering a client coordinate. */
@@ -174,15 +161,22 @@ export function setHoverClone(id: string | null): void {
   for (const [cid, dom] of cardDoms) dom.root.classList.toggle("hover", cid === id);
 }
 
+/** Nothing beside the body is picked any more, neither cards nor a frame. */
 export function clearCloneSelection(): void {
-  if (!pickedCloneId) return;
-  pickedCloneId = null;
+  if (!picked.clones.size && !picked.frame) return;
+  picked.clones.clear();
+  picked.frame = null;
   state.renderer?.requestRender();
 }
 
-export function selectClone(id: string | null): void {
-  const c = id ? stageClones().find((x) => x.id === id) ?? null : null;
-  pickedCloneId = c?.id ?? null;
+/** Pick a card; `add` puts it with those picked already, or takes it out again. */
+export function selectClone(id: string | null, add = false): void {
+  const had = id !== null && picked.clones.has(id);
+  if (!add) picked.clones.clear();
+  picked.frame = null;
+  if (add && had) picked.clones.delete(id);
+  else if (id && stageClones().some((c) => c.id === id)) picked.clones.add(id);
+  const c = selectedClone();
   if (c && state.atlas) {
     const ci = state.atlas.findById(c.concept);
     if (ci >= 0) {
@@ -195,41 +189,102 @@ export function selectClone(id: string | null): void {
   state.renderer.requestRender();
 }
 
+export function selectClones(ids: Iterable<string>): void {
+  const all = [...ids];
+  selectClone(all.pop() ?? null);
+  const last = selectedCloneId();
+  picked.clones = new Set(last ? [...all, last] : all);
+}
+
+/** The meshes of a card, their box in the body, and the way from there to where the card is. */
+function solid(c: StageClone): { els: number[]; rawBox: number[]; model: Float32Array; localEye: ExtraItem["localEye"] } | null {
+  const a = state.atlas;
+  const ci = a?.findById(c.concept) ?? -1;
+  if (!a || ci < 0) return null;
+  const { el: els } = a.concepts[ci];
+  const b = els.length ? a.bbox(els) : null;
+  if (!b) return null;
+  const { model, localEye } = buildCloneTransform([(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2], pagePos(c), c.yaw, c.pitch, c.scale, c.roll);
+  return { els, rawBox: b, model: facedModel(model, facing()), localEye: (eye) => localEye(toPage(eye)) };
+}
+
+/** Where a structure and its card are on the stage, in CSS pixels; null behind the camera. */
+function cardBox(c: StageClone, rawBox: readonly number[], model: Float32Array): { cx: number; cy: number; w: number; h: number; meshW: number; meshH: number } | null {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  // Project all 8 corners of the transformed bounding box to screen CSS pixels.
+  for (let i = 0; i < 8; i++) {
+    const x = rawBox[i & 1 ? 3 : 0];
+    const y = rawBox[i & 2 ? 4 : 1];
+    const z = rawBox[i & 4 ? 5 : 2];
+    const p = state.renderer.project([
+      model[0] * x + model[4] * y + model[8] * z + model[12],
+      model[1] * x + model[5] * y + model[9] * z + model[13],
+      model[2] * x + model[6] * y + model[10] * z + model[14],
+    ]);
+    if (!p) continue;
+    minX = Math.min(minX, p[0]);
+    maxX = Math.max(maxX, p[0]);
+    minY = Math.min(minY, p[1]);
+    maxY = Math.max(maxY, p[1]);
+  }
+  if (minX > maxX) return null;
+  const meshW = maxX - minX;
+  const meshH = maxY - minY;
+  let w = Math.max(meshW + PAD_PX * 2, CARD_PX);
+  let h = Math.max(meshH + PAD_PX * 2, CARD_PX);
+  let cx = (minX + maxX) / 2;
+  let cy = (minY + maxY) / 2;
+  if (c.cardSize) {
+    const pos = clonePos(c);
+    const s = state.renderer.worldPerPixel(pos);
+    const least = c.frame ? 1 : MIN_CARD_PX; // in a frame everything keeps its proportions
+    // Turned to a longer side, the structure still fits.
+    w = Math.max(least, c.cardSize[0] / s, meshW * 1.06);
+    h = Math.max(least, c.cardSize[1] / s, meshH * 1.06);
+    const mid = c.frame && state.renderer.project(pos);
+    if (mid) [cx, cy] = mid;
+  }
+  return { cx, cy, w, h, meshW, meshH };
+}
+
+/** The size a card has on the screen now, in world metres. */
+export function cardMetres(c: StageClone): [number, number] {
+  const s = solid(c);
+  const b = s && cardBox(c, s.rawBox, s.model);
+  const k = state.renderer.worldPerPixel(clonePos(c));
+  return b ? [b.w * k, b.h * k] : [CARD_PX * k, CARD_PX * k];
+}
+export const cardRect = (id: string): CardRect | null => cardDoms.get(id)?.rect ?? null;
+
 /** Sync `state.renderer.extras` before each WebGL draw call. */
 export function syncClones(): void {
   const a = state.atlas;
-  if (!a || state.mode !== "explore" || board.on || board.inBody || state.split.open) {
+  state.renderer.panels = [];
+  const shown = Boolean(a) && state.mode === "explore" && !board.on && !board.inBody && !state.split.open;
+  holdStage(shown);
+  if (!shown) {
     renderedClones = [];
     state.renderer.extras = null;
     return;
   }
-  const list = stageClones();
-  if (!list.length) {
-    renderedClones = [];
-    state.renderer.extras = null;
-    return;
-  }
-  if (pickedCloneId && !list.some((c) => c.id === pickedCloneId)) pickedCloneId = null;
+  state.renderer.panels = framePanels();
   const extras: ExtraItem[] = [];
-  const drawn: { clone: StageClone; rawBox: number[]; model: Float32Array }[] = [];
-  for (const c of list) {
-    const ci = a.findById(c.concept);
-    if (ci < 0) continue;
-    const els = a.concepts[ci].el;
-    if (!els.length) continue;
-    const b = a.bbox(els);
-    if (!b) continue;
-    const center: [number, number, number] = [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2];
-    const { model, localEye } = buildCloneTransform(center, c.pos, c.yaw, c.pitch, c.scale);
-    extras.push({ els, model, localEye, selected: false });
-    drawn.push({ clone: c, rawBox: b, model });
+  renderedClones = [];
+  for (const clone of stageClones()) {
+    const s = solid(clone);
+    if (!s) continue;
+    extras.push({ els: s.els, model: s.model, localEye: s.localEye, selected: false });
+    renderedClones.push({ clone, rawBox: s.rawBox, model: s.model });
   }
-  renderedClones = drawn;
   state.renderer.extras = extras.length ? extras : null;
 }
 
 /** Position the frosted-glass card frames around each pasted 3D clone; called after every frame. */
 export function syncCloneCards(): void {
+  syncFrames();
   if (!renderedClones.length) {
     for (const dom of cardDoms.values()) {
       dom.root.hidden = true;
@@ -241,9 +296,6 @@ export function syncCloneCards(): void {
   const activeIds = new Set<string>();
   const stageW = state.renderer.canvas.clientWidth;
   const stageH = state.renderer.canvas.clientHeight;
-  const padX = 18;
-  const padY = 18;
-  const minSize = 116;
 
   for (const { clone, rawBox, model } of renderedClones) {
     activeIds.add(clone.id);
@@ -263,27 +315,7 @@ export function syncCloneCards(): void {
       inspect.addEventListener("pointerenter", () => setHoverClone(clone.id));
       inspect.addEventListener("pointerleave", () => setHoverClone(null));
 
-      // Figma-style selection frame: 4 edge resize strips, 4 corner grips, and W × H pill
-      const frame = document.createElement("div");
-      frame.className = "clone-frame";
-      for (const dir of EDGES) {
-        const edge = document.createElement("div");
-        edge.className = `clone-edge ${dir}`;
-        bindResizeHandle(edge, clone.id, dir);
-        frame.appendChild(edge);
-      }
-      for (const dir of CORNERS) {
-        const grip = document.createElement("button");
-        grip.type = "button";
-        grip.className = `clone-grip ${dir}`;
-        grip.tabIndex = -1;
-        bindResizeHandle(grip, clone.id, dir);
-        frame.appendChild(grip);
-      }
-      const dim = document.createElement("span");
-      dim.className = "clone-dim";
-      frame.appendChild(dim);
-
+      const { frame, dim } = resizeFrame((h, dir) => bindResizeHandle(h, clone.id, dir));
       root.append(inspect, frame);
       layer.appendChild(root);
       dom = { root, inspect, dim, rect: null, meshSize: null };
@@ -296,57 +328,23 @@ export function syncCloneCards(): void {
       dom.inspect.setAttribute("aria-label", label);
     }
 
-    // Project all 8 corners of the transformed bounding box to screen CSS pixels.
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    let visible = false;
-    for (let xi = 0; xi < 2; xi++) {
-      const x = rawBox[xi ? 3 : 0];
-      for (let yi = 0; yi < 2; yi++) {
-        const y = rawBox[yi ? 4 : 1];
-        for (let zi = 0; zi < 2; zi++) {
-          const z = rawBox[zi ? 5 : 2];
-          const wx = model[0] * x + model[4] * y + model[8] * z + model[12];
-          const wy = model[1] * x + model[5] * y + model[9] * z + model[13];
-          const wz = model[2] * x + model[6] * y + model[10] * z + model[14];
-          const p = state.renderer.project([wx, wy, wz]);
-          if (!p) continue;
-          visible = true;
-          if (p[0] < minX) minX = p[0];
-          if (p[0] > maxX) maxX = p[0];
-          if (p[1] < minY) minY = p[1];
-          if (p[1] > maxY) maxY = p[1];
-        }
-      }
-    }
-
-    const gone = !visible || maxX < 4 || minX > stageW - 4 || maxY < 4 || minY > stageH - 4;
+    const box = cardBox(clone, rawBox, model);
+    const gone =
+      !box || box.cx + box.w / 2 < 4 || box.cx - box.w / 2 > stageW - 4 || box.cy + box.h / 2 < 4 || box.cy - box.h / 2 > stageH - 4;
     if (gone) {
       dom.root.hidden = true;
       dom.rect = null;
       continue;
     }
-    const meshW = maxX - minX;
-    const meshH = maxY - minY;
-    dom.meshSize = { w: meshW, h: meshH };
-    const cx = (minX + maxX) / 2;
-    const cy = (minY + maxY) / 2;
-    let w = Math.max(meshW + padX * 2, minSize);
-    let h = Math.max(meshH + padY * 2, minSize);
-    if (clone.cardSize) {
-      const s = state.renderer.worldPerPixel(clone.pos);
-      if (s > 0) {
-        w = Math.max(MIN_CARD_PX, clone.cardSize[0] / s);
-        h = Math.max(MIN_CARD_PX, clone.cardSize[1] / s);
-      }
-    }
-    const l = cx - w / 2;
-    const t = cy - h / 2;
+    const { w, h } = box;
+    dom.meshSize = { w: box.meshW, h: box.meshH };
+    const l = box.cx - w / 2;
+    const t = box.cy - h / 2;
     dom.rect = { l, t, r: l + w, b: t + h };
     dom.root.hidden = false;
-    dom.root.classList.toggle("on", clone.id === pickedCloneId);
+    dom.root.classList.toggle("on", picked.clones.has(clone.id));
+    dom.root.classList.toggle("many", picked.clones.size > 1); // sizes are changed one at a time
+    dom.root.classList.toggle("small", Math.min(w, h) < 64); // no room for the button
     dom.root.classList.toggle("hover", clone.id === hoveredCloneId);
     dom.root.style.transform = `translate(${l.toFixed(1)}px, ${t.toFixed(1)}px)`;
     dom.root.style.width = `${w.toFixed(1)}px`;
@@ -361,6 +359,27 @@ export function syncCloneCards(): void {
       cardDoms.delete(id);
     }
   }
+}
+
+/** Figma-style selection frame: 4 edge resize strips, 4 corner grips, and W × H pill. */
+export function resizeFrame(bind: (handle: HTMLElement, dir: ResizeDir) => void): { frame: HTMLDivElement; dim: HTMLSpanElement } {
+  const frame = document.createElement("div");
+  frame.className = "clone-frame";
+  for (const dir of [...EDGES, ...CORNERS]) {
+    const grip = dir.length === 2;
+    const handle = document.createElement(grip ? "button" : "div");
+    handle.className = `${grip ? "clone-grip" : "clone-edge"} ${dir}`;
+    if (handle instanceof HTMLButtonElement) {
+      handle.type = "button";
+      handle.tabIndex = -1;
+    }
+    bind(handle, dir);
+    frame.appendChild(handle);
+  }
+  const dim = document.createElement("span");
+  dim.className = "clone-dim";
+  frame.appendChild(dim);
+  return { frame, dim };
 }
 
 /** Figma-style interactive resize on a clone card's corner or edge handle. */
@@ -382,10 +401,13 @@ function bindResizeHandle(handle: HTMLElement, cloneId: string, dir: ResizeDir):
 
     const startX = e.clientX;
     const startY = e.clientY;
-    const startPos: [number, number, number] = [clone.pos[0], clone.pos[1], clone.pos[2]];
+    const startPos: [number, number, number] = [...clonePos(clone)];
+    const startAt = clone.frame && clone.at ? ([...clone.at] as [number, number]) : null;
     const startScale = clone.scale;
-    const w0 = Math.max(MIN_CARD_PX, dom.rect.r - dom.rect.l);
-    const h0 = Math.max(MIN_CARD_PX, dom.rect.b - dom.rect.t);
+    const w0 = dom.rect.r - dom.rect.l;
+    const h0 = dom.rect.b - dom.rect.t;
+    const least = Math.min(MIN_CARD_PX, w0, h0);
+    const most = Math.max(MAX_CARD_PX, w0, h0);
     const meshW0 = dom.meshSize?.w ?? w0 - 36;
     const meshH0 = dom.meshSize?.h ?? h0 - 36;
     const s0 = state.renderer.worldPerPixel(startPos);
@@ -409,15 +431,15 @@ function bindResizeHandle(handle: HTMLElement, cloneId: string, dir: ResizeDir):
         const kx = rawW / w0;
         const ky = rawH / h0;
         const rawK = Math.abs(kx - 1) >= Math.abs(ky - 1) ? kx : ky;
-        const minK = Math.max(MIN_CARD_PX / Math.min(w0, h0), MIN_CLONE_SCALE / startScale);
-        const maxK = Math.min(MAX_CARD_PX / Math.max(w0, h0), MAX_CLONE_SCALE / startScale);
+        const minK = Math.max(least / Math.min(w0, h0), MIN_CLONE_SCALE / startScale);
+        const maxK = Math.min(most / Math.max(w0, h0), MAX_CLONE_SCALE / startScale);
         const k = Math.max(minK, Math.min(maxK, rawK));
         newW = w0 * k;
         newH = h0 * k;
         newScale = Math.max(MIN_CLONE_SCALE, Math.min(MAX_CLONE_SCALE, startScale * k));
       } else {
-        if (west || east) newW = Math.max(MIN_CARD_PX, Math.min(MAX_CARD_PX, w0 + (west ? -dx : dx) * mult));
-        if (north || south) newH = Math.max(MIN_CARD_PX, Math.min(MAX_CARD_PX, h0 + (north ? -dy : dy) * mult));
+        if (west || east) newW = Math.max(least, Math.min(most, w0 + (west ? -dx : dx) * mult));
+        if (north || south) newH = Math.max(least, Math.min(most, h0 + (north ? -dy : dy) * mult));
         // Keep the 3D structure neatly inside when the card is narrowed or shortened.
         const maxFitX = meshW0 > 1 ? (newW - 24) / meshW0 : 1;
         const maxFitY = meshH0 > 1 ? (newH - 24) / meshH0 : 1;
@@ -437,10 +459,11 @@ function bindResizeHandle(handle: HTMLElement, cloneId: string, dir: ResizeDir):
         if (south) shiftPxY = (newH - h0) / 2;
         else if (north) shiftPxY = -(newH - h0) / 2;
       }
-      const shiftW = state.renderer.screenDeltaToWorld(shiftPxX, shiftPxY, startPos);
-      clone.pos[0] = startPos[0] + shiftW[0];
-      clone.pos[1] = startPos[1] + shiftW[1];
-      clone.pos[2] = startPos[2] + shiftW[2];
+      if (startAt) clone.at = [startAt[0] + shiftPxX * s0, startAt[1] + shiftPxY * s0];
+      else {
+        const shiftW = state.renderer.screenDeltaToWorld(shiftPxX, shiftPxY, startPos);
+        clone.pos = toPage([startPos[0] + shiftW[0], startPos[1] + shiftW[1], startPos[2] + shiftW[2]]);
+      }
       state.renderer.requestRender();
     };
 
@@ -485,13 +508,15 @@ export function copyStructure(conceptId?: string, fromClone?: StageClone | null)
     concept,
     yaw: clone ? clone.yaw : 0,
     pitch: clone ? clone.pitch : 0,
+    ...(clone?.roll && { roll: clone.roll }),
     scale: clone ? clone.scale : 1,
     ...(clone?.cardSize && { cardSize: [clone.cardSize[0], clone.cardSize[1]] }),
   };
   pasteCount = 0;
+  forgetCopied();
   // Also populate the blank-board clipboard so Ctrl+V works across model and board pages.
   copyConceptToBoard(concept);
-  toast(tr("clone.copied", { name: nameOf(ci) }));
+  toastDone(tr("clone.copied", { name: nameOf(ci) }));
   return true;
 }
 
@@ -506,7 +531,10 @@ function defaultPastePosition(concept: string, origin?: readonly [number, number
   const minGap = Math.max(partW * 0.85, state.renderer.worldPerPixel() * 110);
 
   const isCrowded = (cand: readonly [number, number, number]): boolean =>
-    existing.some((c) => Math.hypot(c.pos[0] - cand[0], c.pos[1] - cand[1], c.pos[2] - cand[2]) < minGap);
+    existing.some((c) => {
+      const p = clonePos(c);
+      return Math.hypot(p[0] - cand[0], p[1] - cand[1], p[2] - cand[2]) < minGap;
+    });
 
   // 1. If duplicating an existing clone, place cleanly beside that clone in screen space.
   if (origin) {
@@ -578,86 +606,118 @@ function defaultPastePosition(concept: string, origin?: readonly [number, number
   ];
 }
 
-/** Paste the copied structure at a screen coordinate (right-click) or into an empty spot beside the body (Ctrl+V). */
-export function pasteStructure(atClient?: { x: number; y: number }): StageClone | null {
-  if (!canPasteClone() || !clipboard || !state.atlas) return null;
-  const list = ensureList();
-  if (list.length >= MAX_CLONES) {
-    toast(tr("clone.full", { n: MAX_CLONES }));
-    return null;
-  }
-  const pos = atClient ? state.renderer.screenToFocalWorld(atClient.x, atClient.y) : defaultPastePosition(clipboard.concept);
-  const clone: StageClone = {
-    id: newId(),
-    concept: clipboard.concept,
-    pos,
-    yaw: clipboard.yaw,
-    pitch: clipboard.pitch,
-    scale: clipboard.scale,
-    ...(clipboard.cardSize && { cardSize: [clipboard.cardSize[0], clipboard.cardSize[1]] }),
-  };
-  list.push(clone);
+/** Whether so many more cards may be put on the page; says so when not. */
+export function roomFor(n = 1): boolean {
+  if (stageClones().length + n <= MAX_CLONES) return true;
+  toast(tr("clone.full", { n: MAX_CLONES }));
+  return false;
+}
+
+/** Put a new card on the page and pick it. One that lands on a frame at the pointer goes into it. */
+function putClone(clone: StageClone, at?: { x: number; y: number }): StageClone {
+  setStage([...stageClones(), clone]);
+  if (at) dropInFrame([clone], at.x, at.y);
   selectClone(clone.id);
   commitClones();
-  const ci = state.atlas.findById(clone.concept);
-  if (ci >= 0) toast(tr("clone.pasted", { name: nameOf(ci) }));
+  const ci = state.atlas!.findById(clone.concept);
+  if (ci >= 0) toastDone(tr("clone.pasted", { name: nameOf(ci) }));
   return clone;
+}
+
+/** Paste the copied structure at a screen coordinate (right-click) or into an empty spot beside the body (Ctrl+V). */
+export function pasteStructure(atClient?: { x: number; y: number }): StageClone | null {
+  if (!canPasteClone() || !clipboard || !state.atlas || !roomFor()) return null;
+  const pos = toPage(atClient ? state.renderer.screenToFocalWorld(atClient.x, atClient.y) : defaultPastePosition(clipboard.concept));
+  return putClone(
+    {
+      id: newId(),
+      concept: clipboard.concept,
+      pos,
+      yaw: clipboard.yaw,
+      pitch: clipboard.pitch,
+      ...(clipboard.roll && { roll: clipboard.roll }),
+      scale: clipboard.scale,
+      ...(clipboard.cardSize && { cardSize: [clipboard.cardSize[0], clipboard.cardSize[1]] }),
+    },
+    atClient,
+  );
 }
 
 /** Duplicate a structure directly into empty space in one step (Ctrl+D). */
 export function duplicateStructure(conceptId?: string, fromClone?: StageClone | null): StageClone | null {
   const a = state.atlas;
   if (!a || !state.loaded) return null;
-  const list = ensureList();
-  if (list.length >= MAX_CLONES) {
-    toast(tr("clone.full", { n: MAX_CLONES }));
-    return null;
-  }
   const srcClone = fromClone ?? selectedClone();
   const concept = conceptId ?? srcClone?.concept ?? (state.selection >= 0 ? a.concepts[state.selection].id : "");
   if (!concept) return null;
   const ci = a.findById(concept);
-  if (ci < 0 || !a.concepts[ci].el.length) return null;
-  const pos = defaultPastePosition(concept, srcClone?.pos);
-  const clone: StageClone = {
+  if (ci < 0 || !a.concepts[ci].el.length || !roomFor()) return null;
+  return putClone({
     id: newId(),
     concept,
-    pos,
+    pos: toPage(defaultPastePosition(concept, srcClone ? clonePos(srcClone) : undefined)),
     yaw: srcClone ? srcClone.yaw : 0,
     pitch: srcClone ? srcClone.pitch : 0,
+    ...(srcClone?.roll && { roll: srcClone.roll }),
     scale: srcClone ? srcClone.scale : 1,
     ...(srcClone?.cardSize && { cardSize: [srcClone.cardSize[0], srcClone.cardSize[1]] }),
-  };
-  list.push(clone);
-  selectClone(clone.id);
-  commitClones();
-  toast(tr("clone.pasted", { name: nameOf(ci) }));
-  return clone;
+  });
+}
+
+// ---- dragged in from the lists ----
+
+/** The longer side of a structure just dragged in stays within these, in pixels; in between it keeps its true size. */
+const DROP_MIN_PX = 80;
+const DROP_MAX_PX = 240;
+
+/** Cards can be put beside the body now. */
+export const takesCards = (): boolean =>
+  Boolean(state.atlas) && state.mode === "explore" && !board.on && !board.inBody && !state.split.open && !presenting;
+
+/** A card as it will be when dropped there, and how large it will look. */
+function cardFor(concept: string, clientX: number, clientY: number): { clone: StageClone; w: number; h: number } | null {
+  const clone: StageClone = { id: newId(), concept, pos: toPage(state.renderer.screenToFocalWorld(clientX, clientY)), yaw: 0, pitch: 0, scale: 1 };
+  const s = solid(clone);
+  const box = s && cardBox(clone, s.rawBox, s.model);
+  if (!box) return null;
+  const long = Math.max(box.meshW, box.meshH, 1);
+  const k = Math.max(MIN_CLONE_SCALE, Math.min(MAX_CLONE_SCALE, Math.max(DROP_MIN_PX, Math.min(DROP_MAX_PX, long)) / long));
+  clone.scale = Math.round(k * 1000) / 1000;
+  return { clone, w: Math.max(box.meshW * k + PAD_PX * 2, CARD_PX), h: Math.max(box.meshH * k + PAD_PX * 2, CARD_PX) };
+}
+
+export function cardPreview(concept: string, clientX: number, clientY: number): { w: number; h: number } | null {
+  return cardFor(concept, clientX, clientY);
+}
+
+/** A structure dragged out of a list becomes a card where it is let go. */
+export function dropStructure(concept: string, clientX: number, clientY: number): StageClone | null {
+  if (!takesCards() || !roomFor()) return null;
+  const made = cardFor(concept, clientX, clientY);
+  return made && putClone(made.clone, { x: clientX, y: clientY });
 }
 
 export function moveCloneBy(id: string, dx: number, dy: number): void {
   const c = stageClones().find((x) => x.id === id);
   if (!c) return;
-  const d = state.renderer.screenDeltaToWorld(dx, dy, c.pos);
-  c.pos[0] += d[0];
-  c.pos[1] += d[1];
-  c.pos[2] += d[2];
+  const f = c.at && frameById(c.frame);
+  if (f) {
+    const s = state.renderer.worldPerPixel(toWorld(f.pos));
+    c.at = [c.at![0] + dx * s, c.at![1] + dy * s];
+  } else {
+    const d = wayOnPage(state.renderer.screenDeltaToWorld(dx, dy, clonePos(c)));
+    c.pos = [c.pos[0] + d[0], c.pos[1] + d[1], c.pos[2] + d[2]];
+  }
   state.renderer.requestRender();
 }
 
-export function rotateCloneBy(id: string, dx: number, dy: number): void {
-  const c = stageClones().find((x) => x.id === id);
-  if (!c) return;
-  c.yaw = Math.atan2(Math.sin(c.yaw + dx * 0.008), Math.cos(c.yaw + dx * 0.008));
-  c.pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, c.pitch + dy * 0.008));
-  state.renderer.requestRender();
-}
-
+/** Undo a turn from when structures could still be turned on their cards. */
 export function resetCloneRotation(id: string): void {
   const c = stageClones().find((x) => x.id === id);
   if (!c) return;
   c.yaw = 0;
   c.pitch = 0;
+  delete c.roll;
   commitClones();
 }
 
@@ -678,6 +738,7 @@ export function resetCloneScale(id: string): void {
   if (!c) return;
   c.scale = 1;
   delete c.cardSize;
+  if (c.frame) c.cardSize = cardMetres(c);
   commitClones();
 }
 
@@ -689,28 +750,25 @@ export function focusClone(id: string): void {
   if (ci < 0) return;
   const raw = a.bbox(a.concepts[ci].el);
   if (!raw) return;
-  const b = cloneWorldBox(raw, c.pos, c.scale);
+  const pos = clonePos(c);
+  const b = cloneWorldBox(raw, pos, c.scale);
   const sb = a.index.bbox;
   const minR = Math.max(sb[4] - sb[1], 0.1) * 0.07;
   const r = Math.max(minR, ((b[3] - b[0]) / 2) * 1.4);
-  state.renderer.frame([c.pos[0] - r, c.pos[1] - r, c.pos[2] - r, c.pos[0] + r, c.pos[1] + r, c.pos[2] + r]);
+  state.renderer.frame([pos[0] - r, pos[1] - r, pos[2] - r, pos[0] + r, pos[1] + r, pos[2] + r]);
 }
 
-export function removeClone(id: string): void {
-  const list = ensureList();
-  const i = list.findIndex((c) => c.id === id);
-  if (i < 0) return;
-  list.splice(i, 1);
-  if (pickedCloneId === id) pickedCloneId = null;
-  if (state.file && !list.length) delete activePage(state.file).clones;
+export function removeClones(ids: ReadonlySet<string>): void {
+  const left = stageClones().filter((c) => !ids.has(c.id));
+  if (left.length === stageClones().length) return;
+  setStage(left);
+  for (const id of ids) picked.clones.delete(id);
   commitClones();
 }
 
+/** Every card, and the frames with them. */
 export function clearAllClones(): void {
-  const list = stageClones();
-  if (!list.length) return;
-  if (state.file) delete activePage(state.file).clones;
-  else freeClones = [];
-  pickedCloneId = null;
+  setStage([], []);
+  clearCloneSelection();
   commitClones();
 }

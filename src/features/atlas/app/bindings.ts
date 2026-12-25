@@ -12,7 +12,7 @@ import { quiz, quizFinish, quizNext, quizReset, quizStart } from "../ui/quiz";
 import { bindSearch } from "../ui/search";
 import { bindSettings, openSettings, showSettingsSection, toggleSources } from "../ui/settingsDialog";
 import { closeDrawers, openDrawer, openSidePage, setSideMini, sideTab, toggleSideMini } from "../ui/sidebar";
-import { revealInTree, setTreeKind, treeKey } from "../ui/tree";
+import { bindTreeDrag, revealInTree, setTreeKind, treeKey } from "../ui/tree";
 import { isolateSelection } from "../viewer/isolation";
 import type { ViewName } from "../viewer/renderer";
 import { planeHeight, type PlaneKind, planeKind, setPlane, updatePlane } from "../viewer/sections";
@@ -69,6 +69,7 @@ export function bindUI(): void {
   $("#sideToggle").addEventListener("click", toggleSideMini);
   window.matchMedia("(max-width: 900px)").addEventListener("change", (e) => setSideMini(!e.matches && store.get(MINI_KEY) === "1", false));
   $("#tree").addEventListener("keydown", treeKey);
+  bindTreeDrag();
   for (const b of $$("[data-tree]")) {
     b.addEventListener("click", () => {
       setTreeKind(b.dataset.tree as TreeKind);

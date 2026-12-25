@@ -6,17 +6,17 @@
 import { $, el } from "../app/dom";
 import { catName, fmt, isNarrow, state, tr } from "../app/state";
 import type { AtlasKey } from "../i18n";
-import { goToBoard, presenting } from "../practice/controller";
+import { goToBoard } from "../practice/controller";
 import { icon } from "../practice/icons";
 import { applyVisibility, ensureVisible } from "../ui/layers";
 import { openMenu } from "../ui/menu";
 import { otherName } from "../ui/names";
 import { closeDrawers } from "../ui/sidebar";
-import { toast } from "../ui/toast";
+import { toastDone } from "../ui/toast";
 import { openCatalog } from "../viewer/catalogMode";
 import { select } from "../viewer/selection";
 import { addOrgan, board, conceptName, makeOrgan, putSize, shape, tints, toBoard } from "./board";
-
+import { bindDragOut } from "./dragOut";
 import { boxFrom, conceptEls, drawnAt } from "./shape";
 
 /** English names, as in the atlases: the first of "a|b" that the one open has. */
@@ -45,7 +45,7 @@ const pictures = new Map<string, string>();
 const pictureKey = (concept: string): string => `${state.loaded!.source.id}/${concept}`;
 
 /** A picture of a structure on clear ground, drawn from the model itself. */
-function picture(concept: string): string {
+export function picture(concept: string): string {
   const key = pictureKey(concept);
   let url = pictures.get(key);
   if (url !== undefined) return url;
@@ -230,93 +230,24 @@ function card(concept: string): HTMLElement {
 
 // ---- dragging out ----
 
-/** Pressed and moved, a card gives off a picture that goes along with the pointer; just pressed, it is put down at once. */
+/** Dragged, a card is put down where it is let go; just pressed, at once. */
 function bindDrag(b: HTMLElement, concept: string, name: string): void {
-  let from: { x: number; y: number; id: number } | null = null;
-  let ghost: HTMLElement | null = null;
-  let dragged = false;
-  let hold = 0;
-  const over = (e: PointerEvent): boolean => {
-    const r = $("#stage").getBoundingClientRect();
-    const side = $("#sidebar").getBoundingClientRect();
-    const drawer = isNarrow() && $("#app").dataset.left === "open" && e.clientX < side.right;
-    return !drawer && e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom;
-  };
-  const lift = (id: number): void => {
-    clearTimeout(hold);
-    dragged = true;
-    if (!b.hasPointerCapture(id)) b.setPointerCapture(id);
-    ghost = el("div", { class: "shelf-ghost" }, [el("img", { src: picture(concept), alt: "" }), el("span", { text: name })]);
-    document.body.appendChild(ghost);
-    document.addEventListener("keydown", cancel, true);
-    $("#stage").classList.add("taking");
-    if (isNarrow()) closeDrawers(); // the page lies under the drawer
-  };
-  const follow = (e: PointerEvent): void => {
-    if (!ghost) return;
-    const on = over(e);
-    // Over a board it is as large as it will lie there.
-    const size = on && board.on ? putSize() * board.data!.view.zoom * FILL : 96;
-    ghost.classList.toggle("on", on);
-    ghost.style.width = ghost.style.height = `${size}px`;
-    ghost.style.left = `${e.clientX}px`;
-    ghost.style.top = `${e.clientY}px`;
-  };
-  const stop = (): void => {
-    clearTimeout(hold);
-    ghost?.remove();
-    ghost = null;
-    from = null;
-    document.removeEventListener("keydown", cancel, true);
-    $("#stage").classList.remove("taking");
-  };
-  const cancel = (e: KeyboardEvent): void => {
-    if (e.key !== "Escape") return;
-    e.preventDefault();
-    e.stopPropagation();
-    stop();
-  };
-  b.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0 || presenting) return;
-    dragged = false;
-    from = { x: e.clientX, y: e.clientY, id: e.pointerId };
-    if (e.pointerType === "mouse") b.setPointerCapture(e.pointerId); // a quick hand is off the card at the first move
-    else {
-      // A finger that stays a moment takes the card along in any direction; one that moves at once scrolls the list.
-      hold = window.setTimeout(() => {
-        if (!from) return;
-        lift(e.pointerId);
-        follow(e);
-      }, 260);
-    }
+  bindDragOut(b, {
+    what: () => ({ from: b, concept, name }),
+    look: () => {
+      // Over a board it is as large as it will lie there.
+      const size = board.on ? putSize() * board.data!.view.zoom * FILL : 96;
+      return { w: size, h: size };
+    },
+    drop: (_, x, y) => {
+      if (board.on) {
+        addOrgan(concept, toBoard(x, y));
+        $("#boardLayer").focus({ preventScroll: true });
+      } else if (board.inBody) addOrgan(concept);
+      else showOnModel(concept);
+    },
   });
-  b.addEventListener("pointermove", (e) => {
-    if (!from || e.pointerId !== from.id) return;
-    if (!ghost) {
-      if (Math.hypot(e.clientX - from.x, e.clientY - from.y) < (e.pointerType === "touch" ? 10 : 4)) return;
-      lift(e.pointerId);
-    }
-    follow(e);
-  });
-  b.addEventListener("pointerup", (e) => {
-    const down = ghost !== null && over(e);
-    stop();
-    if (!down) return;
-    if (board.on) {
-      addOrgan(concept, toBoard(e.clientX, e.clientY));
-      $("#boardLayer").focus({ preventScroll: true });
-    } else if (board.inBody) addOrgan(concept);
-    else showOnModel(concept);
-  });
-  b.addEventListener("pointercancel", stop);
-  b.addEventListener("touchmove", (e) => ghost && e.preventDefault(), { passive: false });
-  b.addEventListener("contextmenu", (e) => e.preventDefault()); // a long press is a drag here
-  b.addEventListener("click", (e) => {
-    if (dragged) {
-      dragged = false;
-      e.preventDefault();
-      return;
-    }
+  b.addEventListener("click", () => {
     if (board.on || board.inBody) addOrgan(concept);
     else showOnModel(concept);
     if (isNarrow()) closeDrawers();
@@ -334,7 +265,7 @@ function showOnModel(concept: string): void {
     return;
   }
   select(ci, { focus: true });
-  toast(tr("shelf.shown", { name: conceptName(concept) }), { label: tr("board.send"), run: () => addOrganHere(concept) });
+  toastDone(tr("shelf.shown", { name: conceptName(concept) }), { label: tr("board.send"), run: () => addOrganHere(concept) });
 }
 
 /** From the model to a board of the same file. */

@@ -22,7 +22,8 @@ import { renderCommentPins, renderCommentsPanel, syncCommentsBadge } from "../ui
 import { showInspector } from "../ui/inspector";
 import { openSidePage, showSidePage, showTab, sideTab } from "../ui/sidebar";
 import { markTree } from "../ui/tree";
-import { toast } from "../ui/toast";
+import { toast, toastDone } from "../ui/toast";
+import { faceStage } from "../viewer/stagePage";
 import { frameOpening } from "../viewer/openingView";
 import { loadView, resetAll, setFilm, setXray } from "../viewer/viewStyle";
 import { renderHome } from "./home";
@@ -43,6 +44,7 @@ import {
   pageState,
   type PracticeFile,
   removePage,
+  restoreState,
   seenFrom,
   startLayers,
 } from "./model";
@@ -222,6 +224,7 @@ function showPage(glide = false): void {
   const { yaw, pitch, dist, target } = state.renderer.camera;
   const from = { yaw, pitch, dist, target: [...target] as [number, number, number] };
   selectMark(null);
+  if (!p.board) faceStage(p, p.session?.camera);
   if (p.board) layBoard(p.board, p.look);
   else layOut(pageState(p));
   if (p.board) {
@@ -408,7 +411,7 @@ function step(which: "undo" | "redo"): void {
   const p = activePage(f);
   const s = histories.get(p.id)?.[which]();
   if (!s) return;
-  Object.assign(p, p.board ? boardSeenFrom(s, p.board.view) : p.session ? seenFrom(s, p.session.camera) : s);
+  restoreState(p, p.board ? boardSeenFrom(s, p.board.view) : p.session ? seenFrom(s, p.session.camera) : s);
   f.edited = Date.now();
   showPage();
 }
@@ -495,7 +498,7 @@ export function deletePage(id: string): void {
   if (!removePage(f, id)) return;
   if (shown) showPage();
   pagesChanged();
-  toast(tr("practice.pageDeleted", { name: page.name }), {
+  toastDone(tr("practice.pageDeleted", { name: page.name }), {
     label: tr("practice.undo"),
     run: () => {
       if (state.file !== f) return;
@@ -542,7 +545,7 @@ export function createFromView(): void {
   f.pages[0].look = seen();
   practiceStore.put(f, "practice_create");
   showFile(f);
-  toast(tr("practice.saved", { name: f.name }));
+  toastDone(tr("practice.saved", { name: f.name }));
 }
 
 export function copyFile(id: string): PracticeFile | null {
@@ -583,7 +586,7 @@ export function trashFiles(ids: readonly string[], on: boolean): void {
     practiceStore.put(f, on ? "practice_trash" : "practice_restore");
   }
   filesChanged();
-  toast(tr(on ? "practice.trashed" : "practice.restored", { n: ids.length }), { label: tr("practice.undo"), run: () => trashFiles(ids, !on) });
+  toastDone(tr(on ? "practice.trashed" : "practice.restored", { n: ids.length }), { label: tr("practice.undo"), run: () => trashFiles(ids, !on) });
 }
 
 export function filesChanged(): void {

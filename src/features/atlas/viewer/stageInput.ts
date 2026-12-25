@@ -5,7 +5,8 @@ import { state, tr } from "../app/state";
 import { board } from "../board/board";
 import { frameInBody } from "../board/inBody";
 import { noteOpen, placeMark, selectedMark, selectMark } from "../practice/marks";
-import { panning, placing } from "../practice/tools";
+import { presenting } from "../practice/controller";
+import { framing, panning, placing, setTool } from "../practice/tools";
 import { stageMenu } from "../practice/workspace";
 import { handleCommentCanvasClick, isCommentPinning } from "../ui/comments";
 import { bothNames } from "../ui/names";
@@ -16,23 +17,33 @@ import {
   cloneAtScreen,
   commitClones,
   inspectClone,
-  moveCloneBy,
-  rotateCloneBy,
   selectClone,
   setHoverClone,
   setStagePointer,
 } from "./clones";
+import { drawFrame, dropInFrame, focusFrame, frameAtScreen, movePicked, moveFrameBy, selectFrame, setDropFrame, showBand } from "./frames";
 import { clearSelection, select, unmark, visibleBox } from "./selection";
 import { openSplit, splitBack, splitReady } from "./splitMode";
+import { picked, stageClones } from "./stagePage";
 import { updateSlideRange } from "./stageNav";
+
+/** How far a drag goes astray before it turns the body both ways. */
+const LEAVE_AXIS = 36;
+/** Two arrows going round: a drag from here turns what is under the pointer. */
+const TURN = '<path d="M20 11a8.2 8.2 0 0 0-14.6-3.6M4 13a8.2 8.2 0 0 0 14.6 3.6"/><path d="M5 3.4v4.2h4.2M19 20.6v-4.2h-4.2"/>';
+const TURN_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round"><g stroke="#fff" stroke-width="4.4">${TURN}</g><g stroke="#1e1e1e" stroke-width="1.9">${TURN}</g></svg>`,
+)}") 12 12, grab`;
 
 export function bindStage(): void {
   const canvas = $<HTMLCanvasElement>("#viewport");
   const pointers = new Map<number, { x: number; y: number }>();
-  // Left drag on the body: sideways spins 360°, up/down slides vertically.
+  // Left drag on the body: turns it where it stands, sideways all the way round.
   // Left drag on empty space (or middle drag, Ctrl+drag, or Hand tool): pans freely in any direction.
-  // Right drag or Shift+drag: tilt to look from above or below.
-  // On a pasted 3D clone: left drag moves it in 3D, right drag or Shift+drag rotates it independently.
+  // Right drag or Shift+drag: turns it too, from empty space about the middle of the view.
+  // On a card: left drag anywhere on it moves it (into or out of a frame). It is never turned, only made larger or
+  // smaller by its corners and edges.
+  // On a frame: left drag moves it with its cards. With the frame tool: left drag draws one.
   let drag: {
     x: number;
     y: number;
@@ -40,16 +51,33 @@ export function bindStage(): void {
     tilt: boolean;
     moved: boolean;
     axis: "h" | "v" | "both" | null;
+    /** Gone since the start, either way: a sideways spin only starts to tilt once it is meant to. */
+    sum: { x: number; y: number };
     pan: boolean;
+    /** What the body turns about: its own middle, as high up as it was taken hold of. */
+    about: [number, number, number] | null;
     layer: number;
     cloneId: string | null;
-    cloneAct: "move" | "rotate" | null;
+    frameId: string | null;
+    /** Where a new frame is being drawn from. */
+    draw: { x: number; y: number } | null;
   } | null = null;
   let pinch: { dist: number; mx: number; my: number } | null = null;
   let hoverTimer = 0;
   let hoverAt = { x: 0, y: 0 };
   let splitTimer = 0;
   let lastTap = { t: 0, x: 0, y: 0 };
+
+  const bodyMiddle = (clientY: number): [number, number, number] | null => {
+    const b = visibleBox();
+    if (!b) return null;
+    const mid: [number, number, number] = [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2];
+    const p = state.renderer.project(mid);
+    if (!p) return mid;
+    const up = p[1] - (clientY - canvas.getBoundingClientRect().top);
+    mid[1] = Math.max(b[1], Math.min(b[4], mid[1] + (up * state.renderer.worldPerPixel(mid)) / Math.max(0.3, Math.cos(state.renderer.camera.pitch))));
+    return mid;
+  };
 
   const pinchState = (): { dist: number; mx: number; my: number } => {
     const [a, b] = [...pointers.values()];
@@ -66,7 +94,11 @@ export function bindStage(): void {
     if (pointers.size === 2) {
       pinch = pinchState();
       state.split.drop();
-      if (drag) drag.moved = true; // a second finger cancels the tap
+      if (drag) {
+        drag.moved = true; // a second finger cancels the tap
+        drag.draw = null;
+        showBand(null);
+      }
       return;
     }
     // With the layers laid out: a drag on one takes it along, one beside them (or with the middle button) moves over
@@ -76,13 +108,16 @@ export function bindStage(): void {
     const under = plain && hit?.kind === "body" ? hit.mesh : -1;
     const s = canvas.getBoundingClientRect();
     const layer = plain && state.split.active < 0 ? state.split.layerUnder(under, e.clientX - s.left, e.clientY - s.top) : -1;
-    const allowClone = !state.split.open && state.mode === "explore" && !board.inBody && !panning() && !placing();
+    const allowClone = !state.split.open && state.mode === "explore" && !board.inBody && !panning(); // with a note or label in hand too: only a click puts it down
     const clone = allowClone ? (hit?.kind === "extra" ? cloneAt(hit.index) : cloneAtScreen(e.clientX, e.clientY)) : null;
     const cloneId = clone && (e.button === 0 || e.button === 2) ? clone.id : null;
-    const cloneAct = cloneId ? (e.button === 2 || e.shiftKey ? "rotate" : "move") : null;
-    const emptyPan = !state.split.open && e.button === 0 && !e.shiftKey && !placing() && !isCommentPinning() && !hit && !clone;
+    const draw = allowClone && framing() && e.button === 0 ? { x: e.clientX, y: e.clientY } : null;
+    const frame = allowClone && !clone ? frameAtScreen(e.clientX, e.clientY) : null;
+    const frameId = frame && !presenting && e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.metaKey ? frame.id : null;
+    const emptyPan = !state.split.open && e.button === 0 && !e.shiftKey && (!hit || frame !== null) && !clone;
     const pan =
       !cloneId &&
+      !frameId &&
       (e.button === 1 ||
         (e.button === 0 && (panning() || e.ctrlKey || e.metaKey || emptyPan)) ||
         (plain && (state.split.active < 0 || under < 0)));
@@ -94,10 +129,13 @@ export function bindStage(): void {
       tilt: e.button !== 0 || e.shiftKey || state.split.open,
       moved: false,
       axis: null,
+      sum: { x: 0, y: 0 },
       pan,
+      about: hit?.kind === "body" && !state.split.open ? bodyMiddle(e.clientY) : null,
       layer,
       cloneId,
-      cloneAct,
+      frameId,
+      draw,
     };
     updateSlideRange();
   });
@@ -123,26 +161,37 @@ export function bindStage(): void {
       const dy = e.clientY - drag.y;
       if (!drag.moved && Math.hypot(dx, dy) < (e.pointerType === "touch" ? 8 : 3)) return;
       if (!drag.moved && drag.layer >= 0 && !state.split.grab(drag.layer)) drag.layer = -1;
-      if (!drag.moved && drag.cloneId) selectClone(drag.cloneId);
+      if (!drag.moved && !drag.draw) {
+        // One of several that are picked takes the others along.
+        if (drag.cloneId && !picked.clones.has(drag.cloneId)) selectClone(drag.cloneId);
+        else if (drag.frameId) selectFrame(drag.frameId);
+      }
+      if (!drag.moved) canvas.style.cursor = drag.about && !drag.pan && !drag.cloneId && !drag.frameId && !drag.draw ? TURN_CURSOR : "";
       drag.moved = true;
       canvas.classList.add("dragging");
       drag.x = e.clientX;
       drag.y = e.clientY;
-      if (drag.cloneId && drag.cloneAct === "move") moveCloneBy(drag.cloneId, dx, dy);
-      else if (drag.cloneId && drag.cloneAct === "rotate") rotateCloneBy(drag.cloneId, dx, dy);
+      if (drag.draw) showBand(drag.draw, { x: e.clientX, y: e.clientY });
+      else if (drag.cloneId) {
+        if (drag.btn !== 0) return; // the right button only opens the menu
+        movePicked(dx, dy);
+        setDropFrame(frameAtScreen(e.clientX, e.clientY)?.id ?? null);
+      } else if (drag.frameId) moveFrameBy(drag.frameId, dx, dy);
       else if (drag.layer >= 0) state.split.carry(dx, dy);
       else if (drag.pan && state.split.open) state.split.moveBy(dx, dy);
       else if (drag.pan) state.renderer.pan(dx, dy);
-      else if (drag.tilt) state.renderer.tilt(dx, dy);
+      else if (drag.tilt) state.renderer.tilt(dx, dy, drag.about);
       else {
-        // Lock to the axis the gesture starts along, so a sideways spin doesn't drift up or down.
+        // Keep to the axis the gesture starts along, so a sideways spin doesn't drift up or down, until it clearly leaves it.
         if (!drag.axis) {
           const ax = Math.abs(dx);
           const ay = Math.abs(dy);
           drag.axis = ax > ay * 1.6 ? "h" : ay > ax * 1.6 ? "v" : "both";
         }
-        if (drag.axis !== "v") state.renderer.orbit(dx);
-        if (drag.axis !== "h") state.renderer.slide(dy);
+        drag.sum.x += dx;
+        drag.sum.y += dy;
+        if ((drag.axis === "h" && Math.abs(drag.sum.y) > LEAVE_AXIS) || (drag.axis === "v" && Math.abs(drag.sum.x) > LEAVE_AXIS)) drag.axis = "both";
+        state.renderer.tilt(drag.axis === "v" ? 0 : dx, drag.axis === "h" ? 0 : dy, drag.about);
       }
       return;
     }
@@ -158,6 +207,12 @@ export function bindStage(): void {
         hoverTimer = 0;
         if (!state.atlas || drag) return;
         const { x, y } = hoverAt;
+        if (framing()) {
+          setHoverClone(null);
+          canvas.style.cursor = "";
+          $("#hoverTip").hidden = true;
+          return;
+        }
         const hit = state.renderer.pickHit(x, y);
         const i = hit?.kind === "body" ? hit.mesh : -1;
         const tip = $("#hoverTip");
@@ -172,7 +227,7 @@ export function bindStage(): void {
         setHoverClone(hoverClone?.id ?? null);
         if (hoverClone) {
           const ci = state.atlas.findById(hoverClone.concept);
-          canvas.style.cursor = "grab";
+          canvas.style.cursor = placing() || panning() ? "" : "move";
           if (ci >= 0) {
             tip.textContent = `${bothNames(ci)} (${tr("clone.badge")})`;
             tip.style.left = `${x - r.left}px`;
@@ -181,8 +236,9 @@ export function bindStage(): void {
           } else tip.hidden = true;
           return;
         }
-        canvas.style.cursor = "";
-        if (i < 0) {
+        const onFrame = !state.split.open && state.mode === "explore" && !board.inBody && !placing() && frameAtScreen(x, y) !== null;
+        canvas.style.cursor = placing() || panning() ? "" : onFrame ? "default" : i >= 0 ? TURN_CURSOR : "";
+        if (i < 0 || onFrame) {
           tip.hidden = true;
           return;
         }
@@ -213,7 +269,17 @@ export function bindStage(): void {
     if (pointers.size < 2) pinch = null;
     canvas.classList.remove("dragging");
     if (pointers.size > 0) return;
-    if (drag?.cloneId && drag.moved) {
+    if (drag?.draw) {
+      showBand(null);
+      if (e.type === "pointerup" && framing()) {
+        drawFrame(drag.draw, { x: e.clientX, y: e.clientY });
+        setTool("select");
+      }
+      drag = null;
+      return;
+    }
+    if ((drag?.cloneId || drag?.frameId) && drag.moved) {
+      if (drag.cloneId && drag.btn === 0) dropInFrame(stageClones().filter((c) => picked.clones.has(c.id)), e.clientX, e.clientY);
       commitClones();
       drag = null;
       return;
@@ -221,7 +287,8 @@ export function bindStage(): void {
     if (drag && !drag.moved && drag.btn === 2 && e.type === "pointerup" && state.atlas) {
       const hit = state.renderer.pickHit(e.clientX, e.clientY);
       const cardClone = !state.split.open && hit?.kind !== "extra" ? cloneAtScreen(e.clientX, e.clientY) : null;
-      stageMenu(cardClone ? { kind: "clone", id: cardClone.id } : hit, { x: e.clientX, y: e.clientY });
+      const frame = !state.split.open && !cardClone && hit?.kind !== "extra" && !board.inBody ? frameAtScreen(e.clientX, e.clientY) : null;
+      stageMenu(cardClone ? { kind: "clone", id: cardClone.id } : frame ? { kind: "frame", id: frame.id } : hit, { x: e.clientX, y: e.clientY });
     }
     const put = placing();
     if (put && state.mode === "explore") {
@@ -263,9 +330,12 @@ export function bindStage(): void {
       } else if (hit?.kind === "extra" || cloneAtScreen(e.clientX, e.clientY)) {
         const clone = hit?.kind === "extra" ? cloneAt(hit.index) : cloneAtScreen(e.clientX, e.clientY);
         if (clone) {
-          selectClone(clone.id);
+          selectClone(clone.id, e.shiftKey || e.ctrlKey || e.metaKey);
           if (dbl) inspectClone(clone.id);
         }
+      } else if (drag.frameId) {
+        selectFrame(drag.frameId);
+        if (dbl) focusFrame(drag.frameId);
       } else if (e.pointerType === "touch" && i >= 0 && splitReady()) openSplit(state.isolated);
       else if (dbl) {
         if (i >= 0) select(state.atlas.conceptOf(i), { focus: true });
@@ -291,6 +361,11 @@ export function bindStage(): void {
     const clone = hit?.kind === "extra" ? cloneAt(hit.index) : cloneAtScreen(e.clientX, e.clientY);
     if (clone) {
       inspectClone(clone.id);
+      return;
+    }
+    const frame = frameAtScreen(e.clientX, e.clientY);
+    if (frame) {
+      focusFrame(frame.id);
       return;
     }
     const i = hit?.kind === "body" ? hit.mesh : -1;

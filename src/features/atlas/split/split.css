@@ -283,6 +283,51 @@
   pointer-events: none;
   box-shadow: 0 2px 8px color-mix(in srgb, var(--film) 35%, transparent);
 }
+.clone-card-box.many :is(.clone-edge, .clone-grip, .clone-dim) { display: none; }
+.clone-card-box.small { border-radius: 10px; }
+.clone-card-box.small .split-card-inspect { display: none; }
+
+/* Frames that gather the cards */
+.stage-frame {
+  --frame-line: rgb(15 23 42 / 0.16);
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--frame-line);
+  border-radius: 1px; /* its ground is a plain rectangle of the picture (see drawBeside) */
+  box-shadow: 0 8px 28px -16px rgb(15 23 42 / 0.22);
+  pointer-events: none;
+}
+[data-theme="dark"] .stage .stage-frame,
+.stage.film .stage-frame { --frame-line: rgb(255 255 255 / 0.24); }
+.stage-frame[hidden] { display: none; }
+.stage-frame.drop { border-color: var(--film); background: color-mix(in srgb, var(--film) 9%, transparent); box-shadow: 0 0 0 1.5px var(--film); }
+.stage-frame.on .clone-frame { display: block; }
+.stage-frame-head {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  max-width: 100%;
+  padding: 3px 6px 4px 1px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--muted);
+  pointer-events: auto;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+.stage-frame-name { display: block; min-width: 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stage-frame-name[hidden] { display: none; }
+.stage-frame-head .inline-edit { width: 180px; }
+.stage-frame-head:hover,
+.stage-frame.on .stage-frame-head { color: var(--film); }
+#app.presenting .stage-frame-head { pointer-events: none; }
+#app.presenting .stage-frame .clone-frame { display: none; }
+.stage-band { position: absolute; z-index: 3; box-sizing: border-box; border: 1px solid var(--film); background: color-mix(in srgb, var(--film) 8%, transparent); pointer-events: none; }
 
 .split-card-foot {
   position: absolute;

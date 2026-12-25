@@ -3,7 +3,7 @@
 import { el } from "../app/dom";
 import { saveSession } from "../app/sessionStore";
 import { state, tr } from "../app/state";
-import { toast } from "../ui/toast";
+import { toast, toastDone } from "../ui/toast";
 import { filesChanged } from "./controller";
 import { exportFiles, freeName, importFiles, type PracticeFile } from "./model";
 import { practiceStore } from "./store";
@@ -36,7 +36,8 @@ export async function takeIn(list: Iterable<File>): Promise<void> {
     }
   }
   if (n) filesChanged();
-  toast(bad ? tr("practice.importBad", { n: bad }) : tr("practice.imported", { n }));
+  if (bad) toast(tr("practice.importBad", { n: bad }));
+  else toastDone(tr("practice.imported", { n }));
 }
 
 export function pickImport(): void {

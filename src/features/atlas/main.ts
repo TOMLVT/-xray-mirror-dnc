@@ -50,7 +50,7 @@ import { showCatalogModel } from "./viewer/catalogMode";
 import { syncCloneCards, syncClones } from "./viewer/clones";
 import { syncOrientation } from "./viewer/orientationMarks";
 import { AtlasRenderer } from "./viewer/renderer";
-import { paintMark, select } from "./viewer/selection";
+import { paintMark, select, visibleBox } from "./viewer/selection";
 import { renderSplitCard, toggleSplit, updateSplitHint } from "./viewer/splitMode";
 import { bindStage } from "./viewer/stageInput";
 import { bindStageNav, syncStageNav } from "./viewer/stageNav";
@@ -110,6 +110,10 @@ function boot(): void {
     $("#stage"),
     $("#splitCard"),
   );
+  state.renderer.middle = () => {
+    const b = state.split.open ? null : visibleBox();
+    return b && [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2];
+  };
   state.renderer.beforeDraw = () => {
     state.split.beforeDraw();
     layScene();

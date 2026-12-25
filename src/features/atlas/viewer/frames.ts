@@ -1,0 +1,527 @@
+/**
+ * Frames on the model page: panels that gather cards of structures, as frames do in Figma. One is drawn with the
+ * frame tool or put round what is picked (Ctrl+G); cards are dragged in and out of it, and go along with it.
+ */
+
+import { $, el } from "../app/dom";
+import { state, tr } from "../app/state";
+import { board } from "../board/board";
+import type { Rect } from "../board/model";
+import { union } from "../board/model";
+import { presenting } from "../practice/controller";
+import { freeName, newId } from "../practice/model";
+import { stageMenu } from "../practice/workspace";
+import { inlineEdit } from "../ui/inlineEdit";
+import { nameOf } from "../ui/names";
+import { toast, toastDone } from "../ui/toast";
+import {
+  cardMetres, cardRect, clearCloneSelection, clonePos, commitClones, ensureCardsLayer, focusClone, moveCloneBy, pagePos, removeClones, type ResizeDir, resizeFrame,
+  roomFor, selectClones, selectedCloneId, selectedClones,
+} from "./clones";
+import { FRONT, frameRect, hugRect, memberRect, onPlane, reframe, type StageClone, type StageFrame, tidyMembers, withNewIds } from "./cloneModel";
+import { cameraBasis } from "./renderer";
+import { clearSelection, unmark } from "./selection";
+import { frameById, membersOf, picked, setStage, stageClones, stageFrames, toPage, toWorld, wayOnPage } from "./stagePage";
+
+/** Room between a frame and its cards, and between the cards, in pixels as seen when it is made. */
+const PAD = 20;
+const GAP = 16;
+/** The least a frame can be pulled to, and what a mere click with the tool makes. */
+const MIN_PX = 60;
+const CLICK_SIZE = [360, 260] as const;
+
+const scaleAt = (f: StageFrame): number => state.renderer.worldPerPixel(toWorld(f.pos));
+
+// ---- on the screen ----
+
+interface FrameDom {
+  root: HTMLDivElement;
+  title: HTMLElement;
+  dim: HTMLElement;
+  rect: Rect | null;
+}
+const doms = new Map<string, FrameDom>();
+
+/** Light up the frame that what is being dragged would go into. */
+export function setDropFrame(id: string | null): void {
+  for (const [fid, d] of doms) d.root.classList.toggle("drop", fid === id);
+}
+
+function makeDom(id: string): FrameDom {
+  const root = el("div", { class: "stage-frame" });
+  const title = el("span", { class: "stage-frame-name" });
+  const head = el("div", { class: "stage-frame-head" }, title);
+  bindHead(head, title, id);
+  const { frame, dim } = resizeFrame((h, dir) => bindResize(h, id, dir));
+  root.append(head, frame);
+  ensureCardsLayer().prepend(root); // under the cards
+  return { root, title, dim, rect: null };
+}
+
+/** Where a frame is on the stage, in CSS pixels; null behind the camera. */
+function screenRect(f: StageFrame): Rect | null {
+  const mid = state.renderer.project(toWorld(f.pos));
+  if (!mid) return null;
+  const s = scaleAt(f);
+  const [w, h] = [f.size[0] / s / 2, f.size[1] / s / 2];
+  return { l: mid[0] - w, t: mid[1] - h, r: mid[0] + w, b: mid[1] + h };
+}
+export const framePanels = (): { x: number; y: number; w: number; h: number }[] =>
+  stageFrames().map(screenRect).filter((r): r is Rect => r !== null).map((r) => ({ x: r.l, y: r.t, w: r.r - r.l, h: r.b - r.t }));
+
+/** The frames follow the picture; called after every one, before the cards. */
+export function syncFrames(): void {
+  const on = state.atlas && state.mode === "explore" && !board.on && !board.inBody && !state.split.open;
+  const list = on ? stageFrames() : [];
+  const live = new Set(list.map((f) => f.id));
+  for (const [id, d] of doms) {
+    if (live.has(id)) continue;
+    d.root.remove();
+    doms.delete(id);
+  }
+  if (on && picked.frame && !live.has(picked.frame)) picked.frame = null;
+  if (on) for (const id of picked.clones) if (!stageClones().some((c) => c.id === id)) picked.clones.delete(id);
+  list.forEach((f, n) => {
+    let d = doms.get(f.id);
+    if (!d) doms.set(f.id, (d = makeDom(f.id)));
+    d.rect = screenRect(f);
+    d.root.hidden = !d.rect;
+    if (!d.rect) return;
+    const [w, h] = [d.rect.r - d.rect.l, d.rect.b - d.rect.t];
+    d.root.style.transform = `translate(${d.rect.l.toFixed(1)}px, ${d.rect.t.toFixed(1)}px)`;
+    d.root.style.width = `${w.toFixed(1)}px`;
+    d.root.style.height = `${h.toFixed(1)}px`;
+    d.root.style.zIndex = String(n - list.length); // the later over the earlier, all under the cards
+    d.root.classList.toggle("on", picked.frame === f.id);
+    if (d.title.textContent !== f.name) d.title.textContent = d.title.title = f.name;
+    const size = `${Math.round(w)} × ${Math.round(h)}`;
+    if (d.dim.textContent !== size) d.dim.textContent = size;
+  });
+}
+
+/** The topmost frame at a place on the page. */
+export function frameAtScreen(clientX: number, clientY: number): StageFrame | null {
+  const b = state.renderer.canvas.getBoundingClientRect();
+  const [x, y] = [clientX - b.left, clientY - b.top];
+  return stageFrames().findLast((f) => {
+    const r = doms.get(f.id)?.rect;
+    return r && x >= r.l && x <= r.r && y >= r.t && y <= r.b;
+  }) ?? null;
+}
+
+// ---- picking and moving ----
+
+export const selectedFrame = (): StageFrame | undefined => frameById(picked.frame);
+
+export function selectFrame(id: string): void {
+  if (picked.frame === id) return;
+  // What is marked in the body is let go, as when a card is picked.
+  if (state.isolateSnap) unmark();
+  else if (state.selection >= 0) clearSelection();
+  clearCloneSelection();
+  picked.frame = id;
+  state.renderer.requestRender();
+}
+
+export function moveFrameBy(id: string, dx: number, dy: number): void {
+  const f = frameById(id);
+  if (!f) return;
+  const d = wayOnPage(state.renderer.screenDeltaToWorld(dx, dy, toWorld(f.pos)));
+  f.pos = [f.pos[0] + d[0], f.pos[1] + d[1], f.pos[2] + d[2]];
+  state.renderer.requestRender();
+}
+
+/** Drag from here until the button is let go. `end` is told whether it moved at all. */
+function track(e: PointerEvent, on: HTMLElement, move: (dx: number, dy: number, ev: PointerEvent) => void, end: (moved: boolean) => void): void {
+  let moved = false;
+  on.setPointerCapture(e.pointerId);
+  const go = (ev: PointerEvent): void => {
+    if (ev.pointerId !== e.pointerId) return;
+    const [dx, dy] = [ev.clientX - e.clientX, ev.clientY - e.clientY];
+    if (!moved && Math.hypot(dx, dy) < 3) return;
+    moved = true;
+    move(dx, dy, ev);
+  };
+  const stop = (ev: PointerEvent): void => {
+    if (ev.pointerId !== e.pointerId) return;
+    on.removeEventListener("pointermove", go);
+    on.removeEventListener("pointerup", stop);
+    on.removeEventListener("pointercancel", stop);
+    end(moved);
+  };
+  on.addEventListener("pointermove", go);
+  on.addEventListener("pointerup", stop);
+  on.addEventListener("pointercancel", stop);
+}
+
+/** The name over a frame: a handle to move it by; twice pressed, it is renamed. */
+function bindHead(head: HTMLElement, title: HTMLElement, id: string): void {
+  head.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || presenting) return;
+    e.stopPropagation();
+    selectFrame(id);
+    let [px, py] = [0, 0];
+    track(
+      e,
+      head,
+      (dx, dy) => {
+        moveFrameBy(id, dx - px, dy - py);
+        [px, py] = [dx, dy];
+      },
+      (moved) => moved && commitClones(),
+    );
+  });
+  head.addEventListener("dblclick", () => !presenting && editName(id, title));
+  head.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    stageMenu({ kind: "frame", id }, { x: e.clientX, y: e.clientY });
+  });
+}
+
+function editName(id: string, title: HTMLElement): void {
+  const f = frameById(id);
+  if (!f) return;
+  inlineEdit(title, f.name, (text) => {
+    const name = text.replace(/\s+/g, " ").trim().slice(0, 200);
+    if (!name || name === f.name) return;
+    f.name = name;
+    commitClones();
+  }, tr("frame.rename"));
+}
+export function renameFrame(id: string): void {
+  const d = doms.get(id);
+  if (d) editName(id, d.title);
+}
+
+/** Pull an edge or a corner; the cards stay where they are. Alt pulls the opposite side along. */
+function bindResize(handle: HTMLElement, id: string, dir: ResizeDir): void {
+  handle.addEventListener("pointerdown", (e) => {
+    const f = frameById(id);
+    if (e.button !== 0 || !f || presenting) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const s = scaleAt(f);
+    const from = frameRect(f);
+    const least = Math.min(MIN_PX * s, ...f.size);
+    // How far the middle has gone since the start: `reframe` measures from the middle as it is.
+    let [mx, my] = [0, 0];
+    track(
+      e,
+      handle,
+      (dx, dy, ev) => {
+        const r = { ...from };
+        const [x, y] = [dx * s, dy * s];
+        const both = ev.altKey;
+        if (dir.includes("w")) r.l = Math.min(r.l + x, both ? -least / 2 : r.r - least);
+        if (dir.includes("e")) r.r = Math.max(r.r + x, both ? least / 2 : r.l + least);
+        if (dir.includes("n")) r.t = Math.min(r.t + y, both ? -least / 2 : r.b - least);
+        if (dir.includes("s")) r.b = Math.max(r.b + y, both ? least / 2 : r.t + least);
+        if (both) {
+          if (dir.includes("w")) r.r = -r.l;
+          else if (dir.includes("e")) r.l = -r.r;
+          if (dir.includes("n")) r.b = -r.t;
+          else if (dir.includes("s")) r.t = -r.b;
+        }
+        reframe(f, membersOf(id), { l: r.l - mx, t: r.t - my, r: r.r - mx, b: r.b - my }, FRONT);
+        [mx, my] = [(r.l + r.r) / 2, (r.t + r.b) / 2];
+        state.renderer.requestRender();
+      },
+      (moved) => moved && commitClones(),
+    );
+  });
+}
+
+// ---- gathering and letting go ----
+
+function join(c: StageClone, f: StageFrame): void {
+  c.cardSize ??= cardMetres(c); // from now on in proportion to the frame
+  const pos = clonePos(c);
+  const s = scaleAt(f);
+  const p = state.renderer.project(pos);
+  const q = state.renderer.project(toWorld(f.pos));
+  c.pos = [...pagePos(c)];
+  c.frame = f.id;
+  c.at = p && q ? [(p[0] - q[0]) * s, (p[1] - q[1]) * s] : [0, 0];
+}
+
+function leave(c: StageClone): void {
+  c.pos = [...pagePos(c)];
+  delete c.frame;
+  delete c.at;
+}
+
+/** Make a frame larger, if it must be, to go round all of its cards. */
+function growRound(f: StageFrame): void {
+  const members = membersOf(f.id);
+  const hug = hugRect(members, (PAD / 2) * scaleAt(f));
+  if (hug) reframe(f, members, union([frameRect(f), hug])!, FRONT);
+}
+
+/** Cards have been let go of at a place: they go into the frame there, or out of the one they were in. */
+export function dropInFrame(cards: readonly StageClone[], clientX: number, clientY: number): void {
+  const f = frameAtScreen(clientX, clientY);
+  setDropFrame(null);
+  for (const c of cards) {
+    if (f && c.frame !== f.id) join(c, f);
+    else if (!f && c.frame) leave(c);
+  }
+  if (f) growRound(f);
+}
+
+const nextName = (): string => freeName(tr("frame.nameN", { n: stageFrames().length + 1 }), stageFrames().map((f) => f.name));
+
+/** A frame over a part of the stage, with these cards in it. It lies as deep in the picture as they do. */
+function frameOver(r: Rect, cards: readonly StageClone[], name = nextName()): StageFrame {
+  const [x, y] = [(r.l + r.r) / 2, (r.t + r.b) / 2];
+  const ref = cards.length ? clonePos(cards[0]) : null;
+  const p = ref && state.renderer.project(ref);
+  const b = state.renderer.canvas.getBoundingClientRect();
+  let pos = state.renderer.screenToFocalWorld(b.left + x, b.top + y);
+  if (ref && p) {
+    const d = state.renderer.screenDeltaToWorld(x - p[0], y - p[1], ref);
+    pos = [ref[0] + d[0], ref[1] + d[1], ref[2] + d[2]];
+  }
+  const s = state.renderer.worldPerPixel(pos);
+  const f: StageFrame = { id: newId(), name, pos: toPage(pos), size: [(r.r - r.l) * s, (r.b - r.t) * s] };
+  setStage(stageClones(), [...stageFrames(), f]);
+  for (const c of cards) join(c, f);
+  return f;
+}
+
+/** A frame has been drawn, between two places on the page: the cards whose middle it covers are gathered in it. */
+export function drawFrame(from: { x: number; y: number }, to: { x: number; y: number }): void {
+  const b = state.renderer.canvas.getBoundingClientRect();
+  let r: Rect = {
+    l: Math.min(from.x, to.x) - b.left, t: Math.min(from.y, to.y) - b.top, r: Math.max(from.x, to.x) - b.left, b: Math.max(from.y, to.y) - b.top,
+  };
+  if (r.r - r.l < 12 || r.b - r.t < 12) {
+    const [w, h] = CLICK_SIZE;
+    r = { l: r.l - w / 2, t: r.t - h / 2, r: r.l + w / 2, b: r.t + h / 2 };
+  }
+  const inside = stageClones().filter((c) => {
+    const k = cardRect(c.id);
+    if (!k) return false;
+    const [x, y] = [(k.l + k.r) / 2, (k.t + k.b) / 2];
+    return x > r.l && x < r.r && y > r.t && y < r.b;
+  });
+  const f = frameOver(r, inside);
+  growRound(f);
+  selectFrame(f.id);
+  commitClones();
+}
+
+/** Put a frame round the cards that are picked. */
+export function groupPicked(): void {
+  const cards = selectedClones();
+  const all = union(cards.map((c) => cardRect(c.id)).filter((r): r is Rect => r !== null));
+  if (!all) {
+    toast(tr("frame.pickFirst"));
+    return;
+  }
+  const left = new Set(cards.map((c) => c.frame));
+  const f = frameOver({ l: all.l - PAD, t: all.t - PAD, r: all.r + PAD, b: all.b + PAD }, cards);
+  // A frame that has given all of its cards to the new one has done its work.
+  setStage(stageClones(), stageFrames().filter((x) => !left.has(x.id) || membersOf(x.id).length > 0));
+  selectFrame(f.id);
+  commitClones();
+}
+
+/** Take a frame away; its cards stay where they are, and are picked. */
+export function ungroupFrame(id: string): void {
+  const cards = membersOf(id);
+  cards.forEach(leave);
+  setStage(stageClones(), stageFrames().filter((f) => f.id !== id));
+  clearCloneSelection();
+  if (cards.length) selectClones(cards.map((c) => c.id));
+  commitClones();
+}
+/** The frame that is picked, or those of the cards that are. */
+export function ungroupPicked(): void {
+  const ids = picked.frame ? [picked.frame] : [...new Set(selectedClones().map((c) => c.frame))].filter((x): x is string => Boolean(x));
+  ids.forEach(ungroupFrame);
+}
+/** Take cards out of their frame, to beside it. */
+export function takeOut(cards: readonly StageClone[]): void {
+  for (const c of cards) {
+    const f = frameById(c.frame);
+    if (!f) continue;
+    const s = scaleAt(f);
+    const r = memberRect(c);
+    c.at = [f.size[0] / 2 + GAP * s + (r.r - r.l) / 2, c.at![1]];
+    leave(c);
+  }
+  commitClones();
+}
+
+export function tidyFrame(id: string): void {
+  const f = frameById(id);
+  if (!f) return;
+  layRows(f);
+  commitClones();
+}
+function layRows(f: StageFrame): void {
+  const members = membersOf(f.id);
+  const s = scaleAt(f);
+  tidyMembers(members, GAP * s);
+  const r = hugRect(members, PAD * s);
+  if (r) reframe(f, members, r, FRONT);
+}
+
+/** The structures one is made of; one that is made of a single other is looked into further. */
+export function splitParts(concept: string): number[] {
+  const a = state.atlas;
+  let ci = a?.findById(concept) ?? -1;
+  if (!a || ci < 0) return [];
+  for (let depth = 0; depth < 8; depth++) {
+    const kids = [...new Set(a.children(ci, "partof"))].filter((k) => a.concepts[k].el.length);
+    if (kids.length !== 1) return kids;
+    [ci] = kids;
+  }
+  return [];
+}
+
+/** Take a card apart: every part gets a card of its own, side by side in a frame. */
+export function splitCard(c: StageClone): void {
+  const a = state.atlas!;
+  const parts = splitParts(c.concept);
+  if (parts.length < 2 || !roomFor(parts.length - 1)) return;
+  const pos = pagePos(c);
+  const made = parts.map((ci): StageClone => ({ id: newId(), concept: a.concepts[ci].id, pos: [...pos], yaw: c.yaw, pitch: c.pitch, ...(c.roll && { roll: c.roll }), scale: c.scale }));
+  const was = frameById(c.frame);
+  const r = cardRect(c.id) ?? { l: 0, t: 0, r: 1, b: 1 };
+  setStage([...stageClones().filter((x) => x !== c), ...made]);
+  if (was) for (const m of made) join(m, was);
+  const f = was ?? frameOver(r, made, nameOf(a.findById(c.concept)));
+  layRows(f);
+  if (!was) {
+    // It spreads away from the body, from the side where the card was.
+    const side = (r.l + r.r) / 2 < state.renderer.canvas.clientWidth / 2 ? -1 : 1;
+    f.pos = onPlane(f.pos, [(side * (f.size[0] - (r.r - r.l) * scaleAt(f))) / 2, 0], FRONT);
+  }
+  selectFrame(f.id);
+  commitClones();
+  showWhole(f);
+}
+
+/** Bring a frame into view if it reaches beyond the edge. */
+function showWhole(f: StageFrame): void {
+  const r = screenRect(f);
+  const { clientWidth: w, clientHeight: h } = state.renderer.canvas;
+  if (!r || r.l < 0 || r.t < 0 || r.r > w || r.b > h) focusFrame(f.id);
+}
+
+// ---- what is picked, whatever it is ----
+
+export const anyPicked = (): boolean => picked.clones.size > 0 || picked.frame !== null;
+
+/** Move the frame or all the cards that are picked. */
+export function movePicked(dx: number, dy: number): void {
+  if (picked.frame) moveFrameBy(picked.frame, dx, dy);
+  for (const id of picked.clones) moveCloneBy(id, dx, dy);
+}
+
+/** A frame goes with everything in it. */
+export function removeFrame(id: string): void {
+  setStage(stageClones().filter((c) => c.frame !== id), stageFrames().filter((f) => f.id !== id));
+  if (picked.frame === id) picked.frame = null;
+  commitClones();
+}
+export function removePicked(): void {
+  if (picked.frame) removeFrame(picked.frame);
+  else removeClones(new Set(picked.clones));
+}
+
+export function focusFrame(id: string): void {
+  const f = frameById(id);
+  if (!f) return;
+  // It is flat and faces the viewer, so it can fill the view, below the toolbar.
+  const { canvas, camera } = state.renderer;
+  const [w, h] = [Math.max(1, canvas.clientWidth), Math.max(1, canvas.clientHeight)];
+  const top = Math.min(h * 0.4, state.renderer.headroom() + 24); // its name is over it
+  const s = Math.max(f.size[0] / Math.max(1, w - 64), f.size[1] / Math.max(1, h - top - 48)); // metres to a pixel
+  state.renderer.animateTo({ ...camera, dist: (s * h) / (2 * Math.tan(camera.fov / 2)), target: onPlane(toWorld(f.pos), [0, (-(top - 48 / 2) / 2) * s], cameraBasis(camera.yaw, camera.pitch)) });
+}
+export function focusPicked(): void {
+  if (picked.frame) focusFrame(picked.frame);
+  else if (selectedCloneId()) focusClone(selectedCloneId()!);
+}
+
+/** A copied frame with its cards, or several cards. A single card has a clipboard of its own (see clones.ts). */
+let copied: { source: string; clones: StageClone[]; frames: StageFrame[] } | null = null;
+let copies = 0;
+export const forgetCopied = (): void => void (copied = null);
+export const canPasteSet = (): boolean => copied !== null && copied.source === state.loaded?.source.id;
+
+/** The frame or the several cards that are picked, on their own; null when it is a single card or nothing. */
+function takePicked(): { clones: StageClone[]; frames: StageFrame[] } | null {
+  const f = selectedFrame();
+  if (f) return structuredClone({ clones: membersOf(f.id), frames: [f] });
+  const cards = selectedClones();
+  if (cards.length < 2) return null;
+  return {
+    clones: cards.map((c) => {
+      const { frame: _frame, at: _at, ...rest } = structuredClone(c);
+      return { ...rest, pos: [...pagePos(c)] };
+    }),
+    frames: [],
+  };
+}
+
+export function copySet(): boolean {
+  const set = takePicked();
+  if (!set || !state.loaded) return false;
+  copied = { ...set, source: state.loaded.source.id };
+  copies = 0;
+  toastDone(tr("frame.copied", { name: set.frames[0]?.name ?? tr("frame.cards", { n: set.clones.length }) }));
+  return true;
+}
+
+function putSet(set: { clones: StageClone[]; frames: StageFrame[] }, by: readonly number[]): void {
+  if (!roomFor(set.clones.length)) return;
+  const { clones, frames } = withNewIds(set.clones, set.frames, newId);
+  for (const x of [...clones, ...frames]) x.pos = [x.pos[0] + by[0], x.pos[1] + by[1], x.pos[2] + by[2]];
+  const names = stageFrames().map((f) => f.name);
+  for (const f of frames) f.name = freeName(f.name, names);
+  setStage([...stageClones(), ...clones], [...stageFrames(), ...frames]);
+  if (frames.length) selectFrame(frames[0].id);
+  else selectClones(clones.map((c) => c.id));
+  commitClones();
+}
+
+export function pasteSet(at?: { x: number; y: number }): void {
+  if (!copied || !canPasteSet()) return;
+  const mid = copied.frames[0]?.pos ?? copied.clones[0].pos;
+  copies++;
+  if (at) {
+    const to = state.renderer.screenToFocalWorld(at.x, at.y);
+    const p = toPage(to);
+    putSet(copied, [p[0] - mid[0], p[1] - mid[1], p[2] - mid[2]]);
+  } else putSet(copied, wayOnPage(state.renderer.screenDeltaToWorld(28 * copies, 28 * copies, toWorld(mid))));
+}
+
+/** Copies to the right of what is picked. False when that is a single card or nothing. */
+export function duplicateSet(): boolean {
+  const set = takePicked();
+  if (!set) return false;
+  const all = union([doms.get(picked.frame ?? "")?.rect, ...[...picked.clones].map(cardRect)].filter((r): r is Rect => Boolean(r)));
+  putSet(set, wayOnPage(state.renderer.screenDeltaToWorld(all ? all.r - all.l + PAD : 28, all ? 0 : 28, toWorld(set.frames[0]?.pos ?? set.clones[0].pos))));
+  return true;
+}
+
+// ---- drawing one ----
+
+let band: HTMLElement | null = null;
+/** The outline that follows the pointer while a frame is being drawn; null puts it away. */
+export function showBand(from: { x: number; y: number } | null, to = from): void {
+  if (!from || !to) {
+    band?.remove();
+    band = null;
+    return;
+  }
+  band ??= $("#stage").appendChild(el("div", { class: "stage-band" }));
+  const b = $("#stage").getBoundingClientRect();
+  band.style.left = `${Math.min(from.x, to.x) - b.left}px`;
+  band.style.top = `${Math.min(from.y, to.y) - b.top}px`;
+  band.style.width = `${Math.abs(to.x - from.x)}px`;
+  band.style.height = `${Math.abs(to.y - from.y)}px`;
+}

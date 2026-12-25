@@ -34,7 +34,8 @@
 .menu [aria-checked="true"]::before { content: ""; position: absolute; left: 11px; top: 50%; width: 5px; height: 9px; border: solid currentColor; border-width: 0 1.8px 1.8px 0; transform: translateY(-65%) rotate(45deg); }
 
 .toast {
-  position: fixed; top: calc(64px + env(safe-area-inset-top)); right: max(20px, env(safe-area-inset-right)); z-index: 120;
+  --toast: var(--film);
+  position: fixed; top: calc(14px + env(safe-area-inset-top)); right: max(20px, env(safe-area-inset-right)); z-index: 120;
   display: flex; align-items: center; gap: 10px; overflow: hidden;
   max-width: min(380px, calc(100vw - 32px)); padding: 10px 10px 12px 12px;
   border-radius: 14px; border: 0;
@@ -48,25 +49,27 @@
   background: linear-gradient(180deg, rgb(48 50 56 / 0.78), rgb(30 32 38 / 0.68));
   box-shadow: inset 0 1px 0.5px rgb(255 255 255 / 0.22), inset 0 -1px 1px rgb(255 255 255 / 0.05), 0 0 0 0.5px rgb(0 0 0 / 0.42), 0 14px 36px -6px rgb(0 0 0 / 0.45), 0 2px 8px rgb(0 0 0 / 0.22);
 }
+.toast.done { --toast: #1a9d4b; }
+[data-theme="dark"] .toast.done { --toast: #4cc77a; }
 .toast.is-leaving { animation: toast-out 0.24s cubic-bezier(0.4, 0, 1, 1) forwards; pointer-events: none; }
 .toast-icon {
   flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px;
-  background: none; color: var(--film);
+  background: none; color: var(--toast);
 }
 .toast-text { min-width: 0; overflow-wrap: anywhere; }
 .toast-action {
   flex: none; height: 28px; padding: 0 10px; border: 0; border-radius: 8px;
-  background: color-mix(in srgb, var(--film) 12%, transparent);
-  color: var(--film); font-size: 12.5px; font-weight: 600; white-space: nowrap;
+  background: color-mix(in srgb, var(--toast) 12%, transparent);
+  color: var(--toast); font-size: 12.5px; font-weight: 600; white-space: nowrap;
   transition: background-color 0.16s ease, transform 0.14s ease;
 }
-.toast-action:hover { background: color-mix(in srgb, var(--film) 20%, transparent); }
+.toast-action:hover { background: color-mix(in srgb, var(--toast) 20%, transparent); }
 .toast-action:active { transform: scale(0.94); }
 .toast-action.is-icon {
   display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border-radius: 999px;
   background: transparent;
 }
-.toast-action.is-icon:hover { background: color-mix(in srgb, var(--film) 10%, transparent); }
+.toast-action.is-icon:hover { background: color-mix(in srgb, var(--toast) 10%, transparent); }
 .toast-close {
   flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0;
   border: 0; border-radius: 999px; background: transparent; color: var(--muted);
@@ -76,7 +79,7 @@
 .toast-close:active { transform: scale(0.92); }
 .toast-bar {
   position: absolute; left: 0; right: 0; bottom: 0; height: 2.5px;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--film) 55%, transparent), var(--film));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--toast) 55%, transparent), var(--toast));
   transform-origin: left center;
   animation: toast-bar var(--toast-ms, 3500ms) linear forwards;
 }
@@ -94,7 +97,7 @@
   to { transform: scaleX(0); }
 }
 @media (max-width: 640px) {
-  .toast { right: max(12px, env(safe-area-inset-right)); max-width: calc(100vw - 24px); }
+  .toast { top: calc(64px + env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); max-width: calc(100vw - 24px); }
 }
 @media (prefers-reduced-motion: reduce) {
   .toast, .toast.is-leaving, .toast-bar { animation: none; transition: none; }
@@ -354,7 +357,7 @@ dialog.confirm { width: min(400px, 92vw); padding: 20px; border-radius: 13px; }
   .file-tools .tool-drop { display: none; }
 }
 [data-tool="hand"] #viewport { cursor: grab; }
-[data-tool="label"] #viewport, [data-tool="note"] #viewport { cursor: crosshair; }
+[data-tool="label"] #viewport, [data-tool="note"] #viewport, [data-tool="frame"] #viewport { cursor: crosshair; }
 
 /* with the panels away: what is open, and the way back */
 #app:is(.side-mini, .ui-hidden):not([data-home], [data-film], [data-catalog], .presenting) .file-chip {

@@ -126,6 +126,10 @@
 .shelf-more { width: 100%; margin: 14px 0 4px; }
 .shelf-ghost { position: fixed; z-index: 120; transform: translate(-50%, -50%); pointer-events: none; opacity: 0.92; transition: width 0.14s ease-out, height 0.14s ease-out; cursor: grabbing; }
 .shelf-ghost img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.shelf-ghost img[src=""] { visibility: hidden; }
+.shelf-ghost.card { padding: 14px; border: 1.5px solid var(--film); border-radius: 22px; background: rgb(255 255 255 / 0.42); box-shadow: 0 14px 34px -10px rgb(15 23 42 / 0.28); }
+[data-theme="dark"] .shelf-ghost.card { background: rgb(44 56 72 / 0.5); }
+.shelf-ghost.card span { margin-top: 8px; }
 .shelf-ghost span { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); padding: 1px 8px; border-radius: 5px; background: var(--film); color: var(--film-ink); font-size: 12px; font-weight: 500; line-height: 20px; white-space: nowrap; }
 
 /* ---------- "new file" ---------- */

@@ -2,11 +2,15 @@
 
 import { $, $$, cssColor, el } from "../app/dom";
 import { catName, fmt, isNarrow, state, tr } from "../app/state";
+import { bindDragOut } from "../board/dragOut";
 import type { TreeKind } from "../data/model";
+import { cardPreview, dropStructure, takesCards } from "../viewer/clones";
+import { frameAtScreen, setDropFrame } from "../viewer/frames";
 import { select } from "../viewer/selection";
 import { applyVisibility, ensureVisible } from "./layers";
 import { nameOf, otherName } from "./names";
 import { closeDrawers } from "./sidebar";
+import { toast } from "./toast";
 
 export let treeKind: TreeKind = "partof";
 const treeRows = new Map<number, HTMLElement[]>();
@@ -88,6 +92,27 @@ function treeNode(ci: number, depth: number): HTMLElement {
   treeRows.get(ci)!.push(row);
   updateRowVisibility(ci, row);
   return li;
+}
+
+/** A row dragged onto the page puts its structure there, on a card beside the body. (On a board the tree is away.) */
+export function bindTreeDrag(): void {
+  bindDragOut($("#tree"), {
+    what: (target) => {
+      const from = target.closest<HTMLElement>(".row");
+      const ci = Number(from?.parentElement?.dataset.ci ?? -1);
+      if (!from || !state.atlas?.concepts[ci]?.el.length || target.closest(".caret:not(.leaf)")) return null;
+      return { from, concept: state.atlas.concepts[ci].id, name: nameOf(ci) };
+    },
+    look: (concept, x, y) => {
+      const size = takesCards() ? cardPreview(concept, x, y) : null;
+      return size && { ...size, card: true };
+    },
+    over: (at) => setDropFrame(at && takesCards() ? (frameAtScreen(at.x, at.y)?.id ?? null) : null),
+    drop: (concept, x, y) => {
+      if (state.split.open) toast(tr("frame.closeLayers"));
+      else if (dropStructure(concept, x, y)) $("#viewport").focus({ preventScroll: true });
+    },
+  });
 }
 
 function toggleNode(li: HTMLElement): void {

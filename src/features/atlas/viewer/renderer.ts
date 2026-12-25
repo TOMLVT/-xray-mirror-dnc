@@ -809,6 +809,7 @@ export class AtlasRenderer {
     gl.disable(gl.CULL_FACE);
     gl.depthMask(true);
     if (this.scene) {
+      this.drawPanels();
       this.drawScene(this.scene);
       gl.bindVertexArray(null);
       return;
@@ -900,7 +901,8 @@ export class AtlasRenderer {
     gl.disable(gl.BLEND);
   }
 
-  private drawBeside(vp: Mat4, eye: number[], film: boolean): void {
+  /** The ground of the frames: plain rectangles of the picture. */
+  private drawPanels(): void {
     const gl = this.gl;
     if (this.panels.length) {
       const k = this.canvas.width / Math.max(1, this.canvas.clientWidth);
@@ -915,6 +917,10 @@ export class AtlasRenderer {
       }
       gl.disable(gl.SCISSOR_TEST);
     }
+  }
+
+  private drawBeside(vp: Mat4, eye: number[], film: boolean): void {
+    this.drawPanels();
     if (this.extras?.length) this.drawExtras(vp, eye, film);
   }
 

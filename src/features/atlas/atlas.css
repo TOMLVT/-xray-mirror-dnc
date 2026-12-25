@@ -64,7 +64,9 @@ svg { flex: none; }
   --rail: 68px;
   --side-mini: var(--rail); /* folded down to the icons */
   --side-col: var(--side-cur);
-  grid-template-columns: var(--side-col) minmax(0, 1fr) var(--insp-w, 350px);
+  --insp-cur: var(--insp-w, 350px);
+  --insp-col: var(--insp-cur);
+  grid-template-columns: var(--side-col) minmax(0, 1fr) var(--insp-col);
   grid-template-rows: 56px minmax(0, 1fr);
   grid-template-areas: "head stage tools" "side stage insp";
 }
@@ -135,6 +137,9 @@ svg { flex: none; }
   grid-area: tools; position: relative; z-index: 7; display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; padding: 0 12px;
   background: var(--panel); border-left: 1px solid var(--line);
 }
+.icon-btn.square.insp-toggle { margin-right: auto; border: 0; }
+.icon-btn.square.insp-toggle svg, .icon-btn.square.insp-reopen svg { width: 18px; height: 18px; }
+#app[data-home] .insp-toggle, #app[data-home] .insp-reopen { display: none; }
 .tools .auth-slot { order: 1; margin-left: 4px; }
 .tool-group { display: contents; }
 @media (min-width: 901px) {
@@ -201,14 +206,60 @@ svg { flex: none; }
 /* While it folds, the 3D view and all that lies over it shift by half the difference: the body stays in the middle of
    what is left. The layout itself changes once, when nothing is seen to move (setSideMini in main.ts). */
 @property --shift { syntax: "<length>"; inherits: true; initial-value: 0px; }
-.stage { --shift: 0px; }
+@property --shift-r { syntax: "<length>"; inherits: true; initial-value: 0px; }
+.stage { --shift: 0px; --shift-r: 0px; }
 #app.side-roomy:not(.side-mini) .stage { --shift: calc((var(--side-cur) - var(--side-mini)) / 2); }
+#app.insp-roomy:not(.insp-mini) .stage { --shift-r: calc(var(--insp-cur) / -2); }
 #app.side-moving .sidebar, #app.side-moving .top-left { transition: width 0.4s cubic-bezier(0.22, 1, 0.36, 1); }
 #app.side-moving .stage { transition: --shift 0.4s cubic-bezier(0.22, 1, 0.36, 1); }
 #app.side-still .sidebar, #app.side-still .top-left, #app.side-still .stage { transition: none; }
-#app.side-moving .stage > * { translate: var(--shift); }
-#app.side-moving .om[data-edge="left"] { translate: var(--shift); }
-#app.side-moving .om[data-edge="right"] { translate: calc(var(--shift) * -1); }
+#app:is(.side-moving, .insp-moving) .stage > * { translate: calc(var(--shift) + var(--shift-r)); }
+#app:is(.side-moving, .insp-moving) .stage > .insp-reopen { translate: 0; }
+#app:is(.side-moving, .insp-moving) .om[data-edge="left"] { translate: var(--shift); }
+#app:is(.side-moving, .insp-moving) .om[data-edge="right"] { translate: calc(var(--shift) * -1); }
+
+/* Right inspector panel fold: GPU-composited slide without per-frame WebGL canvas resize. */
+@media (min-width: 901px) {
+  #app.insp-roomy:not([data-home]) { --insp-col: 0px; }
+  #app.insp-roomy:not([data-home]) .insp-resizer { display: none; }
+  #app.insp-roomy:not([data-home]) .tools {
+    position: fixed; top: 0; right: 0; width: var(--insp-cur); height: 56px; z-index: 7; will-change: transform;
+  }
+  #app.insp-roomy:not([data-home]) .inspector {
+    position: fixed; top: 56px; right: 0; bottom: 0; width: var(--insp-cur); z-index: 6; will-change: transform;
+  }
+  #app.insp-mini:not([data-home]) .tools,
+  #app.insp-mini:not([data-home]) .inspector {
+    transform: translateX(100%);
+    visibility: hidden;
+    pointer-events: none;
+  }
+  #app.insp-moving:not([data-home]) .tools,
+  #app.insp-moving:not([data-home]) .inspector {
+    transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0s;
+  }
+  #app.insp-moving.insp-mini:not([data-home]) .tools,
+  #app.insp-moving.insp-mini:not([data-home]) .inspector {
+    transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0.36s;
+  }
+  #app.insp-moving .stage { transition: --shift-r 0.36s cubic-bezier(0.22, 1, 0.36, 1); }
+  #app.insp-still .tools, #app.insp-still .inspector, #app.insp-still .stage { transition: none !important; }
+}
+.insp-reopen {
+  position: absolute; top: 12px; right: 12px; z-index: 6;
+  background: var(--panel); border-color: var(--line); box-shadow: var(--shadow);
+  opacity: 0; pointer-events: none; transform: translateX(10px);
+  transition: opacity 0.2s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.14s ease;
+}
+#app.insp-mini:not([data-home], .presenting, .ui-hidden) .insp-reopen {
+  opacity: 1; pointer-events: auto; transform: translateX(0);
+}
+@media (max-width: 900px) {
+  .insp-toggle, .insp-reopen { display: none !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #app.insp-moving .tools, #app.insp-moving .inspector, #app.insp-moving .stage, .insp-reopen { transition: none !important; }
+}
 
 .pane.films { padding: 14px; gap: 14px; }
 .pane.films > * { flex: none; }
@@ -313,13 +364,12 @@ svg { flex: none; }
 .tree .row[aria-level="1"] .nm, .tree .row[aria-level="2"] .nm { font-weight: 600; }
 .tree .row.dim .nm { color: var(--muted); }
 .tree .row.dim .dot { opacity: 0.4; }
-/* what a search found, and the branches on the way to it */
+/* what a search found, and the parts of it */
 .tree-found { margin: 0; padding: 6px 14px 2px; font-size: 12.5px; color: var(--muted); }
-.tree.finding { --indent: 10px; }
+.tree.finding .row:not(.sel) .nm { font-weight: 400; }
+.tree.finding .row.hit:not(.sel) .nm { font-weight: 500; }
+.tree.finding .row.hit[aria-level="1"] .nm { font-weight: 600; }
 .tree .row.hit :is(.nm, .alt) { white-space: normal; overflow-wrap: anywhere; } /* what was found is read in full */
-.tree .row.way .nm { color: var(--muted); font-weight: 400; }
-.tree .row.way .dot, .tree .row.way .cnt { opacity: 0.55; }
-.tree .row.hit .nm { font-weight: 500; }
 .tree .row.other .alt { display: block; }
 .tree mark { padding: 0 1px; margin: 0 -1px; border-radius: 3px; background: color-mix(in srgb, var(--film) 22%, transparent); color: inherit; }
 .tree .cnt {

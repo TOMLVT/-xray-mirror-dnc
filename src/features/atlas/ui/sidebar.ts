@@ -3,7 +3,7 @@
 import { $, $$ } from "../app/dom";
 import { openFilms, setMode } from "../app/modes";
 import { isNarrow, state, tr } from "../app/state";
-import { MINI_KEY, PAGE_KEY, store, tabStore } from "../app/storage";
+import { INSP_MINI_KEY, MINI_KEY, PAGE_KEY, store, tabStore } from "../app/storage";
 import type { AtlasKey } from "../i18n";
 import { goHome } from "../practice/controller";
 import { renderShelf } from "../board/shelf";
@@ -73,12 +73,73 @@ export const isSideMini = (): boolean => sideMini;
 /** Counts the moves, so one that was overtaken by the next does not settle the layout. */
 let sideMove = 0;
 
+/** The right inspector panel is slid shut (desktop only). */
+let inspMini = false;
+export const isInspMini = (): boolean => inspMini;
+let inspMove = 0;
+
 export function nameSideToggle(): void {
   const btn = $("#sideToggle");
   btn.title = tr(sideMini ? "side.expand" : "side.collapse");
   btn.setAttribute("aria-label", btn.title);
   btn.setAttribute("aria-expanded", String(!sideMini));
   for (const b of $$(".side-item")) b.title = tr(TITLES[b.dataset.tab!]);
+  nameInspToggle();
+}
+
+export function nameInspToggle(): void {
+  const toggle = document.querySelector<HTMLButtonElement>("#inspToggle");
+  const reopen = document.querySelector<HTMLButtonElement>("#inspReopen");
+  if (toggle) {
+    toggle.title = tr(inspMini ? "insp.expand" : "insp.collapse");
+    toggle.setAttribute("aria-label", toggle.title);
+    toggle.setAttribute("aria-expanded", String(!inspMini));
+  }
+  if (reopen) {
+    reopen.title = tr("insp.expand");
+    reopen.setAttribute("aria-label", reopen.title);
+    reopen.setAttribute("aria-expanded", String(!inspMini));
+  }
+}
+
+/**
+ * Slide the right inspector panel closed or open. Uses the same zero-lag pattern as `setSideMini`:
+ * the WebGL canvas resizes once (before closing, or after opening), while the panel itself slides
+ * on the GPU with `transform: translateX`.
+ */
+export function setInspMini(mini: boolean, animate = true): void {
+  if (mini === inspMini) return;
+  inspMini = mini;
+  const move = ++inspMove;
+  const app = $("#app");
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+  const settle = (roomy: boolean, moving: boolean): void => {
+    app.classList.add("insp-still");
+    app.classList.toggle("insp-roomy", roomy);
+    app.classList.toggle("insp-moving", moving);
+    state.renderer.renderNow();
+    void getComputedStyle($("#stage")).getPropertyValue("--shift-r");
+    void getComputedStyle($("#inspector")).transform;
+    app.classList.remove("insp-still");
+  };
+  if (!animate || reduced) {
+    app.classList.toggle("insp-mini", mini);
+    settle(mini, false);
+  } else {
+    if (mini && !app.classList.contains("insp-roomy")) settle(true, true);
+    app.classList.add("insp-moving");
+    app.classList.toggle("insp-mini", mini);
+    const moves = [...$("#inspector").getAnimations(), ...$("#stage").getAnimations()];
+    void Promise.allSettled(moves.map((a) => a.finished)).then(() => {
+      if (move === inspMove) settle(inspMini, false);
+    });
+  }
+  nameInspToggle();
+}
+
+export function toggleInspMini(): void {
+  setInspMini(!inspMini);
+  store.set(INSP_MINI_KEY, inspMini ? "1" : "");
 }
 
 /**

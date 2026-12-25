@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  align, type Board, boardOk, distribute, fitView, freePlace, meets, moveBeside, newBoard, normalDegrees, type OrganItem, pullFactor, type Rect, reorder, snap, spin, tidy, turnedBox, zoomAt,
+  align, type Board, boardOk, cardFor, cardRect, fitOnCard, type FrameItem, frameBox, pullBox, setFrameBox, tops, withMembers, distribute, fitView, freePlace, meets, moveBeside, newBoard, normalDegrees, type OrganItem, pullFactor, type Rect, reorder, snap, spin, tidy, turnedBox, zoomAt,
 } from "../../src/features/atlas/board/model";
 import { boxFrom, drawnAt, outline, placeOn, sightThrough } from "../../src/features/atlas/board/shape";
 import type { Atlas } from "../../src/features/atlas/data/model";
@@ -118,6 +118,53 @@ describe("a structure on a board", () => {
   });
 });
 
+describe("the card a structure lies on", () => {
+  const box: Rect = { l: -39, t: -120, r: 39, b: 120 };
+
+  it("leaves room round it, and is never too narrow", () => {
+    expect(cardFor(box)).toEqual([116, 276]);
+    expect(cardFor(box, 2)).toEqual([232, 312]);
+    expect(cardRect(box, [116, 276])).toEqual({ l: -58, t: -138, r: 58, b: 138 });
+  });
+
+  it("grows with a structure turned to a longer side, which shrinks when the card is pulled in", () => {
+    const wide = cardRect({ l: -100, t: -20, r: 100, b: 20 }, [116, 276]);
+    expect(wide.r - wide.l).toBeCloseTo(212);
+    expect(fitOnCard(box, 300, 300)).toBe(1);
+    expect(fitOnCard(box, 300, 134.4)).toBeCloseTo(0.5);
+  });
+});
+
+describe("frames on a board", () => {
+  const frame = (over: Partial<FrameItem> = {}): FrameItem => ({
+    id: "f", name: "Khung 1", x: 0, y: 0, roll: 0, alpha: 1, color: null, hidden: false, locked: false, kind: "frame", w: 200, h: 100, ...over,
+  });
+
+  it("take what is in them along, once", () => {
+    const [f, a, b] = [frame(), organ({ id: "a", frame: "f" }), organ({ id: "b" })];
+    expect(withMembers([f, a, b], [f])).toEqual([f, a]);
+    expect(withMembers([f, a, b], [f, a])).toEqual([f, a]);
+    expect(tops([f, a, b])).toEqual([f, b]);
+    expect(tops([a, b])).toEqual([a, b]);
+  });
+
+  it("are pulled by an edge or a corner, down to the least", () => {
+    const r = frameBox(frame());
+    expect(pullBox(r, "e", 40, 99, false, 60)).toEqual({ l: -100, t: -50, r: 140, b: 50 });
+    expect(pullBox(r, "nw", 500, -10, false, 60)).toEqual({ l: 40, t: -60, r: 100, b: 50 });
+    expect(pullBox(r, "s", 0, 20, true, 60)).toEqual({ l: -100, t: -70, r: 100, b: 70 });
+    const f = frame();
+    setFrameBox(f, { l: 0, t: 0, r: 50, b: 80 });
+    expect([f.x, f.y, f.w, f.h]).toEqual([25, 40, 50, 80]);
+  });
+
+  it("are checked when a file is read", () => {
+    expect(boardOk({ ...newBoard(), items: [frame(), organ({ frame: "f" })] })).toBe(true);
+    expect(boardOk({ ...newBoard(), items: [{ ...frame(), w: 0 }] })).toBe(false);
+    expect(boardOk({ ...newBoard(), items: [{ ...organ(), frame: 3 }] })).toBe(false);
+  });
+});
+
 describe("a board in a practice file", () => {
   const file = () => newFile("me", "Bài giảng", "bp3d43-lite", "Trang 1", 1, true);
 
@@ -126,9 +173,10 @@ describe("a board in a practice file", () => {
     const b = activePage(f).board!;
     b.items.push(organ(), { ...organ({ id: "t" }), kind: "text", text: "Tuần hoàn", size: 32 } as never);
     expect(parseFile(JSON.parse(JSON.stringify(f)))).not.toBeNull();
-    for (const bad of [{ x: NaN }, { scale: 0 }, { color: [2, 0, 0] }, { kind: "film" }, { concept: 7 }]) {
+    for (const bad of [{ x: NaN }, { scale: 0 }, { color: [2, 0, 0] }, { kind: "film" }, { concept: 7 }, { card: [10] }, { card: [0, 5] }]) {
       expect(boardOk({ ...b, items: [{ ...organ(), ...bad }] })).toBe(false);
     }
+    expect(boardOk({ ...b, items: [organ({ card: [116, 276] })] })).toBe(true);
     expect(boardOk({ ...b, view: { x: 0, y: 0, zoom: 0 } })).toBe(false);
   });
 

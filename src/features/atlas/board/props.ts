@@ -5,16 +5,17 @@ import { state, tr } from "../app/state";
 import type { Rgb } from "../data/model";
 import { findReference, loadReference, referenceText } from "../data/reference";
 import { icon, type IconName } from "../practice/icons";
-import { bodySection, exportSection, lookSection, marksSections, section } from "../practice/props";
+import { bodySection, lookSection, section } from "../practice/props";
 import { otherName } from "../ui/names";
 import {
-  alignPicked, board, boxOfAll, commit, distributePicked, duplicatePicked, faceTo, grow, hideItems, itemColor, itemCss, itemName, items, localBox, lockItems, orderPicked, pick, partsOf,
+  alignPicked, board, boxOfAll, cardPicked, commit, distributePicked, duplicatePicked, faceTo, grow, hideItems, itemColor, itemCss, itemName, items, localBox, lockItems, orderPicked, pick, partsOf,
   pickedItems, pickedOrgans, removeItems, sameScale, setTurning, shape, takeApart, tidyPicked,
 } from "./board";
+import { tidyBoardFrame, unframePicked } from "./frames";
 import { backToBoard, bodyPicture, organsForBody } from "./inBody";
 import { showNames } from "./menu";
 import type { AlignTo, BoardItem, OrganItem, TextItem } from "./model";
-import { BOARD_TEXT_MAX, normalDegrees } from "./model";
+import { BOARD_TEXT_MAX, membersOf, normalDegrees, tops, withMembers } from "./model";
 import { boxFrom } from "./shape";
 
 /** Brings the figures of the panel in line while something is dragged. */
@@ -145,14 +146,12 @@ function pageSections(): HTMLElement[] {
   names.addEventListener("change", () => showNames(names.checked));
   const organs = items().filter((i) => i.kind === "organ").length;
   return [
-    section(tr("board.page"), null, [
+    el("section", { class: "prop" }, [
       el("label", { class: "check names-check" }, [names, el("span", { text: tr("board.names") })]),
-      organs > 1 ? el("div", { class: "btn-pair" }, [button("scale", tr("board.sameScale"), () => sameScale(items())), button("tidy", tr("board.tidy"), () => tidyPicked(items().filter((i) => !i.locked && !i.hidden)))]) : null,
+      organs > 1 ? el("div", { class: "btn-pair" }, [button("tidy", tr("board.tidy"), () => tidyPicked(items().filter((i) => !i.locked && !i.hidden)))]) : null,
     ]),
     lookSection(),
     bodySection(),
-    ...marksSections(tr("board.notesNone"), tr("board.labelsNone")),
-    exportSection(),
   ];
 }
 
@@ -191,6 +190,9 @@ function pickedSections(picked: BoardItem[]): HTMLElement[] {
   const one = picked.length === 1 ? picked[0] : null;
   const organ = one?.kind === "organ" ? one : null;
   const text = one?.kind === "text" ? one : null;
+  const frame = one?.kind === "frame" ? one : null;
+  const frames = picked.some((i) => i.kind === "frame");
+  const along = (): BoardItem[] => withMembers(items(), movable());
   const box = (): NonNullable<ReturnType<typeof boxOfAll>> => boxOfAll(movable().length ? movable() : picked) ?? { l: 0, t: 0, r: 1, b: 1 };
   const size = (): { w: number; h: number } => {
     const b = one ? localBox(one) : box();
@@ -200,12 +202,18 @@ function pickedSections(picked: BoardItem[]): HTMLElement[] {
   const scaleTo = (k: number): void => {
     if (!(k > 0) || !Number.isFinite(k)) return;
     const { l, t } = box();
-    grow(movable().map((it) => ({ it, from: structuredClone(it) })), [l, t], k);
+    grow(along().map((it) => ({ it, from: structuredClone(it) })), [l, t], k);
     const now = box();
-    for (const i of movable()) [i.x, i.y] = [i.x + l - now.l, i.y + t - now.t];
+    for (const i of along()) [i.x, i.y] = [i.x + l - now.l, i.y + t - now.t];
   };
-  const move = (dx: number, dy: number): void => movable().forEach((i) => ([i.x, i.y] = [i.x + dx, i.y + dy]));
-  const many = movable().length > 1;
+  /** A frame is made wider or higher on its own, from its upper left corner. */
+  const setSize = (w: number, h: number): void => {
+    if (!frame) return;
+    const { l, t } = box();
+    [frame.w, frame.h, frame.x, frame.y] = [w, h, l + w / 2, t + h / 2];
+  };
+  const move = (dx: number, dy: number): void => along().forEach((i) => ([i.x, i.y] = [i.x + dx, i.y + dy]));
+  const many = tops(movable()).length > 1;
   const lines: [IconName, AlignTo][] = [["alLeft", "left"], ["alCenter", "center"], ["alRight", "right"], ["alTop", "top"], ["alMiddle", "middle"], ["alBottom", "bottom"]];
 
   const out = [headOf(picked)];
@@ -228,11 +236,11 @@ function pickedSections(picked: BoardItem[]): HTMLElement[] {
         field({ label: "Y", title: tr("board.y"), get: () => box().t, set: (v) => move(0, v - box().t), off }),
       ]),
       el("div", { class: "fld-row" }, [
-        field({ label: "W", title: tr("board.w"), get: () => size().w, set: (v) => scaleTo(v / size().w), min: 4, max: 50_000, off }),
-        field({ label: "H", title: tr("board.h"), get: () => size().h, set: (v) => scaleTo(v / size().h), min: 4, max: 50_000, off }),
+        field({ label: "W", title: tr("board.w"), get: () => size().w, set: (v) => (frame ? setSize(v, frame.h) : scaleTo(v / size().w)), min: 4, max: 50_000, off }),
+        field({ label: "H", title: tr("board.h"), get: () => size().h, set: (v) => (frame ? setSize(frame.w, v) : scaleTo(v / size().h)), min: 4, max: 50_000, off }),
       ]),
       el("div", { class: "fld-row" }, [
-        field({ label: "⟳", title: tr("board.roll"), unit: "°", get: () => same(picked, (i) => i.roll), set: (v) => movable().forEach((i) => (i.roll = normalDegrees(v))), off }),
+        field({ label: "⟳", title: tr("board.roll"), unit: "°", get: () => same(picked, (i) => i.roll), set: (v) => movable().forEach((i) => (i.roll = normalDegrees(v))), off: off || frames || organs.some((o) => o.card) }),
         tools([
           ["front", tr("board.front"), () => orderPicked("front")],
           ["behind", tr("board.back"), () => orderPicked("back")],
@@ -241,8 +249,25 @@ function pickedSections(picked: BoardItem[]): HTMLElement[] {
       ]),
     ]),
   );
-  if (organs.length) out.push(turnSection(organs, off));
-  out.push(lookOf(picked, off));
+  if (organs.length) {
+    const card = el("input", { type: "checkbox", class: "toggle" });
+    card.checked = organs.every((o) => o.card);
+    card.disabled = off;
+    card.addEventListener("change", () => {
+      cardPicked(card.checked);
+      showBoardProps();
+    });
+    out.at(-1)!.append(el("label", { class: "check names-check" }, [card, el("span", { text: tr("board.card") })]));
+    out.push(turnSection(organs, off));
+  }
+  if (frame) {
+    const inside = membersOf(items(), frame.id).length;
+    out.push(section(tr("frame.tool"), null, [
+      el("p", { class: "note", text: tr("frame.holds", { n: inside }) }),
+      el("div", { class: "btn-pair" }, [button("tidy", tr("frame.tidy"), () => tidyBoardFrame(frame)), button("frame", tr("frame.remove"), unframePicked)]),
+    ]));
+  }
+  if (!frames) out.push(lookOf(picked, off));
   if (organ) {
     const parts = partsOf(organ).length;
     out.push(section(tr("board.about"), null, [measured(organ), describe(organ), parts > 1 && !organ.locked ? button("apart", tr("board.takeApart"), () => takeApart(organ)) : null]));
@@ -261,6 +286,7 @@ function turnSection(organs: OrganItem[], off: boolean): HTMLElement {
   const one = organs.length === 1 && !off ? organs[0] : null;
   const turning = one && el("button", { type: "button", class: "btn", html: icon("view"), "aria-pressed": String(board.turning === one.id), onclick: () => setTurning(board.turning === one.id ? null : one.id) });
   turning?.append(tr("board.turn"));
+  if (organs.some((o) => o.card)) return section(tr("view.from"), null, [sides]); // a card shows one side, and is not turned
   return section(tr("view.from"), null, [
     sides,
     el("div", { class: "fld-row" }, [

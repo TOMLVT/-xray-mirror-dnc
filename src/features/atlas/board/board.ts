@@ -7,7 +7,7 @@ import { $, cssColor } from "../app/dom";
 import { catName, state, tr } from "../app/state";
 import { elementColor, type Rgb } from "../data/model";
 import { marksChanged, presenting } from "../practice/controller";
-import { newId, type Mark } from "../practice/model";
+import { freeName, newId, type Mark } from "../practice/model";
 import { pageMarks } from "../practice/marks";
 import { syncToolbar } from "../practice/workspace";
 import { toast, toastDone } from "../ui/toast";
@@ -16,9 +16,10 @@ import { planOf } from "../viewer/splitMode";
 import { clearInBody, paintInBody, syncBodyBar, syncInBody } from "./inBody";
 import { showPickedRows } from "./layers";
 import {
-  align, type AlignTo, type Board, type BoardItem, type BoardView, clampZoom, distribute, fitView, freePlace, MAX_ITEMS, moved, type OrderTo,
-  type OrganItem, type Pt, type Rect, reorder, spin, type TextItem, tidy, turnedBox, union, zoomAt,
+  align, type AlignTo, type Board, type BoardItem, type BoardView, cardFor, cardRect, clampZoom, frameBox, distribute, fitView, freePlace, MAX_ITEMS, moved, type OrderTo,
+  type OrganItem, type Pt, type Rect, reorder, spin, type TextItem, tidy, tops, turnedBox, union, withMembers, zoomAt,
 } from "./model";
+import { boardFrames, settle } from "./frames";
 import { drawOverlay, hideOverlay } from "./overlay";
 import { refreshBoardProps, showBoardProps } from "./props";
 import { boxFrom, drawnAt, facing, placeOn, type Shape, shapeOf, sightThrough } from "./shape";
@@ -81,6 +82,7 @@ export function suspendBoard(): void {
   board.hover = board.turning = null;
   delete $("#app").dataset.board;
   state.renderer.scene = null;
+  state.renderer.panels = [];
   hideOverlay();
   state.renderer.requestRender();
 }
@@ -129,6 +131,13 @@ export function layScene(): void {
     scene.push({ els: off ? s.els.filter((e) => !off.has(elements[e].k)) : s.els, ...drawnAt(s, it, board.data.view, w, h), alpha: it.alpha, color: it.color, tints: tints() });
   }
   state.renderer.scene = scene;
+  // The ground of the frames is part of the picture, under everything.
+  state.renderer.panels = board.data.items.flatMap((f) => {
+    if (f.kind !== "frame" || f.hidden) return [];
+    const r = frameBox(f);
+    const [x, y] = toStage([r.l, r.t]);
+    return [{ x, y, w: f.w * board.data!.view.zoom, h: f.h * board.data!.view.zoom }];
+  });
 }
 
 /** Something looks different: draw it. */
@@ -154,9 +163,11 @@ export const wordsFont = (px: number): string => `500 ${px}px ${getComputedStyle
 
 /** Its box before it is turned, measured from its own place. */
 export function localBox(it: BoardItem): Rect {
+  if (it.kind === "frame") return { l: -it.w / 2, t: -it.h / 2, r: it.w / 2, b: it.h / 2 };
   if (it.kind === "organ") {
     const s = shape(it);
-    return s ? boxFrom(s, it) : { l: -20, t: -20, r: 20, b: 20 };
+    const b = s ? boxFrom(s, it) : { l: -20, t: -20, r: 20, b: 20 };
+    return it.card ? cardRect(b, it.card) : b;
   }
   pen.font = wordsFont(100);
   const lines = (it.text || " ").split("\n");
@@ -206,7 +217,18 @@ export function under(clientX: number, clientY: number, slack = 4): { item: Boar
     if (x >= b.l && x <= b.r && y >= b.t && y <= b.b) return { item: it, mesh: -1 };
   }
   const hit = state.renderer.pickScene(clientX, clientY, slack);
-  return hit && { item: drawn[hit.item], mesh: hit.mesh };
+  // A card is there as a whole, also beside the structure on it, and over what lies under it.
+  const card = drawn.findLastIndex((it) => {
+    const b = it.card && boxOf(it);
+    return b && at[0] >= b.l && at[0] <= b.r && at[1] >= b.t && at[1] <= b.b;
+  });
+  if (card >= 0 && card > (hit?.item ?? -1)) return { item: drawn[card], mesh: -1 };
+  if (hit) return { item: drawn[hit.item], mesh: hit.mesh };
+  const frame = boardFrames().findLast((f) => {
+    const r = frameBox(f);
+    return !f.hidden && at[0] >= r.l && at[0] <= r.r && at[1] >= r.t && at[1] <= r.b;
+  });
+  return frame ? { item: frame, mesh: -1 } : null;
 }
 
 export function sight(it: OrganItem, clientX: number, clientY: number): ReturnType<typeof sightThrough> | null {
@@ -218,6 +240,7 @@ export function sight(it: OrganItem, clientX: number, clientY: number): ReturnTy
 export function itemName(it: BoardItem): string {
   if (it.name) return it.name;
   if (it.kind === "text") return it.text.replace(/\s+/g, " ").trim() || tr("board.text");
+  if (it.kind === "frame") return tr("frame.tool");
   return conceptName(it.concept);
 }
 export function conceptName(concept: string): string {
@@ -250,8 +273,8 @@ export function pick(ids: Iterable<string>): void {
   if (board.inBody) paintInBody();
   repaint();
 }
-/** Everything that is neither hidden nor locked. */
-export const pickAll = (): void => pick(items().filter((i) => !i.hidden && !i.locked).map((i) => i.id));
+/** Everything that is neither hidden nor locked; what is in a frame goes with it. */
+export const pickAll = (): void => pick(tops(items().filter((i) => !i.hidden && !i.locked)).map((i) => i.id));
 
 export function pickNext(by: 1 | -1): void {
   const list = items().filter((i) => !i.hidden && !i.locked);
@@ -338,7 +361,7 @@ export const fitPicked = (): void => fitBoard(board.picked.size ? pickedItems() 
 
 // ---- putting things down ----
 
-const room = (n = 1): boolean => {
+export const room = (n = 1): boolean => {
   if (items().length + n <= MAX_ITEMS) return true;
   toast(tr("board.full", { n: MAX_ITEMS }));
   return false;
@@ -358,16 +381,44 @@ export function makeOrgan(concept: string, size: number): OrganItem | null {
   return it;
 }
 
+/** On a card, or off it. A card is not turned. */
+export function setCard(it: OrganItem, on: boolean, k = 1): void {
+  const s = shape(it);
+  if (!on || !s) {
+    delete it.card;
+    return;
+  }
+  it.roll = 0;
+  it.card = cardFor(boxFrom(s, it), k);
+}
+export const cardPicked = (on: boolean): void => {
+  if (on) board.turning = null;
+  change(free().filter((i) => i.kind === "organ" && Boolean(i.card) !== on), (i) => setCard(i as OrganItem, on));
+};
+
 /** How large something put down is, in board units: easy to see at any zoom. */
 export const putSize = (): number => {
   const z = board.data?.view.zoom ?? 1;
   return z < 0.5 || z > 2 ? PUT_SIZE / z : PUT_SIZE;
 };
 
+/** A structure as it is put down on the board: on a card, as beside the body. */
+function organOnCard(concept: string, size: number): OrganItem | null {
+  const it = makeOrgan(concept, size);
+  if (it) setCard(it, true, size / PUT_SIZE);
+  return it;
+}
+/** How large its card will be on the screen. */
+export function cardLook(concept: string): { w: number; h: number } | null {
+  const it = board.on ? organOnCard(concept, putSize()) : null;
+  const z = board.data?.view.zoom ?? 1;
+  return it?.card ? { w: it.card[0] * z, h: it.card[1] * z } : null;
+}
+
 /** Put a structure on the board: with its box about a place, or where there is room near the middle of the picture. */
 export function addOrgan(concept: string, at: Pt | null = null): boolean {
   if (!board.data || !room()) return false;
-  const it = makeOrgan(concept, putSize());
+  const it = organOnCard(concept, putSize());
   if (!it) return false;
   const b = localBox(it);
   const v = board.data.view;
@@ -376,6 +427,7 @@ export function addOrgan(concept: string, at: Pt | null = null): boolean {
   it.x = x - (b.l + b.r) / 2;
   it.y = y - (b.t + b.b) / 2;
   board.data.items.push(it);
+  settle([it]);
   pick([it.id]);
   commit();
   if (!at) {
@@ -394,6 +446,7 @@ export function addText(at: Pt): TextItem | null {
   const it: TextItem = { ...base(...at), kind: "text", text: "", size: Math.round(z < 0.5 || z > 2 ? TEXT_SIZE / z : TEXT_SIZE) };
   board.busy = true;
   board.data.items.push(it);
+  settle([it]);
   pick([it.id]);
   return it;
 }
@@ -408,6 +461,7 @@ const change = (list: readonly BoardItem[], f: (it: BoardItem, n: number) => voi
 
 export function removeItems(ids: ReadonlySet<string> = new Set(free().map((i) => i.id))): void {
   if (!board.data || !ids.size) return;
+  ids = new Set(withMembers(items(), items().filter((i) => ids.has(i.id))).map((i) => i.id)); // a frame goes with what is in it
   board.data.items = board.data.items.filter((i) => !ids.has(i.id));
   const marks = pageMarks();
   for (let i = marks.length - 1; i >= 0; i--) if (marks[i].item && ids.has(marks[i].item!)) marks.splice(i, 1);
@@ -426,17 +480,27 @@ export const canPaste = (): boolean => clipboard !== null && clipboard.source ==
 
 const take = (list: readonly BoardItem[]): Copied => ({
   source: state.file!.source,
-  items: structuredClone([...list]),
-  marks: structuredClone(pageMarks().filter((m) => list.some((i) => i.id === m.item))),
+  items: structuredClone(withMembers(items(), list)),
+  marks: structuredClone(pageMarks().filter((m) => withMembers(items(), list).some((i) => i.id === m.item))),
 });
 
 /** Put copies down, this far from what they are copies of; they are picked. */
 function putCopies(from: Copied, dx: number, dy: number): boolean {
   if (!board.data || !from.items.length || !room(from.items.length)) return false;
   const ids = new Map(from.items.map((i) => [i.id, newId()]));
-  for (const i of from.items) board.data.items.push({ ...structuredClone(i), id: ids.get(i.id)!, x: i.x + dx, y: i.y + dy, locked: false });
+  const made = from.items.map((i): BoardItem => ({ ...structuredClone(i), id: ids.get(i.id)!, x: i.x + dx, y: i.y + dy, locked: false }));
+  const loose = made.filter((i) => i.frame === undefined || !ids.has(i.frame));
+  const names = boardFrames().map((f) => f.name);
+  for (const i of made) {
+    if (i.frame !== undefined && ids.has(i.frame)) i.frame = ids.get(i.frame);
+    if (i.kind === "frame") i.name = freeName(i.name, names);
+  }
+  const under = board.data.items.findLastIndex((i) => i.kind === "frame") + 1;
+  board.data.items.splice(under, 0, ...made.filter((i) => i.kind === "frame"));
+  board.data.items.push(...made.filter((i) => i.kind !== "frame"));
+  settle(loose);
   for (const m of from.marks) pageMarks().push({ ...structuredClone(m), id: newId(), item: ids.get(m.item!) });
-  pick(ids.values());
+  pick(loose.map((i) => i.id));
   return true;
 }
 
@@ -449,7 +513,7 @@ export function copyPicked(cut = false): void {
 /** Put a single structure from the 3D model view onto the board clipboard so Ctrl+V works on a blank board too. */
 export function copyConceptToBoard(concept: string): void {
   if (!state.file) return;
-  const it = makeOrgan(concept, PUT_SIZE);
+  const it = organOnCard(concept, PUT_SIZE);
   if (!it) return;
   clipboard = { source: state.file.source, items: [it], marks: [] };
   pasted = 0;
@@ -472,28 +536,36 @@ export function orderPicked(to: OrderTo): void {
   commit();
 }
 
-export const hideItems = (list: readonly BoardItem[], on = list.some((i) => !i.hidden)): void => change(list, (i) => (i.hidden = on));
-export const lockItems = (list: readonly BoardItem[], on = list.some((i) => !i.locked)): void => change(list, (i) => (i.locked = on));
+export const hideItems = (list: readonly BoardItem[], on = list.some((i) => !i.hidden)): void => change(withMembers(items(), list), (i) => (i.hidden = on));
+export const lockItems = (list: readonly BoardItem[], on = list.some((i) => !i.locked)): void => change(withMembers(items(), list), (i) => (i.locked = on));
 export const renameItem = (it: BoardItem, name: string): void => {
   const clean = name.replace(/\s+/g, " ").trim().slice(0, 200);
   change([it], (i) => (i.name = clean === itemName({ ...it, name: "" }) ? "" : clean));
 };
 
-export const nudge = (dx: number, dy: number): void => change(free(), (i) => {
-  i.x += dx;
-  i.y += dy;
-});
+/** Move things; a frame takes along what is in it. */
+export function shiftItems(list: readonly BoardItem[], dx: number, dy: number): void {
+  for (const i of withMembers(items(), list)) {
+    i.x += dx;
+    i.y += dy;
+  }
+}
+/** What is moved on its own: not what goes along with its frame. */
+const freeTops = (): BoardItem[] => tops(free());
+export const nudge = (dx: number, dy: number): void => {
+  if (!freeTops().length) return;
+  shiftItems(freeTops(), dx, dy);
+  commit();
+};
 
 function shift(by: Pt[], list: readonly BoardItem[]): void {
-  change(list, (i, n) => {
-    i.x += by[n][0];
-    i.y += by[n][1];
-  });
+  change(list, (i, n) => shiftItems([i], ...by[n]));
 }
-export const alignPicked = (to: AlignTo): void => shift(align(free().map(boxOf), to), free());
-export const distributePicked = (axis: "x" | "y"): void => shift(distribute(free().map(boxOf), axis), free());
+export const alignPicked = (to: AlignTo): void => shift(align(freeTops().map(boxOf), to), freeTops());
+export const distributePicked = (axis: "x" | "y"): void => shift(distribute(freeTops().map(boxOf), axis), freeTops());
 /** In rows and columns: from left to right, then down, as they lie now. */
-export function tidyPicked(list: readonly BoardItem[] = free()): void {
+export function tidyPicked(some: readonly BoardItem[] = free()): void {
+  const list = tops(some);
   const b = new Map(list.map((i) => [i, boxOf(i)]));
   const row = Math.max(1, ...[...b.values()].map((r) => r.b - r.t)) / 2;
   const mid = (i: BoardItem): number => Math.round((b.get(i)!.t + b.get(i)!.b) / 2 / row);
@@ -515,7 +587,11 @@ export function sameScale(list: readonly BoardItem[] = free()): void {
   if (organs.length < 2) return;
   const metres = (o: OrganItem): number => shape(o)?.reach ?? 0;
   const { scale } = organs.reduce((a, o) => (metres(o) > metres(a) ? o : a));
-  change(organs, (o) => ((o as OrganItem).scale = scale));
+  change(organs, (i) => {
+    const o = i as OrganItem;
+    if (o.card) o.card = [(o.card[0] * scale) / o.scale, (o.card[1] * scale) / o.scale];
+    o.scale = scale;
+  });
 }
 
 /** Scale things about a place. */
@@ -523,8 +599,12 @@ export function grow(list: readonly { it: BoardItem; from: BoardItem }[], about:
   for (const { it, from } of list) {
     it.x = about[0] + (from.x - about[0]) * k;
     it.y = about[1] + (from.y - about[1]) * k;
-    if (it.kind === "organ" && from.kind === "organ") it.scale = from.scale * k;
+    if (it.kind === "organ" && from.kind === "organ") {
+      it.scale = from.scale * k;
+      if (from.card) it.card = [from.card[0] * k, from.card[1] * k];
+    }
     else if (it.kind === "text" && from.kind === "text") it.size = from.size * k;
+    else if (it.kind === "frame" && from.kind === "frame") [it.w, it.h] = [from.w * k, from.h * k];
   }
 }
 
@@ -583,6 +663,7 @@ export function takeApart(it: OrganItem): void {
     const meshes = p.els.map((e) => a.elements[e].k).filter((k) => !it.off?.includes(k));
     const o: OrganItem = { ...structuredClone(it), id: newId(), name: p.concept ? "" : p.name, concept: p.concept ?? it.concept, meshes };
     delete o.off;
+    delete o.card; // together they still are the whole
     const c = shape(o)?.center ?? s.center;
     [o.x, o.y] = placeOn(s, it, c);
     return { o, near: c[0] * back[0] + c[1] * back[1] + c[2] * back[2] };

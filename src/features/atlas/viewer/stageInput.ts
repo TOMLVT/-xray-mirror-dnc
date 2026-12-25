@@ -1,6 +1,6 @@
 /** Mouse, touch and pen on the 3D view. */
 
-import { $ } from "../app/dom";
+import { $, noMenu } from "../app/dom";
 import { state, tr } from "../app/state";
 import { board } from "../board/board";
 import { frameInBody } from "../board/inBody";
@@ -360,12 +360,6 @@ export function bindStage(): void {
       } else select(state.atlas.conceptOf(i));
     }
     drag = null;
-  };
-  /** Some systems open the browser's menu when the right button is let go, over whatever is there by then. */
-  const noMenu = (): void => {
-    const stop = (e: Event): void => e.preventDefault();
-    window.addEventListener("contextmenu", stop, true);
-    window.setTimeout(() => window.removeEventListener("contextmenu", stop, true), 100);
   };
   // Escape gives up the frame being drawn, and does nothing else.
   window.addEventListener("keydown", (e) => {

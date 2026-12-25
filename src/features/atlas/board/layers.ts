@@ -7,10 +7,12 @@ import { markText, pageMarks, showMark } from "../practice/marks";
 import { inlineEdit } from "../ui/inlineEdit";
 import { board, commit, hideItems, itemColor, itemName, items, lockItems, meshColor, partOn, partsOf, pick, renameItem, repaint, togglePart } from "./board";
 import { boardMenu } from "./menu";
-import { type BoardItem, moveBeside } from "./model";
+import { type BoardItem, membersOf, moveBeside, tops } from "./model";
 
 /** Things whose parts are listed under them. */
 const open = new Set<string>();
+/** Frames whose contents are not listed. */
+const closed = new Set<string>();
 /** Where a range picked with Shift starts. */
 let anchor: string | null = null;
 
@@ -21,10 +23,16 @@ export function boardLayers(pane: HTMLElement): void {
     return;
   }
   const ul = el("ul", { class: "file-layers board-layers", role: "listbox", "aria-multiselectable": "true", "aria-label": tr("tab.layers") });
-  for (const it of list) {
-    ul.appendChild(row(it));
-    if (open.has(it.id)) ul.append(...under(it));
-  }
+  const add = (it: BoardItem, inside: string | null): void => {
+    const rows = [row(it), ...(open.has(it.id) ? under(it) : [])];
+    if (inside) {
+      for (const r of rows) r.dataset.in = inside;
+      if (closed.has(inside)) for (const r of rows) r.hidden = true;
+    }
+    ul.append(...rows);
+    if (it.kind === "frame") for (const m of list) if (m.frame === it.id) add(m, it.id);
+  };
+  for (const it of tops(list)) add(it, null);
   pane.appendChild(ul);
   showPickedRows();
 }
@@ -39,18 +47,29 @@ const small = (ic: "eye" | "eyeOff" | "lock" | "unlock", label: string, on: bool
 };
 
 function row(it: BoardItem): HTMLElement {
-  const deep = it.kind === "organ" && (pageMarks().some((m) => m.item === it.id) || partsOf(it).length > 1);
-  const caret = el("button", { type: "button", class: "layer-caret", "aria-expanded": String(open.has(it.id)), "aria-label": tr("board.parts"), html: deep ? icon("next") : "" });
+  const deep = it.kind === "frame" ? membersOf(items(), it.id).length > 0 : it.kind === "organ" && (pageMarks().some((m) => m.item === it.id) || partsOf(it).length > 1);
+  const isOpen = (): boolean => (it.kind === "frame" ? !closed.has(it.id) : open.has(it.id));
+  const caret = el("button", { type: "button", class: "layer-caret", "aria-expanded": String(isOpen()), "aria-label": tr("board.parts"), html: deep ? icon("next") : "" });
   caret.disabled = !deep;
   caret.addEventListener("click", (e) => {
     e.stopPropagation();
-    if (!open.delete(it.id)) open.add(it.id);
     const old = caret.closest("li")!;
+    if (it.kind === "frame") {
+      if (!closed.delete(it.id)) closed.add(it.id);
+      for (const r of $$(`#practicePane [data-in="${it.id}"]`)) r.hidden = closed.has(it.id);
+      caret.setAttribute("aria-expanded", String(isOpen()));
+      return;
+    }
+    if (!open.delete(it.id)) open.add(it.id);
     while (old.nextElementSibling?.classList.contains("sub")) old.nextElementSibling.remove();
-    if (open.has(it.id)) old.after(...under(it));
+    if (open.has(it.id)) {
+      const parts = under(it);
+      if (old.dataset.in) for (const r of parts) r.dataset.in = old.dataset.in;
+      old.after(...parts);
+    }
     caret.setAttribute("aria-expanded", String(open.has(it.id)));
   });
-  const mark = it.kind === "text" ? el("i", { class: "layer-ic", html: icon("text") }) : el("i", { class: "swatch" });
+  const mark = it.kind !== "organ" ? el("i", { class: "layer-ic", html: icon(it.kind) }) : el("i", { class: "swatch" });
   if (it.kind === "organ") mark.style.background = cssColor(itemColor(it));
   const name = el("span", { text: itemName(it) });
   const li = el("li", { "data-item-row": it.id, role: "option", tabindex: "0", draggable: "true", class: it.hidden ? "off" : "", title: itemName(it) }, [
@@ -76,12 +95,12 @@ function row(it: BoardItem): HTMLElement {
     if (e.key === "Enter" || e.key === " ") pickRow(it.id, e);
     else if (e.key === "F2") rename();
     else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      const all = $$("#practicePane [data-item-row]");
+      const all = $$("#practicePane [data-item-row]:not([hidden])");
       const to = all[all.indexOf(li) + (e.key === "ArrowDown" ? 1 : -1)];
       to?.focus();
       if (to) pick([to.dataset.itemRow!]);
-    } else if (e.key === "ArrowRight" && !open.has(it.id) && deep) caret.click();
-    else if (e.key === "ArrowLeft" && open.has(it.id)) caret.click();
+    } else if (e.key === "ArrowRight" && !isOpen() && deep) caret.click();
+    else if (e.key === "ArrowLeft" && isOpen() && deep) caret.click();
     else return;
     e.preventDefault();
     e.stopPropagation();

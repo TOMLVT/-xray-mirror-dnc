@@ -252,6 +252,26 @@ describe("cutting the tree down to a search", () => {
     }
   });
 
+  it("starts at what was asked for, not at the groups above it", () => {
+    for (const kind of ["partof", "isa"] as const) {
+      for (const q of ["tụy", "tim", "gan", "pancreas", "xương đùi"]) {
+        const all = atlas.filter(q);
+        const { tops, ways } = atlas.outline(all, q, kind);
+        expect(tops[0]).toBe(all[0]);
+        expect(tops.every((ci) => all.includes(ci))).toBe(true);
+        // Everything found is reached from the top, through branches that are open.
+        const seen = new Set<number>();
+        const walk = (ci: number): void => {
+          if (seen.has(ci)) return;
+          seen.add(ci);
+          if (ways.has(ci)) atlas.children(ci, kind).forEach(walk);
+        };
+        tops.forEach(walk);
+        expect(all.filter((ci) => !seen.has(ci))).toEqual([]);
+      }
+    }
+  });
+
   it("says where in a name the words are", () => {
     expect(foundIn("Động mạch tụy lớn", "tụy")).toEqual([[10, 13]]);
     expect(foundIn("Động mạch đùi", "dong mach")).toEqual([[0, 4], [5, 9]]);

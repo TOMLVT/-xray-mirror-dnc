@@ -9,12 +9,15 @@
 #app[data-paper] .tree .row.dim .nm { color: inherit; } /* what is hidden in the body is still there to be taken */
 #app[data-paper] .tree .row.dim .dot { opacity: 1; }
 #app[data-board] .marks { z-index: 2; }
-.board-layer.over { cursor: default; }
-.board-layer.dragging { cursor: grabbing; }
+[data-tool="select"] .board-layer { cursor: grab; } [data-tool="select"] .board-layer.over { cursor: move; } [data-tool="select"] .board-layer.over-frame { cursor: default; }
+[data-tool="select"] .board-layer.dragging { cursor: grabbing; }
 [data-tool="hand"] .board-layer { cursor: grab; } [data-tool="hand"] .board-layer.dragging { cursor: grabbing; }
-[data-tool="label"] .board-layer { cursor: text; } [data-tool="note"] .board-layer { cursor: crosshair; }
+[data-tool="label"] .board-layer { cursor: text; } [data-tool="note"] .board-layer { cursor: crosshair; } [data-tool="frame"] .board-layer { cursor: crosshair; }
+.bd-cards .stage-frame.hover { border-color: color-mix(in srgb, var(--film) 55%, transparent); } .bd-cards .stage-frame.hover .stage-frame-head { color: var(--film); }
 .board-layer > * , .bd-outs > div, .bd-guides i, .bd-name, .bd-text { position: absolute; }
-.bd-words, .bd-guides, .bd-outs { inset: 0; pointer-events: none; }
+.bd-cards, .bd-words, .bd-guides, .bd-outs { inset: 0; pointer-events: none; }
+.bd-cards { isolation: isolate; } /* the cards lie over each other as the structures do */
+.bd-frame:not(.one-card) .bd-edge, .bd-frame.card :is(.bd-spin, .bd-orbit) { display: none; }
 
 .bd-name { transform: translate(-50%, -100%); padding: 0 8px 7px; pointer-events: auto; color: color-mix(in srgb, var(--bd-ink) 68%, transparent); font-size: 13px; font-weight: 500; line-height: 20px; text-align: center; }
 .bd-name span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -44,12 +47,13 @@
 .bd-guides i { border: 0 dashed var(--film); } .bd-guides .x { border-left-width: 1px; } .bd-guides .y { border-top-width: 1px; }
 @media (pointer: coarse) { .bd-grip { width: 14px; height: 14px; margin: -7px; border-radius: 3px; } .bd-grip::after { inset: -12px; } .bd-orbit { width: 36px; height: 36px; margin-top: -18px; right: -50px; } }
 
-.bd-empty { left: 50%; top: 50%; width: min(300px, calc(100% - 32px)); transform: translate(-50%, -60%); text-align: center; pointer-events: none; color: var(--bd-ink); }
-.bd-empty b { font-size: 16px; font-weight: 500; }
-.bd-empty p { margin: 6px 0 16px; opacity: 0.68; }
-.bd-empty button { pointer-events: auto; font-weight: 500; }
+.bd-empty { left: 50%; top: 50%; width: min(300px, calc(100% - 32px)); transform: translate(-50%, -50%); text-align: center; pointer-events: none; color: var(--bd-ink); display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.bd-empty-ic { display: grid; place-items: center; width: 42px; height: 42px; opacity: 0.36; }
+.bd-empty-ic svg { width: 32px; height: 32px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.bd-empty p { margin: 0; opacity: 0.68; line-height: 1.5; }
 .stage::after { content: ""; position: absolute; inset: 0; z-index: 3; border: 2px solid var(--film); opacity: 0; pointer-events: none; transition: opacity 0.12s; }
 .stage.taking::after { opacity: 1; }
+.stage.taking .bd-empty { visibility: hidden; } /* not under what is being dragged in */
 
 /* ---------- the list of what lies on it ---------- */
 .page-list .page-ic { flex: none; width: 16px; height: 16px; margin-right: 8px; color: var(--muted); }
@@ -59,6 +63,7 @@
 .board-layers li:not(.sub) { border: 1px solid transparent; }
 .board-layers .layer-name { padding-left: 2px; }
 .board-layers .sub .layer-name { padding-left: 46px; }
+.board-layers [data-in] { padding-left: 18px; }
 .board-layers li.sel, .board-layers li.sel:hover { background: color-mix(in srgb, var(--film) 15%, var(--panel)); }
 
 .layer-caret { flex: none; width: 20px; height: 100%; display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--muted); }
@@ -104,6 +109,7 @@
 .prop textarea { display: block; width: 100%; padding: 7px 9px; border: 1px solid transparent; border-radius: 6px; outline: none; resize: vertical; background: var(--panel-2); color: var(--bone); font: 13.5px/1.45 var(--sans); }
 .prop textarea:focus { border-color: var(--film); }
 .prop .names-check { margin-top: 4px; }
+.prop .fld-row + .names-check { margin-top: 12px; }
 .about-text { margin: 8px 0 0; font-size: 13.5px; line-height: 1.5; cursor: pointer; }
 .about-text:not(.all) { display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
 .about-text + .btn, .prop .note + .btn { margin-top: 12px; }
@@ -154,6 +160,7 @@ dialog.new-file { width: min(620px, 94vw); padding: 20px; border-radius: 16px; }
 
 /* ---------- in the body ---------- */
 .bp-bar.body-bar { position: absolute; z-index: 4; top: 12px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); box-shadow: none; }
+#app:not([data-inbody]) .bp-bar.body-bar { top: auto; bottom: 14px; }
 .body-bar[hidden], #app:is([data-home], [data-film], [data-catalog]) .body-bar, #app.presenting:not([data-inbody]) .body-bar { display: none; }
 .body-bar b { padding-left: 10px; font-size: 14px; }
 .body-bar .seg button { white-space: nowrap; }

@@ -2,7 +2,7 @@
    dark, like the film look underneath it; the panel follows the app's theme. */
 
 /* The picture gets the room of the sidebar's page while the films are open; the rail of icons leads back out. */
-#app[data-film] { --side-col: var(--side-mini); grid-template-columns: var(--side-col) minmax(0, 1fr) var(--insp-w, 400px); }
+#app[data-film] { --side-col: var(--side-mini); --insp-cur: var(--insp-w, 400px); grid-template-columns: var(--side-col) minmax(0, 1fr) var(--insp-col); }
 #app[data-film] .sidebar, #app[data-film] .top-left { width: var(--side-mini); }
 #app[data-film] .side-resizer, #app[data-film] .stage-nav, #app[data-film] #btnPanels, #app[data-film] #btnInfo { display: none; }
 @media (max-width: 900px) { #app[data-film] .sidebar { display: none; } #app[data-film] .top-left { width: auto; } }

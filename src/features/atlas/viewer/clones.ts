@@ -71,7 +71,7 @@ const PAD_PX = 18;
 const CARD_PX = 116;
 const MAX_CARD_PX = 960;
 
-const INSPECT_SVG =
+export const INSPECT_SVG =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>';
 let cardsLayer: HTMLDivElement | null = null;
 const cardDoms = new Map<string, CloneCardDom>();
@@ -108,17 +108,22 @@ function getDetailPopup(): SplitDetailPopup {
 
 /** Open the interactive 3D detail popup for a pasted clone card. */
 export function inspectClone(id: string): void {
+  const c = stageClones().find((x) => x.id === id);
+  if (c) inspectStructure(id, c.concept);
+}
+/** The same for a card on a board, which may show only some of the meshes. */
+export function inspectStructure(id: string, concept: string, some?: number[]): void {
   const a = state.atlas;
   const g = state.loaded?.geometry;
-  const c = stageClones().find((x) => x.id === id);
-  if (!a || !g || !c) return;
-  const ci = a.findById(c.concept);
-  if (ci < 0 || !a.concepts[ci].el.length) return;
-  const els = a.concepts[ci].el;
+  if (!a || !g) return;
+  const ci = a.findById(concept);
+  if (ci < 0) return;
+  const els = some ?? a.concepts[ci].el;
+  if (!els.length) return;
   const plan: Plan = {
     ci,
     order: "depth",
-    layers: [{ id: c.id, label: { concept: ci }, note: null, els, color: elementColor(a, els[0]) }],
+    layers: [{ id, label: { concept: ci }, note: null, els, color: elementColor(a, els[0]) }],
     links: [],
     sources: [],
     strays: [],
@@ -262,7 +267,7 @@ export const cardRect = (id: string): CardRect | null => cardDoms.get(id)?.rect 
 /** Sync `state.renderer.extras` before each WebGL draw call. */
 export function syncClones(): void {
   const a = state.atlas;
-  state.renderer.panels = [];
+  if (!board.on) state.renderer.panels = []; // those of a board are laid with it
   const shown = Boolean(a) && state.mode === "explore" && !board.on && !board.inBody && !state.split.open;
   holdStage(shown);
   if (!shown) {

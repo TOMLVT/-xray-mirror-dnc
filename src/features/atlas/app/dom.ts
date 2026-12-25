@@ -22,4 +22,10 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs =
   for (const c of ([] as (Node | null)[]).concat(kids)) if (c) n.appendChild(c);
   return n;
 }
+/** Some systems open the browser's menu when the right button is let go after a drag, over whatever is there by then. */
+export function noMenu(): void {
+  const stop = (e: Event): void => e.preventDefault();
+  window.addEventListener("contextmenu", stop, true);
+  window.setTimeout(() => window.removeEventListener("contextmenu", stop, true), 100);
+}
 export const cssColor = (rgb: Rgb): string => `rgb(${rgb.map((v) => Math.round(v * 255)).join(",")})`;

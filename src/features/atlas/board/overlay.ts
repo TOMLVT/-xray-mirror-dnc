@@ -3,14 +3,18 @@
 import { $, cssColor, el } from "../app/dom";
 import { state, tr } from "../app/state";
 import { inlineEdit } from "../ui/inlineEdit";
-import { openLibrary } from "../ui/sidebar";
-import { board, boxOf, boxOfAll, commit, itemById, itemName, items, LINE, localBox, lookOnly, pick, pickedItems, renameItem, repaint, toStage, wordsFont } from "./board";
-import type { BoardItem, Guide, OrganItem, Rect, TextItem } from "./model";
+import { INSPECT_SVG, inspectStructure } from "../viewer/clones";
+import { board, boxOf, boxOfAll, commit, itemById, itemName, items, LINE, localBox, lookOnly, pick, pickedItems, renameItem, repaint, shape, toStage, wordsFont } from "./board";
+import type { BoardItem, FrameItem, Guide, OrganItem, Rect, TextItem } from "./model";
 import { BOARD_TEXT_MAX } from "./model";
 
 const TURN = '<svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="9" ry="3.6"/><path d="M12 3a4 9 0 0 1 0 18a4 9 0 0 1 0-18"/></svg>';
+const EMPTY_ICON =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><path d="M17 13.5v7M13.5 17h7"/></svg>';
 
 interface Parts {
+  frames: HTMLElement;
+  cards: HTMLElement;
   words: HTMLElement;
   guides: HTMLElement;
   marquee: HTMLElement;
@@ -23,10 +27,18 @@ interface Parts {
 let parts: Parts | null = null;
 /** The name and the words of each item, by its id. */
 const nodes = new Map<string, HTMLElement>();
+const cards = new Map<string, HTMLElement>();
+const frames = new Map<string, HTMLElement>();
 let editing: string | null = null;
 
 /** While something is dragged: the box being drawn round things, and the lines they snapped to. */
-export const aids = { marquee: null as Rect | null, guides: [] as Guide[] };
+export const aids = { marquee: null as Rect | null, guides: [] as Guide[], drop: null as string | null };
+/** Light up the frame that what is being dragged would go into. */
+export function setBoardDrop(id: string | null): void {
+  if (aids.drop === id) return;
+  aids.drop = id;
+  repaint();
+}
 
 export function layer(): HTMLElement {
   return $("#boardLayer");
@@ -36,10 +48,12 @@ function build(): Parts {
   const box = layer();
   const frame = el("div", { class: "bd-frame" });
   for (const c of ["nw", "ne", "se", "sw"]) frame.append(el("i", { class: `bd-spin ${c}`, "data-spin": c }), el("i", { class: `bd-grip ${c}`, "data-grip": c }));
+  for (const side of ["n", "s", "w", "e"]) frame.append(el("i", { class: `clone-edge bd-edge ${side}`, "data-edge": side }));
   const orbit = el("i", { class: "bd-orbit", "data-orbit": "", html: TURN });
   frame.append(orbit);
-  const open = el("button", { type: "button", class: "btn primary", onclick: () => openLibrary() });
   const p: Parts = {
+    frames: el("div", { class: "bd-cards" }),
+    cards: el("div", { class: "bd-cards" }),
     words: el("div", { class: "bd-words" }),
     guides: el("div", { class: "bd-guides" }),
     marquee: el("div", { class: "bd-marquee" }),
@@ -47,16 +61,18 @@ function build(): Parts {
     outs: el("div", { class: "bd-outs" }),
     frame,
     size: el("div", { class: "bd-size" }),
-    empty: el("div", { class: "bd-empty" }, [el("b"), el("p"), open]),
+    empty: el("div", { class: "bd-empty" }, [el("span", { class: "bd-empty-ic", html: EMPTY_ICON }), el("p")]),
   };
   box.setAttribute("aria-label", tr("board.page"));
-  box.replaceChildren(p.words, p.guides, p.hover, p.outs, p.frame, p.size, p.marquee, p.empty);
+  box.replaceChildren(p.frames, p.cards, p.words, p.guides, p.hover, p.outs, p.frame, p.size, p.marquee, p.empty);
   return p;
 }
 
 export function hideOverlay(): void {
   editing = null;
   nodes.clear();
+  cards.clear();
+  frames.clear();
   parts = null;
   layer().replaceChildren();
 }
@@ -110,6 +126,64 @@ function nameNode(it: OrganItem): HTMLElement {
   return n;
 }
 
+/** Look closer at what is on a card, in 3D. */
+export function inspectItem(it: OrganItem): void {
+  const off = new Set(it.off);
+  const els = shape(it)?.els.filter((e) => !off.has(state.atlas!.elements[e].k));
+  inspectStructure(it.id, it.concept, els);
+}
+
+/** The card a structure lies on, the same as those beside the body. */
+function cardNode(it: OrganItem, order: number, hovered: boolean): void {
+  let n = cards.get(it.id);
+  if (!n) {
+    const { id } = it;
+    const inspect = el("button", {
+      type: "button", class: "split-card-inspect", tabindex: "-1", html: INSPECT_SVG,
+      onclick: () => {
+        const now = itemById(id);
+        if (now?.kind === "organ") inspectItem(now);
+      },
+    });
+    n = el("div", { class: "clone-card-box bd-card" }, inspect);
+    cards.set(id, n);
+    parts!.cards.appendChild(n);
+  }
+  const b = boxOf(it);
+  const z = board.data!.view.zoom;
+  const [x, y] = toStage([b.l, b.t]);
+  const [w, h] = [(b.r - b.l) * z, (b.b - b.t) * z];
+  Object.assign(n.style, { transform: `translate(${px(x)}, ${px(y)})`, width: px(w), height: px(h), zIndex: String(order) });
+  n.classList.toggle("on", board.picked.has(it.id));
+  n.classList.toggle("hover", hovered);
+  n.classList.toggle("small", Math.min(w, h) < 64);
+  const button = n.querySelector<HTMLElement>("button")!;
+  button.hidden = (state.atlas?.findById(it.concept) ?? -1) < 0; // a whole layer, or the body
+  const label = tr("split.popupOpen", { name: itemName(it) });
+  if (button.title !== label) {
+    button.title = label;
+    button.setAttribute("aria-label", label);
+  }
+}
+
+function frameNode(it: FrameItem, order: number): void {
+  let n = frames.get(it.id);
+  if (!n) {
+    n = el("div", { class: "stage-frame" }, el("div", { class: "stage-frame-head", "data-item": it.id }, el("span", { class: "stage-frame-name" })));
+    frames.set(it.id, n);
+    parts!.frames.appendChild(n);
+  }
+  const b = boxOf(it);
+  const z = board.data!.view.zoom;
+  const [x, y] = toStage([b.l, b.t]);
+  Object.assign(n.style, { transform: `translate(${px(x)}, ${px(y)})`, width: px(it.w * z), height: px(it.h * z), zIndex: String(order) });
+  n.classList.toggle("on", board.picked.has(it.id));
+  n.classList.toggle("hover", board.hover === it.id && !board.busy);
+  n.classList.toggle("drop", aids.drop === it.id);
+  const name = n.querySelector<HTMLElement>(".stage-frame-name")!;
+  if (name.textContent !== itemName(it)) name.textContent = name.title = itemName(it);
+}
+
 export function drawOverlay(): void {
   if (!board.on || !board.data) return;
   const p = (parts ??= build());
@@ -117,7 +191,7 @@ export function drawOverlay(): void {
   const all = items();
   const seen = new Set<string>();
   for (const it of all) {
-    if (it.hidden || (it.kind === "organ" && !board.data.names)) continue;
+    if (it.hidden || it.kind === "frame" || (it.kind === "organ" && !board.data.names)) continue;
     seen.add(it.id);
     if (it.kind === "text") wordsNode(it);
     else nameNode(it);
@@ -128,11 +202,34 @@ export function drawOverlay(): void {
     nodes.delete(id);
   }
 
+  const framed = new Set<string>();
+  all.forEach((it, n) => {
+    if (it.kind !== "frame" || it.hidden) return;
+    framed.add(it.id);
+    frameNode(it, n);
+  });
+  for (const [id, n] of frames) {
+    if (framed.has(id)) continue;
+    n.remove();
+    frames.delete(id);
+  }
+  const onCards = new Set<string>();
+  all.forEach((it, n) => {
+    if (it.kind !== "organ" || !it.card || it.hidden) return;
+    onCards.add(it.id);
+    cardNode(it, n, board.hover === it.id && !board.busy);
+  });
+  for (const [id, n] of cards) {
+    if (onCards.has(id)) continue;
+    n.remove();
+    cards.delete(id);
+  }
+
   const look = lookOnly();
   const picked = look ? [] : pickedItems().filter((i) => !i.hidden);
   const one = picked.length === 1 ? picked[0] : null;
   const over = look || board.busy ? undefined : itemById(board.hover);
-  p.hover.hidden = !over || board.picked.has(over.id);
+  p.hover.hidden = !over || board.picked.has(over.id) || onCards.has(over.id) || framed.has(over.id);
   if (!p.hover.hidden) around(p.hover, over!);
 
   // Several: a thin line round each, and one frame round all.
@@ -156,6 +253,9 @@ export function drawOverlay(): void {
     p.frame.classList.toggle("locked", picked.every((i) => i.locked));
     p.frame.classList.toggle("turning", one !== null && board.turning === one.id);
     p.frame.classList.toggle("flat", one?.kind !== "organ");
+    // Cards are made larger and smaller, and wider or higher, but not turned.
+    p.frame.classList.toggle("card", picked.some((i) => onCards.has(i.id) || i.kind === "frame"));
+    p.frame.classList.toggle("one-card", one !== null && (onCards.has(one.id) || one.kind === "frame"));
     // Too small to hold: only the outer half of the grips stays out of the way of moving it.
     p.frame.classList.toggle("tiny", Math.min(b.r - b.l, b.b - b.t) * view.zoom < 28);
     const turning = one && board.turning === one.id;
@@ -181,9 +281,7 @@ export function drawOverlay(): void {
 
   p.empty.hidden = all.length > 0 || look;
   if (!p.empty.hidden) {
-    p.empty.querySelector("b")!.textContent = tr("board.emptyTitle");
     p.empty.querySelector("p")!.textContent = tr("board.emptyLead");
-    p.empty.querySelector("button")!.textContent = tr("board.openLibrary");
   }
 }
 
@@ -191,7 +289,7 @@ export function drawOverlay(): void {
 export function renameOnBoard(id: string): void {
   drawOverlay();
   const it = itemById(id);
-  const span = nodes.get(id)?.querySelector("span");
+  const span = (nodes.get(id) ?? frames.get(id))?.querySelector("span");
   if (it && span) inlineEdit(span, itemName(it), (text) => renameItem(it, text), tr("practice.rename"));
 }
 
@@ -243,6 +341,40 @@ export function editText(id: string): void {
   };
 }
 
+/** The line round a frame and its name; its ground is in the picture already. */
+function paintFrame(ctx: CanvasRenderingContext2D, it: FrameItem, named: boolean): void {
+  const ink = getComputedStyle(layer()).getPropertyValue("--bd-ink").trim();
+  const z = board.data!.view.zoom;
+  const b = boxOf(it);
+  const [x, y] = toStage([b.l, b.t]);
+  ctx.save();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = ctx.fillStyle = ink;
+  ctx.globalAlpha = 0.2;
+  ctx.strokeRect(x, y, it.w * z, it.h * z);
+  ctx.globalAlpha = 0.68;
+  ctx.textAlign = "left";
+  ctx.font = wordsFont(12);
+  if (named) ctx.fillText(itemName(it), x + 1, y - 13);
+  ctx.restore();
+}
+
+/** The card again, on a picture that is being saved. */
+function paintCard(ctx: CanvasRenderingContext2D, it: OrganItem): void {
+  const b = boxOf(it);
+  const z = board.data!.view.zoom;
+  const [x, y] = toStage([b.l, b.t]);
+  const [w, h] = [(b.r - b.l) * z, (b.b - b.t) * z];
+  const dark = getComputedStyle(layer()).getPropertyValue("--bd-ink").trim() === "#f2f2f2";
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, Math.min(w, h) < 64 ? 10 : 22);
+  ctx.fillStyle = dark ? "rgba(36,46,60,0.22)" : "rgba(255,255,255,0.2)";
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = dark ? "rgba(255,255,255,0.2)" : "rgba(15,23,42,0.12)";
+  ctx.stroke();
+}
+
 /** The names and words again, on a picture that is being saved; `k` pixels of it to one of the page. */
 export function paintWords(ctx: CanvasRenderingContext2D, k: number, names = true): void {
   if (!board.on || !board.data) return;
@@ -255,6 +387,11 @@ export function paintWords(ctx: CanvasRenderingContext2D, k: number, names = tru
   ctx.textBaseline = "middle";
   for (const it of items()) {
     if (it.hidden) continue;
+    if (it.kind === "organ" && it.card) paintCard(ctx, it);
+    if (it.kind === "frame") {
+      paintFrame(ctx, it, names);
+      continue;
+    }
     if (it.kind === "text") {
       ctx.save();
       const [x, y] = toStage([it.x, it.y]);

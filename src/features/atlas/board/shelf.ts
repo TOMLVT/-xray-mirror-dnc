@@ -15,8 +15,10 @@ import { closeDrawers } from "../ui/sidebar";
 import { toastDone } from "../ui/toast";
 import { openCatalog } from "../viewer/catalogMode";
 import { select } from "../viewer/selection";
-import { addOrgan, board, conceptName, makeOrgan, putSize, shape, tints, toBoard } from "./board";
+import { addOrgan, board, cardLook, conceptName, makeOrgan, shape, tints, toBoard } from "./board";
 import { bindDragOut } from "./dragOut";
+import { frameAt } from "./frames";
+import { setBoardDrop } from "./overlay";
 import { boxFrom, conceptEls, drawnAt } from "./shape";
 
 /** English names, as in the atlases: the first of "a|b" that the one open has. */
@@ -230,11 +232,13 @@ function card(concept: string): HTMLElement {
 
 // ---- dragging out ----
 
-/** Over a board a structure is as large as it will lie there. */
-export function sizeOnBoard(): { w: number; h: number } {
-  const size = board.on ? putSize() * board.data!.view.zoom * FILL : 96;
-  return { w: size, h: size };
+/** Over a board a structure is on a card, as large as it will lie there. */
+export function sizeOnBoard(concept: string): { w: number; h: number; card?: boolean } {
+  const size = cardLook(concept);
+  return size ? { ...size, card: true } : { w: 96, h: 96 };
 }
+/** The frame it would go into is lit up. */
+export const overBoard = (at: { x: number; y: number } | null): void => setBoardDrop(at && board.on ? (frameAt(toBoard(at.x, at.y))?.id ?? null) : null);
 /** Let go over a board, it lies there; over the body, in a free place of the board. */
 export function putOnBoard(concept: string, x: number, y: number): void {
   if (board.on) {
@@ -248,6 +252,7 @@ function bindDrag(b: HTMLElement, concept: string, name: string): void {
   bindDragOut(b, {
     what: () => ({ from: b, concept, name }),
     look: sizeOnBoard,
+    over: overBoard,
     drop: (_, x, y) => {
       if (board.on || board.inBody) putOnBoard(concept, x, y);
       else showOnModel(concept);

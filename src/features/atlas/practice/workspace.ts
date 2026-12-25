@@ -38,7 +38,8 @@ import { backToStart } from "../viewer/startView";
 import { board, copyPicked, duplicatePicked, faceTo, fitBoard, fitPicked, hideItems, items, itemById, lockItems, nudge, orderPicked, paste, pick, pickAll, pickedItems, pickNext, removeItems, setTurning, setView, alignPicked } from "../board/board";
 import { backToBoard, frameInBody, showInBody, toggleInBody } from "../board/inBody";
 import { showNames } from "../board/menu";
-import { editText } from "../board/overlay";
+import { canUnframe, fitFrame, frameThePicked, unframePicked } from "../board/frames";
+import { editText, inspectItem } from "../board/overlay";
 import { addOrganHere, syncShelf } from "../board/shelf";
 import { openLibrary } from "../ui/sidebar";
 import { resetAll } from "../viewer/viewStyle";
@@ -75,11 +76,15 @@ export function renderToolbar(): void {
         openMenu(b, [
           { label: tr("practice.toolSelect"), keys: "V", checked: tool === "select", run: () => setTool("select") },
           { label: tr("practice.toolHand"), keys: tr("practice.space"), checked: tool === "hand", run: () => setTool("hand") },
+          { label: tr("frame.tool"), keys: "Shift+F", checked: tool === "frame", run: () => setTool("frame") },
+          "-",
           ...(board.data
-            ? []
+            ? [
+                { label: tr("board.pickAll"), keys: "Ctrl+A", disabled: !items().length, run: pickAll },
+                { label: tr("frame.group"), keys: "Ctrl+G", disabled: !board.picked.size, run: frameThePicked },
+                { label: tr("frame.ungroup"), keys: "Ctrl+Shift+G", disabled: !canUnframe(), run: unframePicked },
+              ]
             : [
-                { label: tr("frame.tool"), keys: "Shift+F", checked: tool === "frame", run: () => setTool("frame") },
-                "-" as const,
                 { label: tr("frame.pickAll"), keys: "Ctrl+A", disabled: !stageClones().length, run: pickAllCards },
                 { label: tr("frame.group"), keys: "Ctrl+G", disabled: !picked.clones.size, run: groupPicked },
                 { label: tr("frame.ungroup"), keys: "Ctrl+Shift+G", disabled: !canUngroup(), run: ungroupPicked },
@@ -87,10 +92,11 @@ export function renderToolbar(): void {
         ]),
       ),
     ]);
+  const frame = button("frame", `${tr("frame.tool")} (Shift+F)\n${tr("frame.straight")}`, { "data-tool-set": "frame" }, () => pressed("frame"));
   if (board.data) {
-    if (tool === "frame") setTool("select");
     bar.append(
       hand,
+      frame,
       button("library", `${tr("board.openLibrary")} (Shift+I)`, { id: "toolLibrary" }, openLibrary),
       button("text", `${tr("board.toolText")} (T)`, { "data-tool-set": "label" }, () => pressed("label")),
       button("note", `${tr("practice.toolNote")} (C)`, { "data-tool-set": "note" }, () => pressed("note")),
@@ -106,7 +112,7 @@ export function renderToolbar(): void {
   }
   bar.append(
     hand,
-    button("frame", `${tr("frame.tool")} (Shift+F)\n${tr("frame.straight")}`, { "data-tool-set": "frame" }, () => pressed("frame")),
+    frame,
     button("label", `${tr("practice.toolLabel")} (T)`, { "data-tool-set": "label" }, () => pressed("label")),
     button("note", `${tr("practice.toolNote")} (C)`, { "data-tool-set": "note" }, () => pressed("note")),
     el("hr"),
@@ -431,6 +437,7 @@ function boardCtrlKey(e: KeyboardEvent): boolean {
   const k = e.key.toLowerCase();
   if (e.shiftKey && k === "h") hideItems(pickedItems());
   else if (e.shiftKey && k === "l") lockItems(pickedItems());
+  else if (k === "g") (e.shiftKey ? unframePicked : frameThePicked)();
   else if (e.shiftKey) return false;
   else if (k === "a") pickAll();
   else if (k === "c") copyPicked();
@@ -473,6 +480,7 @@ function boardKey(e: KeyboardEvent): boolean {
     if (onButton) return false;
     holdHand(true);
   } else if (k === "v") setTool("select");
+  else if (k === "f" && e.shiftKey) setTool("frame");
   else if (k === "h") setTool("hand");
   else if (k === "t") setTool("label");
   else if (k === "c") setTool("note");
@@ -491,6 +499,8 @@ function boardKey(e: KeyboardEvent): boolean {
   } else if (e.key === "Enter") {
     if (onButton) return false;
     if (one?.kind === "text") editText(one.id);
+    else if (one?.kind === "frame") fitFrame(one);
+    else if (one?.kind === "organ" && one.card) inspectItem(one);
     else if (one) setTurning(board.turning ? null : one.id);
   } else if (e.key === "Tab") {
     if (at !== $("#boardLayer") || !items().length) return false;

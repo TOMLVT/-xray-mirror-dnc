@@ -1,15 +1,16 @@
 /** The right mouse button on a board. */
 
-import { tr } from "../app/state";
+import { state, tr } from "../app/state";
 import { labelMenuName, placeOnBoard } from "../practice/marks";
 import { toggleUi } from "../practice/workspace";
 import { openLibrary } from "../ui/sidebar";
 import { openMenu } from "../ui/menu";
 import { saveImage } from "../viewer/saveImage";
-import { addText, board, canPaste, commit, copyPicked, duplicatePicked, faceTo, fitBoard, fitPicked, hideItems, lockItems, orderPicked, partsOf, paste, pick, pickAll, pickedItems, pickedOrgans, removeItems, sameScale, takeApart, tidyPicked, toBoard } from "./board";
+import { addText, board, canPaste, cardPicked, commit, copyPicked, duplicatePicked, faceTo, fitBoard, fitPicked, hideItems, lockItems, orderPicked, partsOf, paste, pick, pickAll, pickedItems, pickedOrgans, removeItems, sameScale, takeApart, tidyPicked, toBoard } from "./board";
+import { canUnframe, fitFrame, frameThePicked, takeOutOfFrame, tidyBoardFrame, unframePicked } from "./frames";
 import { organsForBody, showInBody } from "./inBody";
 import type { BoardItem } from "./model";
-import { editText } from "./overlay";
+import { editText, inspectItem, renameOnBoard } from "./overlay";
 
 export const showNames = (on = !board.data?.names): void => {
   if (!board.data) return;
@@ -48,7 +49,28 @@ export function boardMenu(item: BoardItem | null, mesh: number, at: { x: number;
   const one = list.length === 1 ? list[0] : null;
   const organ = one?.kind === "organ" && !one.locked ? one : null;
   const locked = list.every((i) => i.locked);
+  if (one?.kind === "frame") {
+    openMenu(at, [
+      { label: tr("frame.focus"), keys: "Shift+2", run: () => fitFrame(one) },
+      { label: tr("frame.rename"), run: () => renameOnBoard(one.id) },
+      { label: tr("frame.tidy"), disabled: locked, run: () => tidyBoardFrame(one) },
+      { label: tr("frame.ungroup"), keys: "Ctrl+Shift+G", disabled: locked, run: unframePicked },
+      "-",
+      { label: tr("frame.copy"), keys: "Ctrl+C", run: () => copyPicked() },
+      { label: tr("practice.duplicate"), keys: "Ctrl+D", run: () => duplicatePicked() },
+      canPaste() && { label: tr("frame.pasteHere"), keys: "Ctrl+V", run: () => paste(toBoard(at.x, at.y)) },
+      "-",
+      { label: tr(one.hidden ? "practice.show1" : "insp.hide"), keys: "Ctrl+Shift+H", run: () => hideItems(list) },
+      { label: tr(locked ? "board.unlock" : "board.lock"), keys: "Ctrl+Shift+L", run: () => lockItems(list) },
+      "-",
+      { label: tr("frame.delete"), keys: "Del", danger: true, disabled: locked, run: () => removeItems() },
+    ]);
+    return;
+  }
+  const framed = list.filter((i) => i.frame !== undefined && !i.locked);
+  const onCards = organs.length > 0 && organs.every((i) => i.card);
   openMenu(at, [
+    organ !== null && organ.card !== undefined && state.atlas!.findById(organ.concept) >= 0 && { label: tr("clone.inspect"), keys: "Enter", run: () => inspectItem(organ) },
     { label: tr("board.copy"), keys: "Ctrl+C", run: () => copyPicked() },
     { label: tr("practice.duplicate"), keys: "Ctrl+D", run: () => duplicatePicked() },
     "-",
@@ -60,8 +82,14 @@ export function boardMenu(item: BoardItem | null, mesh: number, at: { x: number;
     organ && partsOf(organ).length > 1 && { label: tr("board.takeApart"), run: () => takeApart(organ) },
     organs.length > 0 && { label: tr("body.see"), keys: "B", run: showInBody },
     organs.length > 0 && !locked && { label: tr("board.faceFront"), keys: "0", run: () => faceTo("front") },
+    organs.length > 0 && !locked && { label: tr(onCards ? "board.cardOff" : "board.cardOn"), run: () => cardPicked(!onCards) },
     organs.length > 1 && { label: tr("board.sameScale"), run: () => sameScale() },
     list.length > 1 && { label: tr("board.tidy"), run: () => tidyPicked() },
+    "-",
+    !locked && { label: tr("frame.group"), keys: "Ctrl+G", run: frameThePicked },
+    framed.length > 0 && { label: tr("frame.takeOut"), run: () => takeOutOfFrame(framed) },
+    canUnframe() && { label: tr("frame.ungroup"), keys: "Ctrl+Shift+G", run: unframePicked },
+    "-",
     { label: tr("zoom.selection"), keys: "Shift+2", run: fitPicked },
     "-",
     { label: tr(list.some((i) => !i.hidden) ? "insp.hide" : "practice.show1"), keys: "Ctrl+Shift+H", run: () => hideItems(list) },

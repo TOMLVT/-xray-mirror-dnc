@@ -11,7 +11,7 @@ import { applyVisibility } from "../ui/layers";
 import { quiz, quizFinish, quizNext, quizReset, quizStart } from "../ui/quiz";
 import { bindSearch } from "../ui/search";
 import { bindSettings, openSettings, showSettingsSection, toggleSources } from "../ui/settingsDialog";
-import { closeDrawers, openDrawer, openSidePage, setSideMini, sideTab, toggleSideMini } from "../ui/sidebar";
+import { closeDrawers, openDrawer, openSidePage, setInspMini, setSideMini, sideTab, toggleInspMini, toggleSideMini } from "../ui/sidebar";
 import { bindTreeDrag, revealInTree, setTreeKind, treeKey } from "../ui/tree";
 import { isolateSelection } from "../viewer/isolation";
 import type { ViewName } from "../viewer/renderer";
@@ -26,7 +26,7 @@ import { bindKeyboard } from "./keyboard";
 import { setLocale } from "./language";
 import { openFilms, setMode } from "./modes";
 import { state } from "./state";
-import { MINI_KEY, store } from "./storage";
+import { INSP_MINI_KEY, MINI_KEY, store } from "./storage";
 
 export function bindUI(): void {
   $("#modeExplore").addEventListener("click", () => setMode("explore"));
@@ -67,7 +67,12 @@ export function bindUI(): void {
     });
   }
   $("#sideToggle").addEventListener("click", toggleSideMini);
-  window.matchMedia("(max-width: 900px)").addEventListener("change", (e) => setSideMini(!e.matches && store.get(MINI_KEY) === "1", false));
+  $("#inspToggle").addEventListener("click", toggleInspMini);
+  $("#inspReopen").addEventListener("click", toggleInspMini);
+  window.matchMedia("(max-width: 900px)").addEventListener("change", (e) => {
+    setSideMini(!e.matches && store.get(MINI_KEY) === "1", false);
+    setInspMini(!e.matches && store.get(INSP_MINI_KEY) === "1", false);
+  });
   $("#tree").addEventListener("keydown", treeKey);
   bindTreeDrag();
   for (const b of $$("[data-tree]")) {

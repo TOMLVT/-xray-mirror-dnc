@@ -373,6 +373,29 @@ export class Atlas {
     }
   }
 
+  /**
+   * How to lay out what `filter` found, without the groups above it: the topmost structure found on each branch,
+   * the nearest first, and the branches to open below them to come to the others. What is called exactly as the
+   * query has a place of its own, so "tim" gives the heart and not only the system it is somewhere in.
+   */
+  outline(found: readonly number[], q: string, tree: TreeKind): { tops: number[]; ways: Set<number> } {
+    const name = foldVi(q.replace(/\s+/g, " ").trim());
+    const called = (ci: number): boolean => [this.lower[ci], ...this.viLower[ci].split(" | ")].some((n) => foldVi(n) === name);
+    const all = new Set(found);
+    const tops = new Set<number>(); // a group stands where the nearest thing in it would
+    const ways = new Set<number>();
+    const paths = found.map((ci) => this.treePath(ci, tree));
+    const isTop = new Set(found.filter((ci, i) => called(ci) || !paths[i].slice(0, -1).some((p) => all.has(p))));
+    for (const path of paths) {
+      let from = path.length - 1;
+      while (from > 0 && !isTop.has(path[from])) from--;
+      if (!isTop.has(path[from])) from = path.length - 1;
+      tops.add(path[from]);
+      for (const p of path.slice(from, -1)) ways.add(p);
+    }
+    return { tops: [...tops], ways };
+  }
+
   /** Whether a query matches the English name (otherwise it matched the Vietnamese one). */
   matchesEnglish(ci: number, q: string): boolean {
     const en = splitWords(this.lower[ci]);

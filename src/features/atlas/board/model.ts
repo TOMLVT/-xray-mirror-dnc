@@ -20,6 +20,8 @@ interface Base {
   color: Rgb | null;
   hidden: boolean;
   locked: boolean;
+  /** The frame it lies in, if any. */
+  frame?: string;
 }
 
 export interface OrganItem extends Base {
@@ -35,6 +37,8 @@ export interface OrganItem extends Base {
   /** The side it is seen from, as the camera's angles round the body, in radians. */
   yaw: number;
   pitch: number;
+  /** It lies on a card, as beside the body: how wide and high that is. */
+  card?: [number, number];
 }
 
 export interface TextItem extends Base {
@@ -44,7 +48,14 @@ export interface TextItem extends Base {
   size: number;
 }
 
-export type BoardItem = OrganItem | TextItem;
+/** A panel that gathers others. It lies under all of them, and is neither turned nor coloured. */
+export interface FrameItem extends Base {
+  kind: "frame";
+  w: number;
+  h: number;
+}
+
+export type BoardItem = OrganItem | TextItem | FrameItem;
 
 export interface BoardView {
   /** The place of the board in the middle of the screen. */
@@ -93,6 +104,65 @@ export function turnedBox(r: Rect, degrees: number): Rect {
   const ys = pts.map((p) => p[1]);
   return { l: Math.min(...xs), t: Math.min(...ys), r: Math.max(...xs), b: Math.max(...ys) };
 }
+/** Room round a structure on its card, and the least a card takes up; as beside the body. */
+const CARD_PAD = 18;
+const CARD_LEAST = 116;
+/** How far a box reaches to either side of the middle, both ways. */
+const across = (r: Rect): [number, number] => [2 * Math.max(-r.l, r.r, 0), 2 * Math.max(-r.t, r.b, 0)];
+/** A card for a structure with this box; `k` times as large where the board is looked at from afar. */
+export function cardFor(box: Rect, k = 1): [number, number] {
+  const [w, h] = across(box);
+  return [Math.max(w + 2 * CARD_PAD * k, CARD_LEAST * k), Math.max(h + 2 * CARD_PAD * k, CARD_LEAST * k)];
+}
+/** The box of a card about its middle. Turned to a longer side, the structure still fits. */
+export function cardRect(box: Rect, card: readonly [number, number]): Rect {
+  const [mw, mh] = across(box);
+  const [w, h] = [Math.max(card[0], mw * 1.06), Math.max(card[1], mh * 1.06)];
+  return { l: -w / 2, t: -h / 2, r: w / 2, b: h / 2 };
+}
+/** A card pulled to another size: what is on it gets smaller when it would no longer fit, by this much. */
+export function fitOnCard(box: Rect, w: number, h: number): number {
+  const [mw, mh] = across(box);
+  return Math.min(1, w / Math.max(1e-6, mw * 1.12), h / Math.max(1e-6, mh * 1.12));
+}
+
+// ---- frames ----
+
+export const middleOf = (r: Rect): Pt => [(r.l + r.r) / 2, (r.t + r.b) / 2];
+export const frameBox = (f: FrameItem): Rect => ({ l: f.x - f.w / 2, t: f.y - f.h / 2, r: f.x + f.w / 2, b: f.y + f.h / 2 });
+export function setFrameBox(f: FrameItem, r: Rect): void {
+  [f.x, f.y] = middleOf(r);
+  [f.w, f.h] = [r.r - r.l, r.b - r.t];
+}
+export const membersOf = (items: readonly BoardItem[], id: string): BoardItem[] => items.filter((i) => i.frame === id);
+/** These, and everything in the frames among them. */
+export function withMembers(items: readonly BoardItem[], list: readonly BoardItem[]): BoardItem[] {
+  const ids = new Set(list.map((i) => i.id));
+  return items.filter((i) => ids.has(i.id) || (i.frame !== undefined && ids.has(i.frame)));
+}
+/** These, without what goes along with a frame that is among them. */
+export function tops(list: readonly BoardItem[]): BoardItem[] {
+  const ids = new Set(list.map((i) => i.id));
+  return list.filter((i) => i.frame === undefined || !ids.has(i.frame));
+}
+/** A frame close round a box: more room above, where the names are. */
+export const hugBox = (r: Rect, k = 1): Rect => ({ l: r.l - 20 * k, t: r.t - 28 - 20 * k, r: r.r + 20 * k, b: r.b + 20 * k });
+/** A box pulled by an edge or a corner ("n", "se"); `both`: the opposite side goes the other way. */
+export function pullBox(from: Rect, dir: string, dx: number, dy: number, both: boolean, least: number): Rect {
+  const r = { ...from };
+  const [x, y] = middleOf(from);
+  if (dir.includes("w")) r.l = Math.min(r.l + dx, both ? x - least / 2 : r.r - least);
+  if (dir.includes("e")) r.r = Math.max(r.r + dx, both ? x + least / 2 : r.l + least);
+  if (dir.includes("n")) r.t = Math.min(r.t + dy, both ? y - least / 2 : r.b - least);
+  if (dir.includes("s")) r.b = Math.max(r.b + dy, both ? y + least / 2 : r.t + least);
+  if (!both) return r;
+  if (dir.includes("w")) r.r = 2 * x - r.l;
+  else if (dir.includes("e")) r.l = 2 * x - r.r;
+  if (dir.includes("n")) r.b = 2 * y - r.t;
+  else if (dir.includes("s")) r.t = 2 * y - r.b;
+  return r;
+}
+
 /** -180 up to 180. */
 export const normalDegrees = (d: number): number => {
   const n = ((((d + 180) % 360) + 360) % 360) - 180;
@@ -271,10 +341,13 @@ export const BOARD_TEXT_MAX = 2000;
 const itemOk = (i: unknown): boolean =>
   isObj(i) && str(i.id, 64) && str(i.name, 200) && num(i.x) && num(i.y) && num(i.roll) && num(i.alpha, 0, 1) &&
   (i.color === null || (Array.isArray(i.color) && i.color.length === 3 && i.color.every((c) => num(c, 0, 1)))) &&
-  typeof i.hidden === "boolean" && typeof i.locked === "boolean" &&
+  typeof i.hidden === "boolean" && typeof i.locked === "boolean" && (i.frame === undefined || str(i.frame, 64)) &&
   (i.kind === "text"
     ? str(i.text, BOARD_TEXT_MAX) && num(i.size, 1, 1e5)
-    : i.kind === "organ" && str(i.concept, 200) && keys(i.meshes) && keys(i.off) && num(i.scale, 1e-3) && num(i.yaw) && num(i.pitch));
+    : i.kind === "frame"
+    ? num(i.w, 1e-3) && num(i.h, 1e-3)
+    : i.kind === "organ" && str(i.concept, 200) && keys(i.meshes) && keys(i.off) && num(i.scale, 1e-3) && num(i.yaw) && num(i.pitch) &&
+      (i.card === undefined || (Array.isArray(i.card) && i.card.length === 2 && i.card.every((n) => num(n, 1e-3)))));
 
 export const boardOk = (b: unknown): b is Board =>
   isObj(b) && Array.isArray(b.items) && b.items.length <= MAX_ITEMS && b.items.every(itemOk) && typeof b.names === "boolean" &&

@@ -91,6 +91,7 @@ const ICON = {
 
 let currentUser: { id: string; name: string; avatar?: string } = { id: "local", name: "Người dùng" };
 let commentsOpen = false;
+let embeddedHost: HTMLElement | null = null;
 let expanded = new Set<string>();
 let activeThreadId: string | null = null;
 let pinningMode = false;
@@ -101,6 +102,23 @@ let pinLayer: HTMLElement | null = null;
 let meshLookup: { atlas: unknown; map: Map<string, number> } | null = null;
 let pendingPin: { mesh: string; at: [number, number, number]; subject: string; conceptId: string } | null = null;
 let activePopover: { key: string; close: () => void } | null = null;
+
+function activePanel(): HTMLElement | null {
+  if (embeddedHost?.isConnected) return embeddedHost;
+  if (commentsOpen && state.mode === "explore") return $("#commentsPanel");
+  return null;
+}
+
+export function mountCommentsPanel(host: HTMLElement | null, subject?: string): void {
+  embeddedHost = host;
+  if (subject !== undefined) draftSubject = subject;
+  if (host) {
+    if (!loadedFromDb) void syncCommentsFromDb();
+    renderCommentsPanel(true);
+    const input = host.querySelector<HTMLTextAreaElement>(".cmt-pill-input");
+    if (input) requestAnimationFrame(() => input.focus());
+  }
+}
 
 function closeActivePopover(): void {
   if (!activePopover) return;
@@ -191,7 +209,7 @@ export async function syncCommentsFromDb(): Promise<void> {
     loadedFromDb = true;
     saveAll();
     syncCommentsBadge();
-    if (commentsOpen) renderCommentsPanel(true);
+    if (activePanel()) renderCommentsPanel(true);
     if (state.atlas) renderCommentPins();
   } catch {
     /* keep local cache when offline */
@@ -456,7 +474,7 @@ function openFloatingPopover(
   const onKeyDown = (ev: KeyboardEvent): void => {
     if (ev.key === "Escape") closeActivePopover();
   };
-  const feed = document.querySelector<HTMLElement>("#commentsPanel .cmt-feed");
+  const feed = activePanel()?.querySelector<HTMLElement>(".cmt-feed");
   const onScroll = (): void => closeActivePopover();
 
   window.addEventListener("pointerdown", onPointerDown, true);
@@ -722,7 +740,7 @@ export function syncCommentsBadge(): void {
 export function setPinningMode(on: boolean): void {
   pinningMode = on;
   $("#stage").classList.toggle("comment-pinning", on);
-  const btn = document.querySelector<HTMLElement>("#commentsPanel .cmt-pill-plus");
+  const btn = activePanel()?.querySelector<HTMLElement>(".cmt-pill-plus");
   if (btn) {
     btn.classList.toggle("on", on);
     btn.title = tr(on ? "comments.pinTitle" : "comments.attach");
@@ -761,10 +779,10 @@ export function handleCommentCanvasClick(mesh: number, clientX: number, clientY:
 }
 
 export function renderCommentsPanel(scrollBottom = false): void {
-  const panel = $("#commentsPanel");
+  const panel = activePanel();
   closeActivePopover();
   syncCommentsBadge();
-  if (!commentsOpen || state.mode !== "explore") return;
+  if (!panel) return;
 
   // Preserve current draft text if re-rendering while typing
   const prevInput = panel.querySelector<HTMLTextAreaElement>(".cmt-pill-input");
@@ -1059,7 +1077,7 @@ export function renderCommentsPanel(scrollBottom = false): void {
     }
     if (!created) return;
     // The panel may have been drawn again since: clear the field that is there now.
-    const field = document.querySelector<HTMLTextAreaElement>("#commentsPanel .cmt-pill-input") ?? input;
+    const field = activePanel()?.querySelector<HTMLTextAreaElement>(".cmt-pill-input") ?? input;
     field.value = "";
     if (pendingPin === pin) pendingPin = null;
     draftSubject = null;
@@ -1067,7 +1085,7 @@ export function renderCommentsPanel(scrollBottom = false): void {
     renderCommentsPanel(true);
     renderCommentPins();
     requestAnimationFrame(() => {
-      const nextInput = document.querySelector<HTMLTextAreaElement>("#commentsPanel .cmt-pill-input");
+      const nextInput = activePanel()?.querySelector<HTMLTextAreaElement>(".cmt-pill-input");
       nextInput?.focus();
     });
   };

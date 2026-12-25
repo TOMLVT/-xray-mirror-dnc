@@ -6,9 +6,10 @@
  */
 
 import { $ } from "../app/dom";
-import { state, tr } from "../app/state";
-import { board, copyConceptToBoard } from "../board/board";
+import { catName, state, tr } from "../app/state";
+import { board, copyConceptToBoard, tints } from "../board/board";
 import { elementColor } from "../data/model";
+import { at } from "../i18n";
 import { marksChanged, presenting } from "../practice/controller";
 import { newId } from "../practice/model";
 import { SplitDetailPopup } from "../split/detailPopup";
@@ -16,9 +17,11 @@ import type { Plan } from "../split/plan";
 import { setCommentsOpen } from "../ui/comments";
 import { showInspector } from "../ui/inspector";
 import { nameOf } from "../ui/names";
+import { detailPanels } from "../ui/structureInfo";
 import { toast, toastDone } from "../ui/toast";
 import { dropInFrame, forgetCopied, framePanels, syncFrames } from "./frames";
 import { cameraBasis, type ExtraItem } from "./renderer";
+import { select } from "./selection";
 import { buildCloneTransform, cloneWorldBox, facedModel, FRONT, MAX_CLONE_SCALE, MAX_CLONES, MIN_CLONE_SCALE, onPlane, type StageClone } from "./cloneModel";
 import { facing, frameById, holdStage, picked, setStage, stageClones, toPage, toWorld, wayOnPage } from "./stagePage";
 export { stageClones } from "./stagePage";
@@ -76,6 +79,8 @@ export const INSPECT_SVG =
 let cardsLayer: HTMLDivElement | null = null;
 const cardDoms = new Map<string, CloneCardDom>();
 let detailPopup: SplitDetailPopup | null = null;
+/** How what the popup shows is found in the body; -1 is the whole. */
+let seeInBody: ((ci: number) => void) | null = null;
 
 export function ensureCardsLayer(): HTMLDivElement {
   if (!cardsLayer) {
@@ -91,14 +96,12 @@ function getDetailPopup(): SplitDetailPopup {
     detailPopup = new SplitDetailPopup({
       locale: () => state.locale,
       nameOf,
-      nameOfLayer: (layer) => ("concept" in layer.label ? nameOf(layer.label.concept) : ""),
+      nameOfLayer: (layer) => ("concept" in layer.label ? nameOf(layer.label.concept) : "cat" in layer.label ? catName(layer.label.cat) : layer.label.text[state.locale]),
       linkColor: () => "#4a72d6",
-      onOpenFull: () => {
-        detailPopup?.close();
-      },
+      panels: detailPanels,
+      onSeeInBody: (ci) => seeInBody?.(ci),
       onSelectConcept: () => undefined,
       onComment: (_idx, layerName) => {
-        detailPopup?.close();
         setCommentsOpen(true, layerName);
       },
     });
@@ -109,25 +112,25 @@ function getDetailPopup(): SplitDetailPopup {
 /** Open the interactive 3D detail popup for a pasted clone card. */
 export function inspectClone(id: string): void {
   const c = stageClones().find((x) => x.id === id);
-  if (c) inspectStructure(id, c.concept);
+  if (c) inspectStructure(id, c.concept, undefined, (ci) => select(ci >= 0 ? ci : (state.atlas?.findById(c.concept) ?? -1), { focus: true }));
 }
 /** The same for a card on a board, which may show only some of the meshes. */
-export function inspectStructure(id: string, concept: string, some?: number[]): void {
+export function inspectStructure(id: string, concept: string, some: number[] | undefined, see: (ci: number) => void): void {
   const a = state.atlas;
   const g = state.loaded?.geometry;
   if (!a || !g) return;
   const ci = a.findById(concept);
-  if (ci < 0) return;
-  const els = some ?? a.concepts[ci].el;
+  const els = some ?? a.concepts[ci]?.el ?? [];
   if (!els.length) return;
+  seeInBody = see;
   const plan: Plan = {
     ci,
     order: "depth",
-    layers: [{ id, label: { concept: ci }, note: null, els, color: elementColor(a, els[0]) }],
+    layers: [{ id, label: ci >= 0 ? { concept: ci } : concept === "body" ? { text: { vi: at("vi", "board.body"), en: at("en", "board.body") } } : { cat: concept.replace("layer:", "") }, note: null, els, color: elementColor(a, els[0]) }],
     links: [],
     sources: [],
     strays: [],
-    colors: new Map(),
+    colors: new Map(tints()),
   };
   getDetailPopup().open(plan, 0, a, g, []);
 }

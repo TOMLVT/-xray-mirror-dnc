@@ -3,24 +3,46 @@ import * as THREE from "three";
 import type { Locale } from "@/types/common.types";
 import { at, type AtlasKey } from "../i18n";
 import { elementColor, type Atlas, type Rgb } from "../data/model";
+import type { Part } from "../data/parts";
 import type { AtlasGeometry } from "../viewer/renderer";
 import type { FlowLink } from "./flows";
 import type { LinkKind } from "./links";
+import { PartTree } from "./partTree";
 import type { Plan, PlanLayer } from "./plan";
+
+/** What a panel can do with the picture beside it. */
+export interface InfoActions {
+  /** Light these meshes up; null to go back to the part that is chosen. */
+  light(els: readonly number[] | null): void;
+  /** How to go to a structure, or null when it is not in the one shown. */
+  goTo(ci: number): (() => void) | null;
+}
+/** What is written beside the structure. */
+export interface DetailPanels {
+  otherName(ci: number): string;
+  catName(cat: string): string;
+  info(part: Part, name: string, act: InfoActions): HTMLElement;
+  place(part: Part, name: string): HTMLElement;
+  comments?(host: HTMLElement | null, subject?: string): void;
+}
+type TabId = "info" | "place" | "parts" | "comments";
 
 export interface DetailPopupCallbacks {
   locale(): Locale;
   nameOf(ci: number): string;
   nameOfLayer(layer: PlanLayer): string;
   linkColor(kind: LinkKind): string;
-  onOpenFull(layerIndex: number): void;
+  panels: DetailPanels;
+  /** The layer on its own on the page; left out where there are no layers to show. */
+  onOpenFull?(layerIndex: number): void;
+  /** Show the part chosen in the body itself; -1 for the whole. */
+  onSeeInBody?(ci: number): void;
   onSelectConcept(ci: number): void;
   onComment(layerIndex: number, layerName: string): void;
 }
 
 interface MeshEntry {
   elIndex: number;
-  conceptIndex: number;
   mesh: THREE.Mesh;
   baseColor: THREE.Color;
 }
@@ -36,6 +58,9 @@ const ICON = {
   zoomOut: '<path d="M5 12h14"/>',
   reset: '<path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/>',
   expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.1"/>',
+  body: '<circle cx="12" cy="6.6" r="1.6"/><path d="M9 10h6l-.8 4.2h-1l-.4 4h-1.6l-.4-4h-1z"/><path d="M3.5 7.5v-4h4M20.5 7.5v-4h-4M3.5 16.5v4h4M20.5 16.5v4h-4"/>',
+  parts: '<rect x="3" y="3" width="7" height="5" rx="1.4"/><rect x="14" y="9.5" width="7" height="5" rx="1.4"/><rect x="14" y="16.5" width="7" height="5" rx="1.4"/><path d="M6.5 8v9.5a1.5 1.5 0 0 0 1.5 1.5h6M6.5 12H14"/>',
   comment: '<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>',
 };
 
@@ -56,7 +81,15 @@ function buildElementGeometry(
   count: number,
   origin: [number, number, number],
 ): THREE.BufferGeometry {
-  const vertMap = new Map<number, number>();
+  // Meshes keep their vertices close together, so a plain list from the first one on is enough to find them again.
+  let low = Infinity;
+  let high = -1;
+  for (let k = offset; k < offset + count; k++) {
+    const v = g.indices[k];
+    if (v < low) low = v;
+    if (v > high) high = v;
+  }
+  const known = new Int32Array(Math.max(0, high - low + 1)).fill(-1);
   const outPos: number[] = [];
   const outNor: number[] = [];
   const outIdx: number[] = [];
@@ -67,10 +100,10 @@ function buildElementGeometry(
 
   for (let k = offset; k < offset + count; k++) {
     const vi = g.indices[k];
-    let mapped = vertMap.get(vi);
-    if (mapped === undefined) {
+    let mapped = known[vi - low];
+    if (mapped < 0) {
       mapped = outPos.length / 3;
-      vertMap.set(vi, mapped);
+      known[vi - low] = mapped;
       const pv = vi * pSize;
       const px = q ? q.min[0] + (g.positions[pv] / 65535) * q.extent[0] : g.positions[pv];
       const py = q ? q.min[1] + (g.positions[pv + 1] / 65535) * q.extent[1] : g.positions[pv + 1];
@@ -104,12 +137,25 @@ export class SplitDetailPopup {
   private pitch = 0.16;
   private targetYaw = 0.4;
   private targetPitch = 0.16;
-  private dist = 2.6;
-  private targetDist = 2.6;
+  /** How far off the whole is seen best, with room for the buttons above and below. */
+  private home = 3;
+  private dist = 3;
+  private targetDist = 3;
+  /** What is looked at, measured from the middle of the whole. */
+  private readonly look = new THREE.Vector3();
+  private readonly targetLook = new THREE.Vector3();
+  /** Where a part lies in the picture and how large it is there. */
+  private placeOf: ((els: readonly number[]) => { at: THREE.Vector3; size: number } | null) | null = null;
   private autoRotate = false;
   private xray = false;
   private wireframe = false;
-  private highlightedConcept = -1;
+  /** The meshes that stand out; null when none is chosen. */
+  private lit: ReadonlySet<number> | null = null;
+  private tab: TabId = "info";
+  private chosen: { part: Part; whole: boolean } | null = null;
+  private tree: PartTree | null = null;
+  private showPart: (() => void) | null = null;
+  private focusBefore: HTMLElement | null = null;
 
   private currentPlan: Plan | null = null;
   private currentAtlas: Atlas | null = null;
@@ -118,19 +164,23 @@ export class SplitDetailPopup {
   private currentIndex = -1;
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
-    if (!this.backdrop) return;
-    if (e.key === "Escape") {
+    // A picture opened from here lies on top and has its own keys.
+    if (!this.backdrop || document.querySelector("dialog[open]")) return;
+    const at = e.target as Element | null;
+    if (e.key !== "Escape" && at?.closest?.('[role="tree"], [role="tablist"], input, textarea, [contenteditable]')) return;
+    if (e.key === "Tab") this.keepFocus(e);
+    else if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
       this.close();
     } else if (e.key === "ArrowLeft" || e.key === "[") {
-      if (this.currentPlan && this.currentIndex >= 0) {
+      if (this.currentPlan && this.currentIndex >= 0 && this.currentPlan.layers.length > 1) {
         e.preventDefault();
         const n = this.currentPlan.layers.length;
         this.switchTo((this.currentIndex - 1 + n) % n);
       }
     } else if (e.key === "ArrowRight" || e.key === "]") {
-      if (this.currentPlan && this.currentIndex >= 0) {
+      if (this.currentPlan && this.currentIndex >= 0 && this.currentPlan.layers.length > 1) {
         e.preventDefault();
         const n = this.currentPlan.layers.length;
         this.switchTo((this.currentIndex + 1) % n);
@@ -139,6 +189,16 @@ export class SplitDetailPopup {
   };
 
   constructor(private readonly cb: DetailPopupCallbacks) {}
+
+  /** Tab goes round inside the popup. */
+  private keepFocus(e: KeyboardEvent): void {
+    const all = [...this.modal!.querySelectorAll<HTMLElement>("button, a[href], summary, [tabindex='0']")].filter((n) => n.tabIndex >= 0 && n.checkVisibility({ visibilityProperty: true }));
+    const at = document.activeElement;
+    const [first, last] = [all[0], all[all.length - 1]];
+    if (!first || (this.modal!.contains(at) && at !== (e.shiftKey ? first : last) && !(e.shiftKey && at === this.modal))) return;
+    e.preventDefault();
+    (e.shiftKey ? last : first).focus();
+  }
 
   get isOpen(): boolean {
     return this.backdrop !== null;
@@ -154,7 +214,7 @@ export class SplitDetailPopup {
     this.currentGeom = geometry;
     this.currentLinks = links;
     this.currentIndex = layerIndex;
-    this.highlightedConcept = -1;
+    this.lit = null;
     this.autoRotate = false;
     this.xray = false;
     this.wireframe = false;
@@ -165,10 +225,14 @@ export class SplitDetailPopup {
       this.backdrop.addEventListener("pointerdown", (e) => {
         if (e.target === this.backdrop) this.close();
       });
+      // The page behind does not hear the keys pressed here.
+      this.backdrop.addEventListener("keydown", (e) => e.stopPropagation());
+      this.focusBefore = document.activeElement as HTMLElement | null;
       document.body.appendChild(this.backdrop);
       window.addEventListener("keydown", this.onKeyDown, true);
     }
     this.renderModal();
+    this.modal?.focus({ preventScroll: true });
   }
 
   private switchTo(layerIndex: number): void {
@@ -177,12 +241,18 @@ export class SplitDetailPopup {
   }
 
   close(): void {
+    this.cb.panels.comments?.(null);
     this.disposeViewer();
     this.backdrop?.remove();
     this.backdrop = null;
     this.modal = null;
+    this.tree = null;
+    this.chosen = null;
+    this.showPart = null;
     this.currentPlan = null;
     this.currentIndex = -1;
+    this.focusBefore?.focus?.({ preventScroll: true });
+    this.focusBefore = null;
     window.removeEventListener("keydown", this.onKeyDown, true);
   }
 
@@ -196,7 +266,9 @@ export class SplitDetailPopup {
       (item.mesh.material as THREE.Material).dispose();
     }
     this.entries = [];
+    this.placeOf = null;
     this.renderer?.dispose();
+    this.renderer?.forceContextLoss(); // a browser keeps only so many of them, and the page needs its own
     this.renderer = null;
     this.scene = null;
     this.camera = null;
@@ -209,29 +281,32 @@ export class SplitDetailPopup {
     const atlas = this.currentAtlas;
     const locale = this.cb.locale();
     const layerName = this.cb.nameOfLayer(layer);
-    const otherLang = "text" in layer.label ? layer.label.text[locale === "vi" ? "en" : "vi"] : "";
+    // A layer that is a single structure of the atlas is told about as that one.
+    const first = atlas.conceptOf(layer.els[0]);
+    const own = "concept" in layer.label ? layer.label.concept : layer.els.every((e) => atlas.conceptOf(e) === first) ? first : -1;
+    const otherLang = "text" in layer.label ? layer.label.text[locale === "vi" ? "en" : "vi"] : own >= 0 ? this.cb.panels.otherName(own) : "";
+    const many = plan.layers.length > 1;
 
     this.backdrop.textContent = "";
     const modal = createEl("div", "split-popup");
     modal.setAttribute("role", "dialog");
     modal.setAttribute("aria-modal", "true");
     modal.setAttribute("aria-label", layerName);
+    modal.tabIndex = -1;
     this.modal = modal;
 
     // Header (draggable)
     const head = createEl("header", "split-popup-head");
     const titleWrap = createEl("div", "split-popup-title");
-    const badge = createEl("span", "split-popup-num", String(this.currentIndex + 1));
-    badge.style.setProperty("--c", rgbCss(layer.color));
+    if (many) {
+      const badge = createEl("span", "split-popup-num", String(this.currentIndex + 1));
+      badge.style.setProperty("--c", rgbCss(layer.color));
+      titleWrap.append(badge);
+    }
     const headings = createEl("div", "split-popup-headings");
-    const h2 = createEl("h2", "", layerName);
-    const sub = createEl(
-      "small",
-      "",
-      [otherLang, `${this.currentIndex + 1}/${plan.layers.length}`, this.tr("insp.parts", { n: layer.els.length })].filter(Boolean).join(" · "),
-    );
-    headings.append(h2, sub);
-    titleWrap.append(badge, headings);
+    const h2 = createEl("h2", "", otherLang && otherLang !== layerName ? `${layerName} (${otherLang})` : layerName);
+    headings.append(h2);
+    titleWrap.append(headings);
 
     const nav = createEl("div", "split-popup-nav");
     const mkBtn = (cls: string, iconPath: string, title: string, onClick: () => void): HTMLButtonElement => {
@@ -244,11 +319,11 @@ export class SplitDetailPopup {
       return b;
     };
     const n = plan.layers.length;
-    nav.append(
+    if (many) nav.append(
       mkBtn("sp-icon-btn", ICON.prev, this.tr("split.prev"), () => this.switchTo((this.currentIndex - 1 + n) % n)),
       mkBtn("sp-icon-btn", ICON.next, this.tr("split.next"), () => this.switchTo((this.currentIndex + 1) % n)),
-      mkBtn("sp-icon-btn close", ICON.close, this.tr("practice.close"), () => this.close()),
     );
+    nav.append(mkBtn("sp-icon-btn close", ICON.close, this.tr("practice.close"), () => this.close()));
     head.append(titleWrap, nav);
     this.enableHeaderDrag(head, modal);
 
@@ -260,18 +335,20 @@ export class SplitDetailPopup {
     const canvas = createEl("canvas", "split-popup-canvas");
     const hint = createEl("div", "split-popup-hint", this.tr("split.popupDragHint"));
 
-    // View presets bar (top-left of 3D stage)
+    // View presets positioned on the 4 edges of the 3D stage
     const viewsBar = createEl("div", "split-popup-views");
-    const viewPresets: [string, number, number, AtlasKey][] = [
-      ["A", 0, 0.08, "view.front"],
-      ["P", Math.PI, 0.08, "view.back"],
-      ["L", Math.PI / 2, 0.08, "view.left"],
-      ["R", -Math.PI / 2, 0.08, "view.right"],
+    const viewPresets: [string, string, number, number, AtlasKey][] = [
+      ["A", "pos-top", 0, 0.08, "view.front"],
+      ["P", "pos-bottom", Math.PI, 0.08, "view.back"],
+      ["L", "pos-left", Math.PI / 2, 0.08, "view.left"],
+      ["R", "pos-right", -Math.PI / 2, 0.08, "view.right"],
     ];
-    for (const [letter, y, p, key] of viewPresets) {
-      const vb = createEl("button", "sp-view-pill", letter);
+    for (const [letter, pos, y, p, key] of viewPresets) {
+      const vb = createEl("button", `sp-view-pill ${pos}`, letter);
       vb.type = "button";
-      vb.title = this.tr(key);
+      const label = this.tr(key);
+      vb.title = label;
+      vb.setAttribute("aria-label", label);
       vb.addEventListener("click", () => {
         this.targetYaw = y;
         this.targetPitch = p;
@@ -296,109 +373,202 @@ export class SplitDetailPopup {
       this.updateMaterials();
     });
     const btnZoomOut = mkBtn("sp-tool-btn", ICON.zoomOut, this.tr("zoom.out"), () => {
-      this.targetDist = Math.min(5.2, this.targetDist * 1.2);
+      this.zoom(1.2);
     });
     const btnZoomIn = mkBtn("sp-tool-btn", ICON.zoomIn, this.tr("zoom.in"), () => {
-      this.targetDist = Math.max(1.1, this.targetDist / 1.2);
+      this.zoom(1 / 1.2);
     });
     const btnReset = mkBtn("sp-tool-btn", ICON.reset, this.tr("tool.reset"), () => {
       this.targetYaw = 0.4;
       this.targetPitch = 0.16;
-      this.targetDist = 2.6;
-      this.highlightedConcept = -1;
-      this.updateMaterials();
-      this.syncPartButtons();
+      this.tree?.reset();
+      this.lookAt(null);
     });
     toolsBar.append(btnAuto, btnXray, btnWire, btnZoomOut, btnZoomIn, btnReset);
+    const { onOpenFull, onSeeInBody } = this.cb;
+    if (onOpenFull || onSeeInBody) {
+      const sep = createEl("span", "sp-tool-sep");
+      sep.setAttribute("aria-hidden", "true");
+      const btnFull = mkBtn(
+        "sp-tool-btn",
+        onOpenFull ? ICON.expand : ICON.body,
+        onOpenFull ? this.tr("split.popupFullView") : this.tr("body.see"),
+        () => {
+          const idx = this.currentIndex;
+          const ci = this.chosen && !this.chosen.whole ? this.chosen.part.ci : -1;
+          this.close();
+          if (onOpenFull) onOpenFull(idx);
+          else onSeeInBody!(ci);
+        },
+      );
+      toolsBar.append(sep, btnFull);
+    }
     stageWrap.append(canvas, viewsBar, hint, toolsBar);
 
-    // Right: anatomical notes, connected flows, constituent parts, actions
+    // Right: two tabs, what there is to know about the part chosen and where it lies
     const info = createEl("div", "split-popup-info");
+    const whole: Part = { ci: own, cat: "cat" in layer.label ? layer.label.cat : null, els: layer.els };
+    const nameOfPart = (p: Part): string => (p.ci >= 0 ? this.cb.nameOf(p.ci) : p === whole ? layerName : this.cb.panels.catName(p.cat ?? ""));
+    const tree = new PartTree(
+      atlas,
+      whole,
+      { nameOf: nameOfPart, otherOf: (p) => (p.ci >= 0 ? this.cb.panels.otherName(p.ci) : ""), countTitle: (k) => this.tr("tree.parts", { n: k }), label: this.tr("split.popupParts") },
+      (part, all) => {
+        this.chosen = { part, whole: all };
+        this.lit = all ? null : new Set(part.els);
+        this.updateMaterials();
+        this.lookAt(all ? null : part.els);
+        this.showPart?.();
+        if (!all && part.ci >= 0) this.cb.onSelectConcept(part.ci);
+      },
+    );
+    this.tree = tree;
+    this.chosen = { part: whole, whole: true };
 
-    if (layer.note) {
-      const sec = createEl("section", "sp-sec");
-      sec.append(createEl("h3", "", this.tr("split.popupNotes")), createEl("p", "sp-note-text", layer.note[locale]));
-      info.append(sec);
-    }
+    const tabs = createEl("div", "sp-tabs");
+    tabs.setAttribute("role", "tablist");
+    const pane = createEl("div", "sp-pane");
+    pane.setAttribute("role", "tabpanel");
+    pane.id = "spPane";
+    const parts = createEl("section", "sp-sec sp-parts");
+    parts.append(tree.node);
+    const about = createEl("div", "sp-about-box");
+    const commentsBox = createEl("section", "comments-panel sp-comments");
+    commentsBox.hidden = true;
+    pane.append(parts, about, commentsBox);
 
-    // Connected flows
-    const relatedFlows = this.currentLinks.filter((l) => l.from === this.currentIndex || l.to === this.currentIndex);
-    if (relatedFlows.length) {
-      const sec = createEl("section", "sp-sec");
-      sec.append(createEl("h3", "", this.tr("split.links")));
-      const ul = createEl("ul", "sp-flow-list");
-      for (const fl of relatedFlows) {
-        const li = createEl("li");
-        li.style.setProperty("--k", this.cb.linkColor(fl.kind));
-        const fromName = this.cb.nameOfLayer(plan.layers[fl.from]);
-        const toName = this.cb.nameOfLayer(plan.layers[fl.to]);
-        li.append(createEl("b", "", `${fromName} → ${toName}`), createEl("span", "", fl.text[locale]));
-        ul.append(li);
+    if (tree.empty && this.tab === "parts") this.tab = "info";
+    if (!this.cb.panels.comments && this.tab === "comments") this.tab = "info";
+
+    this.showPart = () => {
+      const { part, whole: all } = this.chosen!;
+      const name = nameOfPart(part);
+      const isParts = this.tab === "parts" && !tree.empty;
+      const isComments = this.tab === "comments" && Boolean(this.cb.panels.comments);
+      parts.hidden = !isParts;
+      about.hidden = isParts || isComments;
+      commentsBox.hidden = !isComments;
+      pane.classList.toggle("place", this.tab === "place");
+      pane.classList.toggle("parts", isParts);
+      pane.classList.toggle("comments", isComments);
+      if (isComments) {
+        this.cb.panels.comments?.(commentsBox, name);
+        return;
       }
-      sec.append(ul);
-      info.append(sec);
-    }
-
-    // Constituent sub-structures
-    const conceptCounts = new Map<number, number>();
-    for (const e of layer.els) {
-      const ci = atlas.conceptOf(e);
-      conceptCounts.set(ci, (conceptCounts.get(ci) ?? 0) + 1);
-    }
-    const parts = [...conceptCounts.entries()].sort((a, b) => b[1] - a[1]);
-    if (parts.length) {
-      const sec = createEl("section", "sp-sec sp-sec-parts");
-      sec.append(createEl("h3", "", `${this.tr("split.popupParts")} (${parts.length})`));
-      const list = createEl("div", "sp-parts-list");
-      for (const [ci] of parts) {
-        const chip = createEl("button", "sp-part-chip", this.cb.nameOf(ci));
-        chip.type = "button";
-        chip.dataset.ci = String(ci);
-        chip.addEventListener("click", () => {
-          this.highlightedConcept = this.highlightedConcept === ci ? -1 : ci;
-          this.updateMaterials();
-          this.syncPartButtons();
-          this.cb.onSelectConcept(ci);
-        });
-        list.append(chip);
+      this.cb.panels.comments?.(null);
+      if (isParts) return;
+      const kids: HTMLElement[] = [];
+      if (this.tab === "place") kids.push(this.cb.panels.place(part, name));
+      else {
+        kids.push(
+          this.cb.panels.info(part, name, {
+            light: (els) => {
+              this.lit = els ? new Set(els) : this.chosen!.whole ? null : new Set(this.chosen!.part.els);
+              this.updateMaterials();
+              this.lookAt(els ?? (this.chosen!.whole ? null : this.chosen!.part.els));
+            },
+            goTo: (ci) => (tree.holds(ci) ? () => tree.goTo(ci) : null),
+          }),
+        );
+        if (all) kids.unshift(...this.layerNotes(plan, layer, locale));
       }
-      sec.append(list);
-      info.append(sec);
+      about.replaceChildren(...kids);
+      pane.scrollTop = 0;
+    };
+    const ids: [TabId, string, AtlasKey][] = [
+      ["info", ICON.info, "board.about"],
+      ["place", ICON.body, "body.where"],
+      ...(!tree.empty ? ([["parts", ICON.parts, "split.popupParts"]] as [TabId, string, AtlasKey][]) : []),
+      ...(this.cb.panels.comments ? ([["comments", ICON.comment, "comments.addForLayer"]] as [TabId, string, AtlasKey][]) : []),
+    ];
+    const buttons = ids.map(([id, iconPath, key]) => {
+      const b = createEl("button", "sp-tab");
+      b.type = "button";
+      b.innerHTML = `${svg(iconPath)}<span>${this.tr(key)}</span>`;
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-controls", pane.id);
+      b.addEventListener("click", () => {
+        if (this.tab === id) return;
+        this.tab = id;
+        syncTabs();
+        this.showPart?.();
+        pane.scrollTop = 0;
+      });
+      return b;
+    });
+    const syncTabs = (): void =>
+      buttons.forEach((b, i) => {
+        const on = ids[i][0] === this.tab;
+        b.classList.toggle("on", on);
+        b.setAttribute("aria-selected", String(on));
+        b.tabIndex = on ? 0 : -1;
+      });
+    tabs.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      e.preventDefault();
+      const i = ids.findIndex(([id]) => id === this.tab);
+      const step = e.key === "ArrowRight" ? 1 : -1;
+      const next = buttons[(i + step + buttons.length) % buttons.length];
+      next.click();
+      next.focus();
+    });
+    syncTabs();
+    tabs.append(...buttons);
+    if (!this.cb.panels.comments) {
+      const btnComment = createEl("button", "sp-tab");
+      btnComment.type = "button";
+      btnComment.innerHTML = `${svg(ICON.comment)}<span>${this.tr("comments.addForLayer")}</span>`;
+      btnComment.addEventListener("click", () => {
+        const idx = this.currentIndex;
+        this.close();
+        this.cb.onComment(idx, layerName);
+      });
+      tabs.append(btnComment);
     }
-
-    // Footer actions
-    const actions = createEl("div", "split-popup-actions");
-    const btnFull = createEl("button", "sp-action-btn primary");
-    btnFull.type = "button";
-    btnFull.innerHTML = `${svg(ICON.expand)}<span>${this.tr("split.popupFullView")}</span>`;
-    btnFull.addEventListener("click", () => {
-      const idx = this.currentIndex;
-      this.close();
-      this.cb.onOpenFull(idx);
-    });
-    const btnComment = createEl("button", "sp-action-btn");
-    btnComment.type = "button";
-    btnComment.innerHTML = `${svg(ICON.comment)}<span>${this.tr("comments.addForLayer")}</span>`;
-    btnComment.addEventListener("click", () => {
-      const idx = this.currentIndex;
-      this.close();
-      this.cb.onComment(idx, layerName);
-    });
-    actions.append(btnFull, btnComment);
-    info.append(actions);
+    info.append(tabs, pane);
 
     body.append(stageWrap, info);
     modal.append(head, body);
     this.backdrop.append(modal);
 
     this.initViewer(canvas, stageWrap, plan, layer, atlas, this.currentGeom);
+    this.showPart();
   }
 
-  private syncPartButtons(): void {
-    if (!this.modal) return;
-    for (const b of this.modal.querySelectorAll<HTMLButtonElement>(".sp-part-chip")) {
-      b.classList.toggle("on", Number(b.dataset.ci) === this.highlightedConcept);
+  /** What is written for a layer of a structure taken apart: its note, and how it works with the others. */
+  private layerNotes(plan: Plan, layer: PlanLayer, locale: Locale): HTMLElement[] {
+    const out: HTMLElement[] = [];
+    if (layer.note) {
+      const sec = createEl("section", "sp-sec");
+      sec.append(createEl("h3", "", this.tr("split.popupNotes")), createEl("p", "sp-note-text", layer.note[locale]));
+      out.push(sec);
     }
+    const flows = this.currentLinks.filter((l) => l.from === this.currentIndex || l.to === this.currentIndex);
+    if (flows.length) {
+      const sec = createEl("section", "sp-sec");
+      sec.append(createEl("h3", "", this.tr("split.links")));
+      const ul = createEl("ul", "split-links");
+      for (const fl of flows) {
+        const li = createEl("li");
+        li.style.setProperty("--k", this.cb.linkColor(fl.kind));
+        li.append(createEl("b", "", `${this.cb.nameOfLayer(plan.layers[fl.from])} → ${this.cb.nameOfLayer(plan.layers[fl.to])}`), createEl("span", "d", fl.text[locale]));
+        ul.append(li);
+      }
+      sec.append(ul);
+      out.push(sec);
+    }
+    return out;
+  }
+
+  private zoom(k: number): void {
+    this.targetDist = Math.max(0.3, Math.min(this.home * 2, this.targetDist * k));
+  }
+  /** Go up to these meshes, or back to where the whole is seen. */
+  private lookAt(els: readonly number[] | null): void {
+    const p = els && this.placeOf?.(els);
+    if (p) this.targetLook.copy(p.at);
+    else this.targetLook.set(0, 0, 0);
+    this.targetDist = p ? Math.max(this.home * 0.28, Math.min(this.home, this.home * p.size * 1.7)) : this.home;
   }
 
   private enableHeaderDrag(head: HTMLElement, modal: HTMLElement): void {
@@ -477,12 +647,19 @@ export class SplitDetailPopup {
       });
       const mesh = new THREE.Mesh(geo, mat);
       group.add(mesh);
-      this.entries.push({ elIndex, conceptIndex: atlas.conceptOf(elIndex), mesh, baseColor });
+      this.entries.push({ elIndex, mesh, baseColor });
     }
 
     this.yaw = this.targetYaw = 0.4;
     this.pitch = this.targetPitch = 0.16;
-    this.dist = this.targetDist = 2.6;
+    this.look.set(0, 0, 0);
+    this.targetLook.set(0, 0, 0);
+    this.placeOf = (els) => {
+      const b = atlas.bbox(els);
+      if (!b) return null;
+      const at = new THREE.Vector3((b[0] + b[3]) / 2 - center[0], (b[1] + b[4]) / 2 - center[1], (b[2] + b[5]) / 2 - center[2]).multiplyScalar(normScale);
+      return { at, size: Math.max(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / maxExtent };
+    };
 
     // Orbit, zoom, and raycast picking on the mini-canvas
     const raycaster = new THREE.Raycaster();
@@ -520,10 +697,7 @@ export class SplitDetailPopup {
         if (hits.length) {
           const entry = this.entries.find((x) => x.mesh === hits[0].object);
           if (entry) {
-            this.highlightedConcept = this.highlightedConcept === entry.conceptIndex ? -1 : entry.conceptIndex;
-            this.updateMaterials();
-            this.syncPartButtons();
-            this.cb.onSelectConcept(entry.conceptIndex);
+            this.tree?.pickMesh(entry.elIndex);
           }
         }
       }
@@ -534,7 +708,7 @@ export class SplitDetailPopup {
       "wheel",
       (e) => {
         e.preventDefault();
-        this.targetDist = Math.max(1.1, Math.min(5.2, this.targetDist * Math.exp(e.deltaY * 0.0012)));
+        this.zoom(Math.exp(e.deltaY * 0.0012));
       },
       { passive: false },
     );
@@ -545,8 +719,12 @@ export class SplitDetailPopup {
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
+      const was = this.home;
+      this.home = 3 / Math.min(1, camera.aspect);
+      if (this.targetDist === was) this.targetDist = this.home;
     };
     resize();
+    this.dist = this.targetDist = this.home;
     this.resizeObs = new ResizeObserver(resize);
     this.resizeObs.observe(container);
 
@@ -556,14 +734,15 @@ export class SplitDetailPopup {
       this.yaw += (this.targetYaw - this.yaw) * 0.16;
       this.pitch += (this.targetPitch - this.pitch) * 0.16;
       this.dist += (this.targetDist - this.dist) * 0.16;
+      this.look.lerp(this.targetLook, 0.16);
 
       const cp = Math.cos(this.pitch);
       this.camera.position.set(
         this.dist * cp * Math.sin(this.yaw),
         this.dist * Math.sin(this.pitch),
         this.dist * cp * Math.cos(this.yaw),
-      );
-      this.camera.lookAt(0, 0, 0);
+      ).add(this.look);
+      this.camera.lookAt(this.look);
       this.renderer.render(this.scene, this.camera);
       this.raf = requestAnimationFrame(tick);
     };
@@ -571,18 +750,18 @@ export class SplitDetailPopup {
   }
 
   private updateMaterials(): void {
-    const hi = this.highlightedConcept;
+    const { lit } = this;
     for (const item of this.entries) {
       const mat = item.mesh.material as THREE.MeshStandardMaterial;
-      const isLit = hi < 0 || item.conceptIndex === hi;
+      const isLit = !lit || lit.has(item.elIndex);
       mat.wireframe = this.wireframe;
       if (this.xray) {
         mat.transparent = true;
         mat.opacity = isLit ? 0.42 : 0.12;
         mat.depthWrite = false;
-      } else if (hi >= 0 && !isLit) {
+      } else if (!isLit) {
         mat.transparent = true;
-        mat.opacity = 0.22;
+        mat.opacity = 0.1;
         mat.depthWrite = false;
       } else {
         mat.transparent = false;
@@ -590,7 +769,7 @@ export class SplitDetailPopup {
         mat.depthWrite = true;
       }
       mat.color.copy(item.baseColor);
-      if (hi >= 0 && isLit) mat.emissive.copy(item.baseColor).multiplyScalar(0.18);
+      if (lit && isLit) mat.emissive.copy(item.baseColor).multiplyScalar(0.18);
       else mat.emissive.setHex(0x000000);
       mat.needsUpdate = true;
     }

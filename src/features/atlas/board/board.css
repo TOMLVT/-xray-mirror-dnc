@@ -164,7 +164,6 @@ dialog.new-file { width: min(620px, 94vw); padding: 20px; border-radius: 16px; }
 .body-bar[hidden], #app:is([data-home], [data-film], [data-catalog]) .body-bar, #app.presenting:not([data-inbody]) .body-bar { display: none; }
 .body-bar b { padding-left: 10px; font-size: 14px; }
 .body-bar .seg button { white-space: nowrap; }
-#app[data-inbody] .stage > .file-tools { display: none; }
 #app[data-file][data-inbody]:not(.presenting) .stage-nav { display: flex; }
 #app[data-inbody] .stage-nav .nav-reset { display: none; }
 .body-tags { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; }

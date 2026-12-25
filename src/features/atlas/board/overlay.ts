@@ -5,6 +5,7 @@ import { state, tr } from "../app/state";
 import { inlineEdit } from "../ui/inlineEdit";
 import { INSPECT_SVG, inspectStructure } from "../viewer/clones";
 import { board, boxOf, boxOfAll, commit, itemById, itemName, items, LINE, localBox, lookOnly, pick, pickedItems, renameItem, repaint, shape, toStage, wordsFont } from "./board";
+import { showInBody } from "./inBody";
 import type { BoardItem, FrameItem, Guide, OrganItem, Rect, TextItem } from "./model";
 import { BOARD_TEXT_MAX } from "./model";
 
@@ -130,7 +131,10 @@ function nameNode(it: OrganItem): HTMLElement {
 export function inspectItem(it: OrganItem): void {
   const off = new Set(it.off);
   const els = shape(it)?.els.filter((e) => !off.has(state.atlas!.elements[e].k));
-  inspectStructure(it.id, it.concept, els);
+  inspectStructure(it.id, it.concept, els, () => {
+    pick([it.id]);
+    showInBody();
+  });
 }
 
 /** The card a structure lies on, the same as those beside the body. */

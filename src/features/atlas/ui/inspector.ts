@@ -4,13 +4,11 @@ import { mirrorEntry } from "@/utils/mirrorLink";
 import { $, cssColor, el } from "../app/dom";
 import { settleScroll } from "../app/sessionStore";
 import { catName, fmt, state, tr } from "../app/state";
-import { findReference, loadReference, moreText, referenceLinks, referenceText } from "../data/reference";
-import { viName } from "../data/vi";
 import type { AtlasKey } from "../i18n";
-import { ImageViewer } from "../imageViewer/imageViewer";
 import { ICONS as SPLIT_ICONS } from "../split/view";
 import { select } from "../viewer/selection";
 import { cardSubject, planOf, renderSplitCard, updateSplitHint } from "../viewer/splitMode";
+import { aboutNodes, readAbout } from "./about";
 import { resetAi } from "./aiExplain";
 import { isCommentsOpen, renderCommentsPanel, syncInspectorForComments } from "./comments";
 import { nameOf, otherName } from "./names";
@@ -113,79 +111,10 @@ let wikiToken = 0;
 /** Description, picture and sources of a structure, from the checked reference data. */
 async function loadWiki(ci: number): Promise<void> {
   const tok = ++wikiToken;
-  const a = state.atlas!;
-  const text = $("#wikiText");
-  const about = $("#wikiAbout");
-  const links = $("#wikiLinks");
-  const fig = $("#wikiFig");
-  const src = $("#wikiSource");
-  const more = $<HTMLDetailsElement>("#wikiMore");
-  const reset = (msg: string): void => {
-    about.hidden = true;
-    fig.hidden = true;
-    more.hidden = true;
-    links.textContent = "";
-    src.textContent = "";
-    text.textContent = msg;
-    text.lang = state.locale;
-  };
-  reset(tr("wiki.loading"));
-  const data = await loadReference().catch(() => null);
-  if (tok !== wikiToken) return;
-  const hit = data && findReference(data, a.concepts[ci].name);
-  // A definition of exactly this structure (Z-Anatomy glossary, English) beats one of something larger.
-  const def = a.glossaryOf(ci)?.def?.text;
-  if (!hit?.exact && def) {
-    reset(def);
-    text.lang = "en";
-    src.textContent = tr("wiki.glossary");
-    return;
-  }
-  if (!hit) {
-    reset(tr(data ? "wiki.none" : "wiki.offline"));
-    return;
-  }
-  const { article } = hit;
-  const shown = referenceText(article, state.locale);
-  text.textContent = shown.text;
-  text.lang = shown.lang;
-  const plain = (article.n ?? article.t).replace(/\s*\([^)]*\)/g, "");
-  const vi = viName(plain.toLowerCase());
-  const title = state.locale === "vi" && vi.complete ? vi.text : plain;
-  if (!hit.exact) {
-    about.textContent = tr("wiki.larger", { title });
-    about.hidden = false;
-  }
-  src.textContent = tr((shown.lang === "vi" ? article.own : article.ownEn) ? "wiki.own" : shown.lang !== state.locale ? "wiki.fallbackEn" : "wiki.fromWikipedia");
-  const extra = moreText(article, state.locale);
-  if (extra) {
-    $("#wikiMoreTitle").textContent = tr(extra.lang === "vi" ? "wiki.more" : "wiki.moreEn");
-    const body = $("#wikiMoreText");
-    body.textContent = extra.text;
-    body.lang = extra.lang;
-    // Vietnamese is read along with the text above; English is there for those who want it.
-    more.open = extra.lang === "vi";
-    more.hidden = false;
-  }
-  for (const l of referenceLinks(hit, state.locale)) {
-    const label = l.kind === "wikipedia" ? tr("wiki.read", { title: l.title }) : tr(`wiki.${l.kind}`, { id: l.title });
-    links.appendChild(el("li", {}, el("a", { href: l.url, target: "_blank", rel: "noopener", text: label })));
-  }
-  if (article.img) {
-    const img = $<HTMLImageElement>("#wikiImg");
-    img.onload = () => {
-      if (tok !== wikiToken) return;
-      fig.hidden = false;
-      settleScroll();
-    };
-    img.alt = tr("wiki.imageAlt", { title: article.t });
-    img.src = article.img.u;
-    const credit = $<HTMLAnchorElement>("#wikiCredit");
-    credit.href = article.img.p;
-    credit.textContent = tr("wiki.credit", { by: article.img.by || "Wikimedia Commons", licence: article.img.l });
-    const { u: src, p: page } = article.img;
-    $("#wikiZoom").onclick = () => (state.viewer ??= new ImageViewer(tr)).open({ src, page, title, credit: credit.textContent! });
-  }
+  const into = $("#wiki");
+  into.replaceChildren(...aboutNodes(null, settleScroll));
+  const about = await readAbout(ci);
+  if (tok === wikiToken) into.replaceChildren(...aboutNodes(about, settleScroll));
 }
 
 export function positionPin(): void {

@@ -171,36 +171,28 @@ export function paintTags(ctx: CanvasRenderingContext2D, k: number, face: string
 
 // ---- the switch over the stage ----
 
-/** On the board, or in the body: there as soon as something lies on the board. */
+/** On the board, or in the body: synced with the toolbar icons. */
 export function syncBodyBar(): void {
-  const bar = $("#bodyBar");
+  $("#bodyBar").hidden = true;
   const list = board.data && (board.on || board.inBody) ? organsForBody() : [];
-  bar.hidden = !list.length;
   const { inBody } = board;
-  const name = !inBody ? "" : list.length === 1 ? itemName(list[0]) : tr("board.picked", { n: list.length });
-  const key = `${state.locale} ${inBody} ${name}`;
-  if (bar.dataset.of === key) return;
-  bar.dataset.of = key;
-  const b = (on: boolean, text: string, run: () => void, title = text): HTMLElement => el("button", { type: "button", class: on ? "on" : "", "aria-pressed": String(on), title, text, onclick: run });
-  bar.replaceChildren(
-    ...(name ? [el("b", { title: name, text: name })] : []),
-    el("div", { class: "seg", role: "group", "aria-label": tr("body.where") }, [
-      b(!inBody, tr("body.onBoard"), backToBoard),
-      b(inBody, tr("bp.inBody"), showInBody, `${tr("bp.inBody")} (B)`),
-    ]),
-  );
+  for (const b of document.querySelectorAll<HTMLButtonElement>("#fileTools [data-where]")) {
+    const on = b.dataset.where === (inBody ? "body" : "board");
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", String(on));
+    if (b.dataset.where === "body") b.disabled = !list.length;
+  }
 }
 
 // ---- the picture in the right panel ----
 
-const W = 640;
-const H = 400;
-const SIDE = 170; // for the whole body, beside the place itself
+const SMALL = { w: 640, h: 400, side: 170 }; // `side`: for the whole body, beside the place itself
 const pictures = new Map<string, HTMLCanvasElement>();
 let pale: { atlas: unknown; skin: Shape; bones: Shape } | null = null;
 
 /** Where these lie, from the front: the place itself, and the whole body beside it. */
-function draw(list: readonly OrganItem[], to: HTMLCanvasElement): boolean {
+function draw(els: number[], to: HTMLCanvasElement, side: number): boolean {
+  const { width: W, height: H } = to;
   const a = state.atlas!;
   const geo = state.loaded!.geometry;
   if (pale?.atlas !== a) {
@@ -208,7 +200,7 @@ function draw(list: readonly OrganItem[], to: HTMLCanvasElement): boolean {
     pale = { atlas: a, skin: of("skin"), bones: of("bone", "cartilage") };
   }
   const { skin, bones } = pale;
-  const own = outline(a, geo, [...new Set(list.flatMap(meshesOf))]);
+  const own = outline(a, geo, els);
   const all = a.index.bbox;
   const half = (all[4] - all[1]) / 2;
   const dark = state.renderer.background[0] < 0.5;
@@ -234,24 +226,28 @@ function draw(list: readonly OrganItem[], to: HTMLCanvasElement): boolean {
   const r = Math.max(own.reach * 1.35, half * 0.17);
   const whole = r > half * 0.75; // too large for a closer look
   if (whole) return paint(W, 0, middle, half * 1.05, false);
-  return paint(W - SIDE, 0, own.center, r, false) && paint(SIDE, W - SIDE, middle, half * 1.06, true);
+  return paint(W - side, 0, own.center, r, false) && paint(side, W - side, middle, half * 1.06, true);
 }
 
-/** The picture, drawn when the panel is there; a press shows it large. */
+/** A picture of where these meshes lie, drawn as soon as it is on the page; the latest ones are kept. */
+export function placePicture(els: number[], { w, h, side } = SMALL): HTMLCanvasElement {
+  const key = JSON.stringify([state.loaded!.source.id, state.renderer.background, w, h, els]);
+  const known = pictures.get(key);
+  if (known) return known;
+  const fresh = el("canvas", { width: String(w), height: String(h), "aria-hidden": "true" });
+  requestAnimationFrame(() => {
+    if (!fresh.isConnected || !state.atlas || !draw(els, fresh, side)) return;
+    pictures.set(key, fresh);
+    if (pictures.size > 24) pictures.delete(pictures.keys().next().value!);
+  });
+  return fresh;
+}
+
+/** The one in the panel; a press shows the place in the body itself. */
 export function bodyPicture(): HTMLElement | null {
   const list = organsForBody();
   if (!list.length || !state.loaded) return null;
-  const key = JSON.stringify([state.loaded.source.id, state.renderer.background, list.map((i) => [i.concept, i.meshes, i.off])]);
-  let canvas = pictures.get(key);
-  if (!canvas) {
-    const fresh = el("canvas", { width: String(W), height: String(H), "aria-hidden": "true" });
-    canvas = fresh;
-    requestAnimationFrame(() => {
-      if (!fresh.isConnected || !state.atlas || !draw(list, fresh)) return;
-      pictures.set(key, fresh);
-      if (pictures.size > 24) pictures.delete(pictures.keys().next().value!);
-    });
-  }
+  const canvas = placePicture([...new Set(list.flatMap(meshesOf))]);
   const b = el("button", { type: "button", class: "body-pic", title: `${tr("body.see")} (B)`, "aria-label": tr("body.see"), onclick: showInBody }, canvas);
   b.appendChild(el("i", { html: icon("inBody") }));
   return b;

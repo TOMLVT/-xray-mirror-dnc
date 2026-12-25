@@ -107,7 +107,7 @@ export const DEFAULT_CATEGORIES: Record<string, AtlasCategory> = {
 export const HIDDEN_BY_DEFAULT: ReadonlySet<string> = new Set(["skin", "fascia", "pregnancy"]);
 
 // Upper-ontology classes ("anatomical entity", "organ zone" ...) tell a learner nothing.
-const GENERIC_CLASS =
+export const GENERIC_CLASS =
   /^(anatomical entity|physical anatomical entity|material anatomical entity|immaterial anatomical entity|anatomical structure|anatomical set|anatomical cluster|cardinal organ part|cardinal body part|organ region|organ zone|organ component|organ part|organ segment|segment of organ|zone of .*|region of organ.*|subdivision of .*|portion of tissue|body part|set of .*organs?)$/;
 
 /** Name without side words, used to look a structure up in glossaries and encyclopaedias. */

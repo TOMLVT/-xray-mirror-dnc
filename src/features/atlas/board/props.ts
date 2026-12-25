@@ -13,7 +13,6 @@ import {
 } from "./board";
 import { tidyBoardFrame, unframePicked } from "./frames";
 import { backToBoard, bodyPicture, organsForBody } from "./inBody";
-import { showNames } from "./menu";
 import type { AlignTo, BoardItem, OrganItem, TextItem } from "./model";
 import { BOARD_TEXT_MAX, membersOf, normalDegrees, tops, withMembers } from "./model";
 import { boxFrom } from "./shape";
@@ -141,18 +140,7 @@ export function showBoardProps(): void {
 }
 
 function pageSections(): HTMLElement[] {
-  const names = el("input", { type: "checkbox", class: "toggle" });
-  names.checked = board.data!.names;
-  names.addEventListener("change", () => showNames(names.checked));
-  const organs = items().filter((i) => i.kind === "organ").length;
-  return [
-    el("section", { class: "prop" }, [
-      el("label", { class: "check names-check" }, [names, el("span", { text: tr("board.names") })]),
-      organs > 1 ? el("div", { class: "btn-pair" }, [button("tidy", tr("board.tidy"), () => tidyPicked(items().filter((i) => !i.locked && !i.hidden)))]) : null,
-    ]),
-    lookSection(),
-    bodySection(),
-  ];
+  return [lookSection(), bodySection()];
 }
 
 /** While they are shown in the body: what they are, and where one goes back. */

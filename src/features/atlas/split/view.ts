@@ -3,7 +3,7 @@
 // shows one layer with its parts named. Layers move in the plane of the screen, so turning the view
 // spins each one in place and the arrangement stays.
 import { bendLinks, curve, drawCurve, pointOn, type Bend, type Rect } from "./curves";
-import { SplitDetailPopup } from "./detailPopup";
+import { SplitDetailPopup, type DetailPanels } from "./detailPopup";
 import {
   bestPorts,
   cardRect,
@@ -57,6 +57,8 @@ export interface SplitHost {
   listOpen(): boolean;
   setListOpen(open: boolean): void;
   changed(): void;
+  /** What the detail popup shows beside the structure. */
+  panels: DetailPanels;
   /** Open the comments panel targeting a specific anatomical layer/structure. */
   commentOn?(subject: string): void;
 }
@@ -295,6 +297,7 @@ export class SplitView {
       locale: () => this.host.locale(),
       nameOf: (ci) => this.host.nameOf(ci),
       nameOfLayer: (l) => this.nameOfLayer(l),
+      panels: this.host.panels,
       linkColor: (k) => LINK_COLOR[k],
       onOpenFull: (idx) => this.show(idx),
       onSelectConcept: (ci) => this.host.select(ci),
@@ -2000,8 +2003,8 @@ export class SplitView {
   }
 
   /** The card in the information panel: the layers in order, with what each one is. */
-  renderPanel(plan: Plan | null, subject: number): void {
-    const card = this.panel;
+  /** The layers of a structure, in the panel; or in another place, where a press on one goes to `onLayer`. */
+  renderPanel(plan: Plan | null, subject: number, card = this.panel, onLayer?: (layer: PlanLayer, row: HTMLElement) => void): void {
     card.textContent = "";
     const body = this.host.body();
     const wall = body && !plan && subject >= 0 ? wallFor(body.atlas, subject) : null;
@@ -2019,7 +2022,7 @@ export class SplitView {
       const h = el("h3");
       h.append(toggle);
       const content = el("div", "split-body");
-      content.id = "splitLayers";
+      content.id = onLayer ? "popupLayers" : "splitLayers";
       toggle.setAttribute("aria-controls", content.id);
       const clip = el("div", "split-clip");
       content.append(clip);
@@ -2027,10 +2030,10 @@ export class SplitView {
         acc.classList.toggle("open", open);
         toggle.setAttribute("aria-expanded", String(open));
       };
-      set(this.host.listOpen());
+      set(onLayer ? true : this.host.listOpen());
       toggle.addEventListener("click", () => {
         const open = !acc.classList.contains("open");
-        this.host.setListOpen(open);
+        if (!onLayer) this.host.setListOpen(open);
         set(open);
       });
       acc.append(h, content);
@@ -2056,7 +2059,7 @@ export class SplitView {
       const ol = el("ol", "split-wall");
       for (const l of wall.layers) ol.append(el("li", "", l[this.host.locale()]));
       clip.append(ol);
-      if (wall.elsewhere) {
+      if (wall.elsewhere && !onLayer) {
         const { source, ids } = wall.elsewhere;
         const side = body.atlas.concepts[subject].name.toLowerCase();
         const id = side.includes("left") ? ids.left : side.includes("right") ? ids.right : ids.both;
@@ -2068,7 +2071,7 @@ export class SplitView {
       sources(wall.sources, clip);
       return;
     }
-    const on = this.open && this.plan?.ci === plan!.ci;
+    const on = !onLayer && this.open && this.plan?.ci === plan!.ci;
     const clip = fold(`${this.host.nameOf(plan!.ci)}: ${this.tr("split.count", { n: plan!.layers.length })}, ${this.orderText(plan!).toLowerCase()}.`);
     const ol = el("ol", "split-list");
     plan!.layers.forEach((l, i) => {
@@ -2089,12 +2092,15 @@ export class SplitView {
         b.classList.add("on");
         b.setAttribute("aria-current", "true");
       }
-      b.addEventListener("click", () => {
-        if (!(this.open && this.plan?.ci === plan!.ci)) this.host.toggle();
-        this.show(this.active === i ? -1 : i);
-      });
-      b.addEventListener("pointerenter", () => this.open && this.setHover(i));
-      b.addEventListener("pointerleave", () => this.open && this.setHover(-1));
+      if (onLayer) b.addEventListener("click", () => onLayer(l, b));
+      else {
+        b.addEventListener("click", () => {
+          if (!(this.open && this.plan?.ci === plan!.ci)) this.host.toggle();
+          this.show(this.active === i ? -1 : i);
+        });
+        b.addEventListener("pointerenter", () => this.open && this.setHover(i));
+        b.addEventListener("pointerleave", () => this.open && this.setHover(-1));
+      }
       li.append(b);
       ol.append(li);
     });

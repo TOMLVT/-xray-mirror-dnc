@@ -29,18 +29,26 @@ const aiCache = new Map<string, Explanation>(
 );
 let aiToken = 0;
 
+const keyOf = (ci: number): string => `${state.locale}:${state.atlas!.concepts[ci].id}`;
+/** What to do when a structure named in an explanation is pressed; null when it cannot be shown there. */
+type GoTo = (ci: number) => (() => void) | null;
+const inBody: GoTo = (ci) => () => select(ci, { focus: true });
+
 export function resetAi(): void {
   aiToken++;
   const out = $("#aiOut");
   out.textContent = "";
   $<HTMLButtonElement>("#aiBtn").disabled = false;
-  const key = state.selection >= 0 && state.atlas ? `${state.locale}:${state.atlas.concepts[state.selection].id}` : "";
-  const cached = key ? aiCache.get(key) : undefined;
-  if (cached) renderAi(cached);
+  if (state.selection >= 0 && state.atlas) showKnownAi(state.selection, out, inBody);
 }
 
-function renderAi(x: Explanation): void {
-  const out = $("#aiOut");
+/** The explanation asked for before, if there is one. */
+export function showKnownAi(ci: number, out: HTMLElement, goTo: GoTo): void {
+  const known = aiCache.get(keyOf(ci));
+  if (known) renderAi(known, out, goTo);
+}
+
+function renderAi(x: Explanation, out: HTMLElement, goTo: GoTo): void {
   out.textContent = "";
   if (x.name_local) out.appendChild(el("p", { class: "ai-name", text: x.name_local }));
   if (x.summary) out.appendChild(el("p", { text: x.summary }));
@@ -55,9 +63,8 @@ function renderAi(x: Explanation): void {
     for (const r of x.relations) {
       const hit = r.en ? state.atlas?.search(r.en, 1)[0] : undefined;
       const label = r.en && r.en.toLowerCase() !== r.name.toLowerCase() ? `${r.name} · ${r.en}` : r.name;
-      ul.appendChild(
-        el("li", {}, hit !== undefined ? el("button", { type: "button", text: label, onclick: () => select(hit, { focus: true }) }) : el("span", { text: label })),
-      );
+      const go = hit !== undefined ? goTo(hit) : null;
+      ul.appendChild(el("li", {}, go ? el("button", { type: "button", text: label, onclick: go }) : el("span", { text: label })));
     }
     out.appendChild(el("div", { class: "ai-block" }, [el("h4", { text: tr("ai.relations") }), ul]));
   }
@@ -71,12 +78,14 @@ function renderAi(x: Explanation): void {
 
 export async function explainWithAi(): Promise<void> {
   if (!state.atlas || state.selection < 0) return;
-  const a = state.atlas;
-  const ci = state.selection;
-  const key = `${state.locale}:${a.concepts[ci].id}`;
   const tok = ++aiToken;
-  const btn = $<HTMLButtonElement>("#aiBtn");
-  const out = $("#aiOut");
+  await askAi(state.selection, $<HTMLButtonElement>("#aiBtn"), $("#aiOut"), inBody, () => tok === aiToken);
+}
+
+/** Ask for an explanation and write it into `out`, as long as that is `wanted`. */
+export async function askAi(ci: number, btn: HTMLButtonElement, out: HTMLElement, goTo: GoTo, wanted: () => boolean): Promise<void> {
+  const a = state.atlas!;
+  const key = keyOf(ci);
   btn.disabled = true;
   out.textContent = "";
   out.appendChild(el("p", { class: "note pulse", text: tr("ai.loading") }));
@@ -94,16 +103,16 @@ export async function explainWithAi(): Promise<void> {
       }),
     });
     const body = (await res.json().catch(() => null)) as { result?: Explanation; message?: string } | null;
-    if (tok !== aiToken) return;
+    if (!wanted()) return;
     if (!res.ok || !body?.result) throw new Error(body?.message ?? `HTTP ${res.status}`);
     aiCache.set(key, body.result);
     tabStore.set(AI_KEY, JSON.stringify([...aiCache].slice(-20)));
-    renderAi(body.result);
+    renderAi(body.result, out, goTo);
   } catch (e) {
-    if (tok !== aiToken) return;
+    if (!wanted()) return;
     out.textContent = "";
     out.appendChild(el("p", { class: "note warn", text: tr("ai.error", { msg: e instanceof Error ? e.message : String(e) }) }));
   } finally {
-    if (tok === aiToken) btn.disabled = false;
+    if (wanted()) btn.disabled = false;
   }
 }

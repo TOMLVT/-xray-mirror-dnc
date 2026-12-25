@@ -36,7 +36,7 @@ import { focusSelection, select } from "../viewer/selection";
 import { planOf, toggleSplit } from "../viewer/splitMode";
 import { backToStart } from "../viewer/startView";
 import { board, copyPicked, duplicatePicked, faceTo, fitBoard, fitPicked, hideItems, items, itemById, lockItems, nudge, orderPicked, paste, pick, pickAll, pickedItems, pickNext, removeItems, setTurning, setView, alignPicked } from "../board/board";
-import { backToBoard, frameInBody, showInBody, toggleInBody } from "../board/inBody";
+import { backToBoard, frameInBody, showInBody, syncBodyBar, toggleInBody } from "../board/inBody";
 import { showNames } from "../board/menu";
 import { canUnframe, fitFrame, frameThePicked, unframePicked } from "../board/frames";
 import { editText, inspectItem } from "../board/overlay";
@@ -94,12 +94,16 @@ export function renderToolbar(): void {
     ]);
   const frame = button("frame", `${tr("frame.tool")} (Shift+F)\n${tr("frame.straight")}`, { "data-tool-set": "frame" }, () => pressed("frame"));
   if (board.data) {
+    const where = el("div", { class: "tool-seg", role: "group", "aria-label": tr("body.where") }, [
+      button("grid", tr("body.onBoard"), { "data-where": "board" }, backToBoard),
+      button("inBody", `${tr("bp.inBody")} (B)`, { "data-where": "body" }, showInBody),
+    ]);
     bar.append(
       hand,
       frame,
-      button("library", `${tr("board.openLibrary")} (Shift+I)`, { id: "toolLibrary" }, openLibrary),
       button("text", `${tr("board.toolText")} (T)`, { "data-tool-set": "label" }, () => pressed("label")),
-      button("note", `${tr("practice.toolNote")} (C)`, { "data-tool-set": "note" }, () => pressed("note")),
+      el("hr"),
+      where,
       el("hr"),
       button("names", `${tr("board.names")} (N)`, { id: "toolNames" }, () => showNames()),
       button("view", `${tr("zoom.fit")} (Shift+1)`, {}, zoomToFit),
@@ -160,6 +164,7 @@ export function syncToolbar(): void {
   const names = document.querySelector("#toolNames");
   names?.classList.toggle("on", board.data?.names === true);
   names?.setAttribute("aria-pressed", String(board.data?.names === true));
+  syncBodyBar();
 }
 
 // ---- right click on the model ----

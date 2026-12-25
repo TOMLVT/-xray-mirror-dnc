@@ -7,6 +7,8 @@ import { saveImage } from "../viewer/saveImage";
 import { openMenu } from "../ui/menu";
 import { setFilm, setXray } from "../viewer/viewStyle";
 import type { ViewName } from "../viewer/renderer";
+import { board } from "../board/board";
+import { showBoardProps } from "../board/props";
 import { setBody, sexOf } from "./controller";
 import { icon } from "./icons";
 import { deleteMark, markPlace, markText, showMark } from "./marks";
@@ -22,7 +24,7 @@ export const currentLook = (): "basic" | "xray" | "film" => (state.renderer.styl
 const VIEWS: [ViewName, string][] = [["front", "A"], ["back", "P"], ["left", "L"], ["right", "R"]];
 const PLANES: PlaneKind[] = ["axial", "coronal", "sagittal"];
 
-function section(title: string, add: { label: string; run: (at: HTMLElement) => void } | null, body: (Node | null)[]): HTMLElement {
+export function section(title: string, add: { label: string; run: (at: HTMLElement) => void } | null, body: (Node | null)[]): HTMLElement {
   const plus = add && el("button", { type: "button", class: "mini-btn", title: add.label, "aria-label": add.label, html: icon("plus") });
   plus?.addEventListener("click", () => add!.run(plus));
   return el("section", { class: "prop" }, [el("header", {}, [el("h3", { text: title }), plus]), ...body]);
@@ -37,18 +39,9 @@ function markRow(m: Mark, n: number): HTMLElement {
   return el("li", {}, [go, del]);
 }
 
-export function syncProps(): void {
-  const box = $("#fileProps");
-  const f = state.file;
-  if (!f) {
-    box.textContent = "";
-    return;
-  }
-  if (box.contains(document.activeElement) && (document.activeElement as HTMLInputElement).type === "range") {
-    const slide = box.querySelector<HTMLInputElement>("#propPlane");
-    if (slide) $("#propPlaneVal").textContent = $("#planePosVal").textContent;
-    return; // being dragged
-  }
+/** Whose body the file is on. */
+export function bodySection(): HTMLElement {
+  const f = state.file!;
   const bodies = el("div", { class: "seg full-seg body-seg", role: "group", "aria-label": tr("sex.title") });
   for (const sex of ["male", "female"] as const) {
     const on = sexOf(f) === sex;
@@ -56,10 +49,49 @@ export function syncProps(): void {
     b.append(tr(`practice.${sex}`));
     bodies.appendChild(b);
   }
+  return section(tr("sex.title"), null, [bodies]);
+}
+
+export function lookSection(): HTMLElement {
   const look = currentLook();
   const seg = el("div", { class: "seg full-seg", role: "group", "aria-label": tr("vm.title") });
   for (const [k, key] of [["basic", "vm.basic"], ["xray", "tool.xray"], ["film", "tool.film"]] as const) {
     seg.appendChild(el("button", { type: "button", class: k === look ? "on" : "", "aria-pressed": String(k === look), text: tr(key), onclick: () => setLook(k) }));
+  }
+  return section(tr("vm.title"), null, [seg]);
+}
+
+/** The notes and labels of the page, or what to do when there are none. */
+export function marksSections(noNotes: string, noLabels: string): HTMLElement[] {
+  const marks = activePage(state.file!).marks;
+  const list = (k: Mark["kind"], empty: string): Node => {
+    const of = marks.filter((m) => m.kind === k);
+    return of.length ? el("ul", { class: "mark-list" }, of.map((m, i) => markRow(m, i + 1))) : el("p", { class: "note", text: empty });
+  };
+  return [
+    section(tr("practice.notes"), { label: tr("practice.noteAdd"), run: () => setTool("note") }, [list("note", noNotes)]),
+    section(tr("practice.labels"), { label: tr("practice.labelAdd"), run: () => setTool("label") }, [list("label", noLabels)]),
+  ];
+}
+
+export const exportSection = (): HTMLElement =>
+  section(tr("practice.export"), { label: tr("tool.shot"), run: saveImage }, [el("button", { type: "button", class: "btn", text: tr("set.shotCard"), onclick: saveImage })]);
+
+export function syncProps(): void {
+  const box = $("#fileProps");
+  const f = state.file;
+  if (!f) {
+    box.textContent = "";
+    return;
+  }
+  if (board.on || board.inBody) {
+    showBoardProps();
+    return;
+  }
+  if (box.contains(document.activeElement) && (document.activeElement as HTMLInputElement).type === "range") {
+    const slide = box.querySelector<HTMLInputElement>("#propPlane");
+    if (slide) $("#propPlaneVal").textContent = $("#planePosVal").textContent;
+    return; // being dragged
   }
   const views = el("div", { class: "seg full-seg", role: "group", "aria-label": tr("view.group") });
   for (const [v, letter] of VIEWS) {
@@ -85,22 +117,16 @@ export function syncProps(): void {
       slide,
     ]);
   }
-  const marks = activePage(f).marks;
-  const list = (k: Mark["kind"], empty: string): Node => {
-    const of = marks.filter((m) => m.kind === k);
-    return of.length ? el("ul", { class: "mark-list" }, of.map((m, i) => markRow(m, i + 1))) : el("p", { class: "note", text: empty });
-  };
   box.replaceChildren(
-    section(tr("sex.title"), null, [bodies]),
-    section(tr("vm.title"), null, [seg]),
+    bodySection(),
+    lookSection(),
     section(tr("view.from"), null, [views]),
     section(
       tr("tab.sections"),
       { label: tr("practice.cutAdd"), run: (at) => openMenu(at, PLANES.map((p) => ({ label: tr(`sections.${p as "axial"}`), checked: p === kind, run: () => setPlane(p) })), true) },
       [cut],
     ),
-    section(tr("practice.notes"), { label: tr("practice.noteAdd"), run: () => setTool("note") }, [list("note", tr("practice.notesNone"))]),
-    section(tr("practice.labels"), { label: tr("practice.labelAdd"), run: () => setTool("label") }, [list("label", tr("practice.labelsNone"))]),
-    section(tr("practice.export"), { label: tr("tool.shot"), run: saveImage }, [el("button", { type: "button", class: "btn", text: tr("set.shotCard"), onclick: saveImage })]),
+    ...marksSections(tr("practice.notesNone"), tr("practice.labelsNone")),
+    exportSection(),
   );
 }

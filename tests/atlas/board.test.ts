@@ -1,0 +1,154 @@
+import { describe, expect, it } from "vitest";
+import {
+  align, type Board, boardOk, distribute, fitView, freePlace, meets, moveBeside, newBoard, normalDegrees, type OrganItem, pullFactor, type Rect, reorder, snap, spin, tidy, turnedBox, zoomAt,
+} from "../../src/features/atlas/board/model";
+import { boxFrom, drawnAt, outline, placeOn, sightThrough } from "../../src/features/atlas/board/shape";
+import type { Atlas } from "../../src/features/atlas/data/model";
+import { activePage, changeSource, contentKey, newFile, pageState, parseFile } from "../../src/features/atlas/practice/model";
+import type { AtlasGeometry } from "../../src/features/atlas/viewer/renderer";
+
+const box = (l: number, t: number, w = 10, h = 10): Rect => ({ l, t, r: l + w, b: t + h });
+const organ = (over: Partial<OrganItem> = {}): OrganItem => ({
+  id: "a", name: "", x: 0, y: 0, roll: 0, alpha: 1, color: null, hidden: false, locked: false, kind: "organ", concept: "FMA7088", scale: 100, yaw: 0, pitch: 0, ...over,
+});
+
+describe("looking at a board", () => {
+  it("zooms about the pointer", () => {
+    const v = { x: 5, y: -3, zoom: 1 };
+    const w = zoomAt(v, 2, 100, 40);
+    expect(w.zoom).toBe(2);
+    expect(w.x + 100 / w.zoom).toBeCloseTo(v.x + 100);
+    expect(w.y + 40 / w.zoom).toBeCloseTo(v.y + 40);
+    expect(zoomAt(v, 1e9, 0, 0).zoom).toBeLessThanOrEqual(20);
+  });
+
+  it("shows the whole of what lies on it", () => {
+    const v = fitView(box(100, 100, 1000, 200), 800, 600);
+    expect([v.x, v.y]).toEqual([600, 200]);
+    expect(1000 * v.zoom).toBeLessThan(800);
+  });
+});
+
+describe("moving things on a board", () => {
+  it("snaps to edges and middles of the others, with a line to show it", () => {
+    const s = snap(box(103, 50, 60), [box(100, 0, 90)], 5);
+    expect([s.dx, s.dy]).toEqual([-3, 0]);
+    expect(s.guides[0]).toEqual({ axis: "x", at: 100, from: 0, to: 60 });
+    expect(snap(box(300, 50, 60), [box(100, 0, 90)], 5)).toEqual({ dx: 0, dy: 0, guides: [] });
+  });
+
+  it("lines things up and spreads them evenly", () => {
+    const r = [box(0, 0), box(20, 5, 20), box(100, 9)];
+    expect(align(r, "left").map((d) => d[0])).toEqual([0, -20, -100]);
+    expect(align(r, "bottom").map((d) => d[1])).toEqual([9, 4, 0]);
+    const d = distribute(r, "x");
+    expect(d.map((p) => p[0])).toEqual([0, 25, 0]); // gaps of 35 on both sides
+  });
+
+  it("tidies without anything lying over another", () => {
+    const r = [box(0, 0, 50, 80), box(3, 3, 70, 20), box(5, 0), box(2, 9, 30, 30), box(1, 1)];
+    const at = tidy(r).map(([x, y], i) => box(r[i].l + x, r[i].t + y, r[i].r - r[i].l, r[i].b - r[i].t));
+    for (const a of at) for (const b of at) if (a !== b) expect(meets(a, b)).toBe(false);
+  });
+
+  it("finds an empty place beside what is there", () => {
+    const taken = [box(-50, -50, 100, 100)];
+    const [x, y] = freePlace([0, 0], 40, 40, taken);
+    expect(meets(box(x - 20, y - 20, 40, 40), taken[0])).toBe(false);
+    expect(freePlace([500, 0], 40, 40, taken)).toEqual([500, 0]);
+  });
+
+  it("turns and scales", () => {
+    expect(spin([1, 0], 90)[1]).toBeCloseTo(1); // clockwise, as y runs down
+    expect(turnedBox(box(-10, -5, 20, 10), 90).b).toBeCloseTo(10);
+    expect([normalDegrees(270), normalDegrees(-180), normalDegrees(720)]).toEqual([-90, 180, 0]);
+    expect(pullFactor([0, 0], [10, 10], [20, 20])).toBe(2);
+  });
+
+  it("changes what lies in front", () => {
+    const list = ["a", "b", "c", "d"].map((id) => ({ id }));
+    const ids = (l: { id: string }[]): string => l.map((i) => i.id).join("");
+    expect(ids(reorder(list, new Set(["a", "c"]), "front"))).toBe("bdac");
+    expect(ids(reorder(list, new Set(["c", "d"]), "back"))).toBe("cdab");
+    expect(ids(reorder(list, new Set(["a", "b"]), "forward"))).toBe("cabd");
+    expect(ids(reorder(list, new Set(["c", "d"]), "forward"))).toBe("abcd");
+    expect(ids(moveBeside(list, new Set(["a"]), "c", true))).toBe("bcad");
+    expect(ids(moveBeside(list, new Set(["d"]), "b", false))).toBe("adbc");
+  });
+});
+
+describe("a structure on a board", () => {
+  // a box 2 wide, 4 high, 6 deep, well away from the origin
+  const corners = [0, 1, 2, 3, 4, 5, 6, 7].flatMap((i) => [10 + (i & 1) * 2, 20 + ((i >> 1) & 1) * 4, 30 + ((i >> 2) & 1) * 6]);
+  const geo = { positions: new Float32Array(corners), positionSize: 3, indices: new Uint32Array([0, 1, 2, 3, 4, 5, 6, 7, 0]), quant: null } as unknown as AtlasGeometry;
+  const atlas = { elements: [{ o: 0, n: 9 }], bbox: () => [10, 20, 30, 12, 24, 36] } as unknown as Atlas;
+  const s = outline(atlas, geo, [0]);
+
+  it("has the size it has in the body, from every side", () => {
+    const from = (yaw: number, pitch = 0): number[] => {
+      const b = boxFrom(s, organ({ yaw, pitch }));
+      return [b.r - b.l, b.b - b.t].map(Math.round);
+    };
+    expect(from(0)).toEqual([200, 400]);
+    expect(from(Math.PI / 2)).toEqual([600, 400]);
+    expect(from(0, Math.PI / 2)).toEqual([200, 600]);
+  });
+
+  it("is not mirrored: what is on the left of the body from the front is on the right of the board", () => {
+    expect(placeOn(s, organ(), [12, 22, 33])[0]).toBeCloseTo(100); // x grows to the left side of the body
+    expect(placeOn(s, organ(), [11, 24, 33])[1]).toBeCloseTo(-200);
+    expect(placeOn(s, organ({ yaw: Math.PI }), [12, 22, 33])[0]).toBeCloseTo(-100);
+  });
+
+  it("is drawn where it is reckoned to be, and the line of sight goes through the same place", () => {
+    const it_ = organ({ x: 40, y: -25, roll: 30, yaw: 0.7, pitch: -0.4 });
+    const view = { x: 12, y: 8, zoom: 1.5 };
+    const p = [12, 24, 30];
+    const at = placeOn(s, it_, p);
+    const { mvp } = drawnAt(s, it_, view, 800, 600);
+    const clip = [0, 1, 2, 3].map((r) => mvp[r] * p[0] + mvp[4 + r] * p[1] + mvp[8 + r] * p[2] + mvp[12 + r]);
+    expect(((clip[0] / clip[3]) * 400) / view.zoom + view.x).toBeCloseTo(at[0], 2);
+    expect((-(clip[1] / clip[3]) * 300) / view.zoom + view.y).toBeCloseTo(at[1], 2);
+    expect(Math.abs(clip[2])).toBeLessThanOrEqual(1);
+    const { from, dir } = sightThrough(s, it_, at);
+    const d = [0, 1, 2].map((i) => p[i] - from[i]);
+    const along = d[0] * dir[0] + d[1] * dir[1] + d[2] * dir[2];
+    expect(along).toBeGreaterThan(0);
+    for (const i of [0, 1, 2]) expect(from[i] + dir[i] * along).toBeCloseTo(p[i], 4);
+  });
+});
+
+describe("a board in a practice file", () => {
+  const file = () => newFile("me", "Bài giảng", "bp3d43-lite", "Trang 1", 1, true);
+
+  it("is kept, and refused when damaged", () => {
+    const f = file();
+    const b = activePage(f).board!;
+    b.items.push(organ(), { ...organ({ id: "t" }), kind: "text", text: "Tuần hoàn", size: 32 } as never);
+    expect(parseFile(JSON.parse(JSON.stringify(f)))).not.toBeNull();
+    for (const bad of [{ x: NaN }, { scale: 0 }, { color: [2, 0, 0] }, { kind: "film" }, { concept: 7 }]) {
+      expect(boardOk({ ...b, items: [{ ...organ(), ...bad }] })).toBe(false);
+    }
+    expect(boardOk({ ...b, view: { x: 0, y: 0, zoom: 0 } })).toBe(false);
+  });
+
+  it("counts a moved thing as a change, but not looking about", () => {
+    const p = activePage(file());
+    p.board!.items.push(organ());
+    const was = contentKey(pageState(p));
+    p.board!.view = { x: 90, y: 0, zoom: 3 };
+    expect(contentKey(pageState(p))).toBe(was);
+    p.board!.items[0].x = 5;
+    expect(contentKey(pageState(p))).not.toBe(was);
+  });
+
+  it("each body has a board of its own", () => {
+    const f = file();
+    const p = activePage(f);
+    p.board!.items.push(organ());
+    changeSource(f, "hra-vhf-lite");
+    expect(p.board).toEqual<Board>(newBoard());
+    changeSource(f, "bp3d43-lite");
+    expect(p.board!.items.length).toBe(1);
+  });
+});

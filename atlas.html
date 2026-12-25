@@ -175,6 +175,8 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
     <section class="pane films" id="filmMenu" data-pane="films" hidden></section>
 
     <section class="pane catalog" id="catalogPane" data-pane="catalog" hidden></section>
+
+    <section class="pane shelf" id="shelfPane" data-pane="shelf" hidden></section>
     </div>
   </aside>
   <script>
@@ -187,7 +189,10 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
     <div id="orient" class="orient" aria-hidden="true" hidden>
       <b class="om" data-edge="left"></b><b class="om" data-edge="right"></b><b class="om" data-edge="top"></b><b class="om" data-edge="bottom"></b>
     </div>
+    <div id="boardLayer" class="board-layer" tabindex="0" role="application"></div>
     <div id="pin" class="pin" hidden><span></span></div>
+    <div id="bodyTags" class="body-tags"></div>
+    <div id="bodyBar" class="bp-bar body-bar" hidden></div>
     <div id="marks" class="marks"></div>
     <div id="hoverTip" class="hover-tip" hidden></div>
     <button id="splitHint" class="split-hint" type="button" hidden></button>
@@ -521,6 +526,22 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
             <dt>PgUp PgDn</dt><dd data-i18n="help.pages"></dd>
             <dt>Enter · F2</dt><dd data-i18n="help.files"></dd>
             <dt>Ctrl D · Del</dt><dd data-i18n="help.files2"></dd>
+          </dl>
+        </div>
+        <div class="set-card block">
+          <b data-i18n="create.board"></b>
+          <dl class="keys">
+            <dt>Shift I</dt><dd data-i18n="help.bdLibrary"></dd>
+            <dt data-i18n="help.bdDragKey"></dt><dd data-i18n="help.bdDrag"></dd>
+            <dt data-i18n="help.bdCopyKey"></dt><dd data-i18n="help.bdCopy"></dd>
+            <dt data-i18n="help.bdTurnKey"></dt><dd data-i18n="help.bdTurn"></dd>
+            <dt data-i18n="help.bdPanKey"></dt><dd data-i18n="help.bdPan"></dd>
+            <dt>← ↑ → ↓</dt><dd data-i18n="help.bdArrows"></dd>
+            <dt>Ctrl A · C · V · D</dt><dd data-i18n="help.bdPick"></dd>
+            <dt>Alt A · D · W · S · H · V</dt><dd data-i18n="help.bdAlign"></dd>
+            <dt>[ ]</dt><dd data-i18n="help.bdOrder"></dd>
+            <dt>N</dt><dd data-i18n="help.bdNames"></dd>
+            <dt>B</dt><dd data-i18n="help.bdBody"></dd>
           </dl>
         </div>
       </section>

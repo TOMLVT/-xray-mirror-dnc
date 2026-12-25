@@ -1,9 +1,11 @@
 /**
  * Practice files: each one is a workspace of its own on the 3D model, as a design file is in Figma. A file has pages;
- * a page keeps a view of the model (what is shown, the cut, the look, the camera) and the marks put on it.
+ * a page keeps a view of the model (what is shown, the cut, the look, the camera) and the marks put on it, or it is a
+ * board without the model (see board/).
  * No DOM and no storage in here.
  */
 
+import { type Board, boardOk, newBoard } from "../board/model";
 import type { AtlasSession, SessionCamera } from "../data/session";
 
 export interface Look {
@@ -17,6 +19,8 @@ export interface Mark {
   kind: "note" | "label";
   /** Mesh it sits on (source key, e.g. FJ1228), so it hides along with it. */
   mesh: string;
+  /** On a board: the thing it is pinned to. */
+  item?: string;
   /** Structure it names (labels follow the interface language). */
   concept: string;
   /** Place on the model in metres, and the way the surface faces there. */
@@ -36,8 +40,10 @@ export interface PracticePage {
   session: AtlasSession | null;
   look: Look;
   marks: Mark[];
+  /** What lies on a page without the model; absent on a page with it. */
+  board?: Board;
   /** What was made on the other body, by atlas: meshes and places only mean something on their own one. */
-  kept?: Record<string, Pick<PracticePage, "session" | "marks">>;
+  kept?: Record<string, Pick<PracticePage, "session" | "marks" | "board">>;
 }
 
 export interface PracticeFile {
@@ -67,10 +73,12 @@ export const newId = (): string => {
   return Array.from(b, (x) => (x % 36).toString(36)).join("") + Date.now().toString(36);
 };
 
-export const newPage = (name: string): PracticePage => ({ id: newId(), name, session: null, look: { xray: false, film: false }, marks: [] });
+export const newPage = (name: string, blank = false): PracticePage => ({
+  id: newId(), name, session: null, look: { xray: false, film: false }, marks: [], ...(blank && { board: newBoard() }),
+});
 
-export function newFile(owner: string, name: string, source: string, pageName: string, now = Date.now()): PracticeFile {
-  const page = newPage(pageName);
+export function newFile(owner: string, name: string, source: string, pageName: string, now = Date.now(), blank = false): PracticeFile {
+  const page = newPage(pageName, blank);
   return { v: 1, id: newId(), owner, name, source, created: now, edited: now, viewed: now, starred: false, trashed: null, pages: [page], active: page.id, thumb: "" };
 }
 
@@ -123,9 +131,10 @@ export function changeSource(f: PracticeFile, source: string): void {
   if (f.source === source) return;
   for (const p of f.pages) {
     const { [source]: back, ...rest } = p.kept ?? {};
-    p.kept = { ...rest, [f.source]: { session: p.session, marks: p.marks } };
+    p.kept = { ...rest, [f.source]: { session: p.session, marks: p.marks, ...(p.board && { board: p.board }) } };
     p.session = back?.session ?? null;
     p.marks = back?.marks ?? [];
+    if (p.board) p.board = back?.board ?? newBoard();
   }
   f.source = source;
 }
@@ -175,14 +184,14 @@ export function timeAgo(then: number, now: number, locale: string): string | nul
 // ---- undo ----
 
 /** What undo brings back: everything on a page but its name. */
-export type PageState = Pick<PracticePage, "session" | "look" | "marks">;
+export type PageState = Pick<PracticePage, "session" | "look" | "marks" | "board">;
 
-export const pageState = (p: PracticePage): PageState => structuredClone({ session: p.session, look: p.look, marks: p.marks });
+export const pageState = (p: PracticePage): PageState => structuredClone({ session: p.session, look: p.look, marks: p.marks, ...(p.board && { board: p.board }) });
 
 /** Says whether two states of a page differ in what was made, not merely in where one looks from. */
 export function contentKey(p: PageState): string {
   const s = p.session;
-  return JSON.stringify([s && [s.cat, s.hidden, s.isolated ?? null, s.layers ?? null, s.mirrored, s.plane], p.look, p.marks]);
+  return JSON.stringify([s && [s.cat, s.hidden, s.isolated ?? null, s.layers ?? null, s.mirrored, s.plane], p.look, p.marks, p.board && [p.board.items, p.board.names]]);
 }
 
 const DEPTH = 100;
@@ -236,6 +245,7 @@ export class History {
 export function seenFrom(s: PageState, camera: SessionCamera): PageState {
   return s.session ? { ...s, session: { ...s.session, camera } } : s;
 }
+export const boardSeenFrom = (s: PageState, view: Board["view"]): PageState => (s.board ? { ...s, board: { ...s.board, view: { ...view } } } : s);
 
 // ---- files on disk ----
 
@@ -257,10 +267,10 @@ const THUMB = /^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/=]*$/;
 
 const markOk = (m: unknown): m is Mark =>
   isObj(m) && str(m.id, 64) && (m.kind === "note" || m.kind === "label") && str(m.mesh, 200) && str(m.concept, 200) &&
-  vec(m.at, 3) && vec(m.normal, 3) && str(m.text, TEXT_MAX) && vec(m.off, 2) && num(m.made);
+  vec(m.at, 3) && vec(m.normal, 3) && str(m.text, TEXT_MAX) && vec(m.off, 2) && num(m.made) && (m.item === undefined || str(m.item, 64));
 
 // The session is checked against the atlas when the page is opened (parseSession).
-const madeOk = (p: unknown): boolean => isObj(p) && (p.session === null || isObj(p.session)) && Array.isArray(p.marks) && p.marks.every(markOk);
+const madeOk = (p: unknown): boolean => isObj(p) && (p.session === null || isObj(p.session)) && Array.isArray(p.marks) && p.marks.every(markOk) && (p.board === undefined || boardOk(p.board));
 const pageOk = (p: unknown): p is PracticePage =>
   isObj(p) && str(p.id, 64) && str(p.name, NAME_MAX) && madeOk(p) && (p.kept === undefined || (isObj(p.kept) && Object.values(p.kept).every(madeOk))) &&
   isObj(p.look) && typeof p.look.xray === "boolean" && typeof p.look.film === "boolean";

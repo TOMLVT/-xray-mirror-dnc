@@ -14,6 +14,7 @@ import "./catalog/catalog.css";
 import "./split/split.css";
 import "./imageViewer/imageViewer.css";
 import "./practice/practice.css";
+import "./board/board.css";
 import { hashParams, writeHash } from "./app/address";
 import { bindUI } from "./app/bindings";
 import { $, $$ } from "./app/dom";
@@ -37,6 +38,8 @@ import { applyTheme, currentTheme, darkQuery, resolveTheme, themePref } from "./
 import { positionPin, updateActions } from "./ui/inspector";
 import { applyVisibility } from "./ui/layers";
 import { nameOf } from "./ui/names";
+import { addOrgan, board, layScene, syncBoard } from "./board/board";
+import { bindBoard } from "./board/input";
 import { bindPaneResizer, PANES } from "./ui/panes";
 import { quiz } from "./ui/quiz";
 import { closeDrawers, nameSidePage, nameSideToggle, openDrawer, setSideMini, showTab, sideItem, sideTab } from "./ui/sidebar";
@@ -49,6 +52,12 @@ import { bindStage } from "./viewer/stageInput";
 import { bindStageNav, syncStageNav } from "./viewer/stageNav";
 import { loadView, setFilm, setXray, updateModeSwitches } from "./viewer/viewStyle";
 import { syncZoom } from "./viewer/zoom";
+
+/** Show a structure on the page that is open: on the model, or put down on a board. */
+function reveal(ci: number): void {
+  if (board.on || board.inBody) addOrgan(state.atlas!.concepts[ci].id);
+  else select(ci, { focus: true });
+}
 
 function boot(): void {
   applyI18n();
@@ -96,12 +105,16 @@ function boot(): void {
     $("#stage"),
     $("#splitCard"),
   );
-  state.renderer.beforeDraw = () => state.split.beforeDraw();
+  state.renderer.beforeDraw = () => {
+    state.split.beforeDraw();
+    layScene();
+  };
   applyTheme(resolveTheme(themePref));
   darkQuery.addEventListener("change", () => {
     if (themePref === "auto") applyTheme(resolveTheme("auto"));
   });
   state.renderer.onFrame = () => {
+    syncBoard();
     positionPin();
     syncOrientation();
     syncStageNav();
@@ -118,7 +131,7 @@ function boot(): void {
       locale: () => state.locale,
       explore: (ci) => {
         setMode("explore");
-        select(ci, { focus: true });
+        reveal(ci);
       },
       showLayers: () => {
         applyVisibility();
@@ -142,8 +155,9 @@ function boot(): void {
       explore: (fma) => {
         const ci = state.atlas?.findById(`FMA${fma}`) ?? -1;
         setMode("explore");
-        if (ci >= 0) select(ci, { focus: true });
+        if (ci >= 0) reveal(ci);
       },
+      exploreKey: () => (board.data ? "board.put" : "bp.explore"),
       zoom: (img) => (state.viewer ??= new ImageViewer(tr)).open(img),
       changed: () => {
         if (state.mode !== "catalog") return;
@@ -161,9 +175,10 @@ function boot(): void {
   bindStageNav();
   for (const p of PANES) bindPaneResizer(p);
   bindStage();
+  bindBoard();
   bindUI();
   const page = tabStore.get(PAGE_KEY) ?? "";
-  showTab(sideItem(page) && page !== "practice" ? page : sideTab);
+  showTab(sideItem(page) && page !== "practice" && page !== "shelf" ? page : sideTab);
   const linked = hashParams();
   const file = pendingFromAddress();
   if (linked.has("catalog")) state.pendingCatalog = linked.get("catalog");

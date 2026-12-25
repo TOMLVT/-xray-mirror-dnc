@@ -1,6 +1,8 @@
 /** Notes and labels pinned to the model: drawn over the 3D view, following it as it turns. */
 
 import { $, $$, el } from "../app/dom";
+import { board, fitPicked, markOnBoard, pick, sight } from "../board/board";
+import type { OrganItem } from "../board/model";
 import { state, tr } from "../app/state";
 import { openMenu } from "../ui/menu";
 import { nameOf } from "../ui/names";
@@ -96,6 +98,8 @@ export function renderMarks(): void {
 
 /** Where a mark is on screen: null when what it sits on is not shown. `away`: it faces away from the viewer. */
 function spot(m: Mark, mesh: number): { x: number; y: number; away: boolean } | null {
+  if (board.on) return markOnBoard(m, mesh);
+  if (board.inBody) return null; // the names of the structures are there
   const r = state.renderer;
   if (mesh < 0 || !r.visible[mesh]) return null;
   const off = state.split.offsetOf(mesh);
@@ -109,12 +113,16 @@ function spot(m: Mark, mesh: number): { x: number; y: number; away: boolean } | 
   return { x: s[0], y: s[1], away };
 }
 
+/** A label on a board stands closer to its place as one zooms out, so that the picture stays the same. */
+const offScale = (): number => (board.on ? board.data!.view.zoom : 1);
+
 /** Bring the marks in line with the camera; called with every picture. */
 export function placeMarks(): void {
   if (!shown.length) return;
   const on = state.mode === "explore"; // in a quiz they would give the answers away
   $("#marks").hidden = !on;
   if (!on) return;
+  const k = offScale();
   for (const { mark, node, mesh, line } of shown) {
     const s = spot(mark, mesh);
     const g = line?.parentNode as SVGGElement | null;
@@ -124,7 +132,7 @@ export function placeMarks(): void {
     if (!s) continue;
     node.classList.toggle("away", s.away);
     g?.classList.toggle("away", s.away);
-    const [ox, oy] = mark.kind === "label" ? mark.off : [0, 0];
+    const [ox, oy] = mark.kind === "label" ? [mark.off[0] * k, mark.off[1] * k] : [0, 0];
     node.style.transform = `translate(${s.x + ox}px, ${s.y + oy}px)`;
     if (line) {
       const dot = line.nextSibling as SVGCircleElement;
@@ -146,10 +154,11 @@ export function placeMarks(): void {
 /** The labels as they stand, for a saved picture. */
 export function labelMarks(): SplitMark[] {
   if (!state.file || state.mode !== "explore") return [];
+  const k = offScale();
   return shown.flatMap(({ mark, mesh }): SplitMark[] => {
     const s = mark.kind === "label" ? spot(mark, mesh) : null;
     if (!s || s.away) return [];
-    const [x, y] = [s.x + mark.off[0], s.y + mark.off[1]];
+    const [x, y] = [s.x + mark.off[0] * k, s.y + mark.off[1] * k];
     const align = Math.abs(mark.off[0]) < 24 ? "center" : mark.off[0] > 0 ? "left" : "right";
     return [{ text: markText(mark), x, y, align, line: [s.x, s.y, x, y] }];
   });
@@ -171,18 +180,46 @@ export function placeMark(kind: Mark["kind"], mesh: number, clientX: number, cli
     at: [(e.b[0] + e.b[3]) / 2, (e.b[1] + e.b[4]) / 2, (e.b[2] + e.b[5]) / 2] as Mark["at"],
     normal: [-ray.dir[0], -ray.dir[1], -ray.dir[2]] as Mark["normal"],
   };
-  const mark: Mark = { id: newId(), kind, mesh: e.k, concept: a.concepts[a.conceptOf(mesh)].id, at: hit.at, normal: hit.normal, text: "", off: [0, 0], made: Date.now() };
+  pin({ id: newId(), kind, mesh: e.k, concept: a.concepts[a.conceptOf(mesh)].id, at: hit.at, normal: hit.normal, text: "", off: [0, 0], made: Date.now() }, clientX);
+}
+
+/** The same on a thing that lies on a board. */
+export function placeOnBoard(kind: Mark["kind"], it: OrganItem, mesh: number, clientX: number, clientY: number): void {
+  const a = state.atlas;
+  const ray = sight(it, clientX, clientY);
+  if (!a || !state.loaded || !ray || mesh < 0) return;
+  const e = a.elements[mesh];
+  const hit = surfacePoint(ray, e, state.loaded.geometry) ?? {
+    at: [(e.b[0] + e.b[3]) / 2, (e.b[1] + e.b[4]) / 2, (e.b[2] + e.b[5]) / 2] as Mark["at"],
+    normal: [-ray.dir[0], -ray.dir[1], -ray.dir[2]] as Mark["normal"],
+  };
+  pin({ id: newId(), kind, item: it.id, mesh: e.k, concept: a.concepts[a.conceptOf(mesh)].id, at: hit.at, normal: hit.normal, text: "", off: [0, 0], made: Date.now() }, clientX);
+}
+
+/** Put a mark on the page: a label at once, a note once it is written. */
+function pin(mark: Mark, clientX: number): void {
   setTool("select");
-  if (kind === "note") {
+  if (mark.kind === "note") {
     openNote(mark, true);
     return;
   }
   // Away from the middle of the view, so the line does not cross the structure.
-  const x = clientX - r.canvas.getBoundingClientRect().left;
-  mark.off = [x < r.canvas.clientWidth / 2 ? -LABEL_OFF[0] : LABEL_OFF[0], LABEL_OFF[1]];
+  const { canvas } = state.renderer;
+  const k = offScale();
+  const left = board.on && mark.item ? leftOf(mark) : clientX - canvas.getBoundingClientRect().left < canvas.clientWidth / 2;
+  mark.off = [(left ? -LABEL_OFF[0] : LABEL_OFF[0]) / k, LABEL_OFF[1] / k];
   pageMarks().push(mark);
   selected = mark.id;
   marksChanged();
+}
+
+export const labelMenuName = (mesh: number): string => nameOf(state.atlas!.conceptOf(mesh));
+
+/** On a board the label stands on the nearer side of the thing itself. */
+function leftOf(mark: Mark): boolean {
+  const s = markOnBoard({ ...mark, kind: "note" }, meshOf(mark.mesh));
+  const mid = board.data!.items.find((i) => i.id === mark.item)!;
+  return s !== null && s.x < (mid.x - board.data!.view.x) * offScale() + state.renderer.canvas.clientWidth / 2;
 }
 
 /** Label a structure without pointing at it: at the top of its largest part on screen. */
@@ -226,7 +263,10 @@ export function selectMark(id: string | null): void {
 /** Turn the model so that a mark faces the viewer, and open it. */
 export function showMark(m: Mark): void {
   const g = state.renderer.goal;
-  if (!state.split.open) {
+  if (board.on) {
+    if (m.item) pick([m.item]);
+    fitPicked();
+  } else if (!state.split.open) {
     const yaw = Math.hypot(m.normal[0], m.normal[2]) > 0.2 ? Math.atan2(m.normal[0], m.normal[2]) : g.yaw;
     state.renderer.animateTo({ ...g, yaw, pitch: Math.max(-1.2, Math.min(1.2, Math.asin(Math.max(-1, Math.min(1, m.normal[1]))))) * 0.6, target: [...m.at], dist: Math.min(g.dist, 1.1) });
   }
@@ -289,7 +329,7 @@ function bindLabel(node: HTMLElement, m: Mark): void {
     const [dx, dy] = [e.clientX - from.x, e.clientY - from.y];
     if (!from.moved && Math.hypot(dx, dy) < 3) return;
     from.moved = true;
-    m.off = [Math.round(from.off[0] + dx), Math.round(from.off[1] + dy)];
+    m.off = [Math.round(from.off[0] + dx / offScale()), Math.round(from.off[1] + dy / offScale())];
     placeMarks();
   });
   const end = (): void => {

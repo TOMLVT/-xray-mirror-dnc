@@ -3,6 +3,7 @@
 import { $, $$, el } from "../app/dom";
 import { setMode } from "../app/modes";
 import { catName, state, tr } from "../app/state";
+import { addOrgan, board } from "../board/board";
 import { select } from "../viewer/selection";
 import { nameOf, otherName, viLabel } from "./names";
 
@@ -48,6 +49,10 @@ function pickResult(i: number): void {
   renderResults();
   input.blur();
   if (state.mode !== "explore") setMode("explore");
+  if (board.on || board.inBody) {
+    addOrgan(state.atlas!.concepts[ci].id);
+    return;
+  }
   select(ci, { focus: true });
 }
 

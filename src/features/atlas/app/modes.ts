@@ -1,5 +1,6 @@
 /** Switching between Explore, Quiz, Clinical films and the model library. */
 
+import { resumeBoard, suspendBoard } from "../board/board";
 import { nameDocument } from "../practice/panel";
 import { renderHome } from "../practice/home";
 import { setTool } from "../practice/tools";
@@ -28,7 +29,10 @@ export function setMode(m: Mode): void {
   if (state.mode === "catalog" && m !== "catalog") leaveCatalog();
   // The list of files only lies over the model; the other pages use it.
   if (m !== "explore" && m !== "home") state.split.close(false);
-  if (m !== "explore") setTool("select");
+  if (m !== "explore") {
+    setTool("select");
+    suspendBoard();
+  }
   state.mode = m;
   for (const [id, own] of [["#modeExplore", "explore"], ["#modeQuiz", "quiz"], ["#modeFilm", "film"]] as const) {
     $(id).classList.toggle("on", m === own);
@@ -60,6 +64,7 @@ export function setMode(m: Mode): void {
   } else {
     paintMark();
     setXray(quiz.userXray);
+    resumeBoard();
   }
   showInspector();
   nameDocument();

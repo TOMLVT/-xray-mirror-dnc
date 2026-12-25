@@ -7,10 +7,11 @@ import { store } from "../app/storage";
 import { confirmDialog } from "../ui/confirm";
 import { inlineEdit } from "../ui/inlineEdit";
 import { type MenuAt, openMenu } from "../ui/menu";
-import { copyFile, createFile, createFromTemplate, filesChanged, goHome, openFile, renameFile, sexOf, starFiles, trashFiles } from "./controller";
+import { copyFile, createFromTemplate, filesChanged, goHome, openFile, renameFile, sexOf, starFiles, trashFiles } from "./controller";
+import { chooseNew } from "./create";
 import { download, takeIn } from "./disk";
 import { icon } from "./icons";
-import { listFiles, type PracticeFile, type SortKey, timeAgo } from "./model";
+import { activePage, listFiles, type PracticeFile, type SortKey, timeAgo } from "./model";
 import { renderPracticePane } from "./panel";
 import { practiceStore } from "./store";
 import { type Template, templateName, templateNote, TEMPLATES, templateThumb } from "./templates";
@@ -173,7 +174,7 @@ function nothing(): HTMLElement {
   return el("div", { class: "home-empty" }, [
     el("b", { text: tr(`practice.empty${what}`) }),
     el("p", { text: tr(`practice.empty${what}Lead`, { q: query }) }),
-    what === "Files" ? el("button", { type: "button", class: "btn primary", text: tr("practice.new"), onclick: () => createFile("male") }) : null,
+    what === "Files" ? el("button", { type: "button", class: "btn primary", text: tr("practice.new"), onclick: chooseNew }) : null,
   ]);
 }
 
@@ -200,7 +201,7 @@ function starButton(f: PracticeFile): HTMLElement | null {
 function fileCard(f: PracticeFile): HTMLElement {
   const pages = f.pages.length > 1 ? ` · ${tr("practice.nPages", { n: f.pages.length })}` : "";
   const card = el("article", { class: "file-card", "data-file": f.id, role: "option", tabindex: "0", "aria-label": f.name }, [
-    el("div", { class: "file-pic" }, f.thumb ? el("img", { src: f.thumb, alt: "", draggable: "false" }) : f.template ? el("img", { src: `./assets/practice/${encodeURIComponent(f.template)}.webp`, alt: "", draggable: "false" }) : el("i", { html: icon("body") })),
+    el("div", { class: "file-pic" }, f.thumb ? el("img", { src: f.thumb, alt: "", draggable: "false" }) : f.template ? el("img", { src: `./assets/practice/${encodeURIComponent(f.template)}.webp`, alt: "", draggable: "false" }) : el("i", { html: icon(activePage(f).board ? "board" : "body") })),
     starButton(f),
     el("footer", {}, [sexIcon(f), el("div", {}, [el("b", { class: "file-name", text: f.name, title: f.name }), el("small", { text: when(f) + pages })])]),
   ]);

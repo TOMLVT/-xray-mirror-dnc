@@ -1,0 +1,602 @@
+/**
+ * The board that is open: what lies on it, what is picked, how it is looked at, and everything that can be done to
+ * it. Drawing over the picture is in overlay.ts, the pointer in input.ts.
+ */
+
+import { $, cssColor } from "../app/dom";
+import { catName, state, tr } from "../app/state";
+import { elementColor, type Rgb } from "../data/model";
+import { marksChanged, presenting } from "../practice/controller";
+import { newId, type Mark } from "../practice/model";
+import { pageMarks } from "../practice/marks";
+import { syncToolbar } from "../practice/workspace";
+import { toast } from "../ui/toast";
+import { nameOf } from "../ui/names";
+import { planOf } from "../viewer/splitMode";
+import { clearInBody, paintInBody, syncBodyBar, syncInBody } from "./inBody";
+import { showPickedRows } from "./layers";
+import {
+  align, type AlignTo, type Board, type BoardItem, type BoardView, clampZoom, distribute, fitView, freePlace, MAX_ITEMS, moved, type OrderTo,
+  type OrganItem, type Pt, type Rect, reorder, spin, type TextItem, tidy, turnedBox, union, zoomAt,
+} from "./model";
+import { drawOverlay, hideOverlay } from "./overlay";
+import { refreshBoardProps, showBoardProps } from "./props";
+import { boxFrom, drawnAt, facing, placeOn, type Shape, shapeOf, sightThrough } from "./shape";
+
+/** Height of the letters of new words, and the longer side of a structure just put down. */
+const TEXT_SIZE = 32;
+const PUT_SIZE = 240;
+export const LINE = 1.25;
+
+export const board = {
+  /** The board of the page that is open; null on a page with the body. */
+  data: null as Board | null,
+  /** It is on screen: not while a film or the full library lies over it. */
+  on: false,
+  /** What lies on it is being shown in its place in the body instead (see inBody.ts). */
+  inBody: false,
+  /** Something is half done (a drag, words being typed): not yet for keeping. */
+  busy: false,
+  picked: new Set<string>(),
+  hover: null as string | null,
+  /** The structure that any drag on it turns, after a double click. */
+  turning: null as string | null,
+};
+
+/** The things now drawn, in the order of the renderer's scene. */
+let drawn: OrganItem[] = [];
+
+export const items = (): BoardItem[] => board.data?.items ?? [];
+export const itemById = (id: string | null | undefined): BoardItem | undefined => (id ? items().find((i) => i.id === id) : undefined);
+export const pickedItems = (): BoardItem[] => items().filter((i) => board.picked.has(i.id));
+/** Those of the picked ones that may be moved and changed. */
+const free = (): BoardItem[] => pickedItems().filter((i) => !i.locked);
+export const pickedOrgans = (): OrganItem[] => pickedItems().filter((i): i is OrganItem => i.kind === "organ");
+
+// ---- opening and closing ----
+
+/** Lay a board out in place of the body. The same one again (after undo) keeps what was picked. */
+export function openBoard(data: Board): void {
+  board.data = data;
+  board.picked = new Set([...board.picked].filter((id) => data.items.some((i) => i.id === id)));
+  board.turning = null;
+  $("#app").dataset.paper = "";
+  resumeBoard();
+}
+
+export function closeBoard(): void {
+  suspendBoard();
+  delete $("#app").dataset.paper;
+  board.data = null;
+  board.picked.clear();
+  syncToolbar();
+}
+
+/** Something else takes the stage for a while. */
+export function suspendBoard(): void {
+  clearInBody();
+  if (!board.on) return;
+  stopGlide();
+  board.on = board.busy = false;
+  board.hover = board.turning = null;
+  delete $("#app").dataset.board;
+  state.renderer.scene = null;
+  hideOverlay();
+  state.renderer.requestRender();
+}
+
+export function resumeBoard(): void {
+  if (!board.data) return;
+  clearInBody();
+  board.on = true;
+  $("#app").dataset.board = "";
+  $("#hoverTip").hidden = true;
+  layScene();
+  syncToolbar();
+  state.renderer.requestRender();
+}
+
+let tinted: { atlas: unknown; of: Map<number, Rgb> } | null = null;
+/** The source files the tissue of the liver ("hepatovenous segment") under veins; on its own it is not shown in blue. */
+export function tints(): ReadonlyMap<number, Rgb> {
+  const a = state.atlas!;
+  if (tinted?.atlas !== a) {
+    const of = new Map<number, Rgb>();
+    a.elements.forEach((e, i) => {
+      if (/^hepatovenous segment/i.test(a.concepts[e.c].name)) of.set(i, elementColor(a, i, "organ"));
+    });
+    tinted = { atlas: a, of };
+  }
+  return tinted.of;
+}
+export const meshColor = (i: number): Rgb => tints().get(i) ?? elementColor(state.atlas!, i);
+
+/** Bring the renderer's scene in line with the board; called before every picture. */
+export function layScene(): void {
+  if (!board.on || !board.data || !state.atlas) return;
+  const c = state.renderer.canvas;
+  const w = Math.max(1, c.clientWidth);
+  const h = Math.max(1, c.clientHeight);
+  const { elements } = state.atlas;
+  drawn = [];
+  const scene = [];
+  for (const it of board.data.items) {
+    if (it.kind !== "organ" || it.hidden) continue;
+    const s = shape(it);
+    if (!s) continue;
+    const off = it.off?.length ? new Set(it.off) : null;
+    drawn.push(it);
+    scene.push({ els: off ? s.els.filter((e) => !off.has(elements[e].k)) : s.els, ...drawnAt(s, it, board.data.view, w, h), alpha: it.alpha, color: it.color, tints: tints() });
+  }
+  state.renderer.scene = scene;
+}
+
+/** Something looks different: draw it. */
+export function repaint(): void {
+  state.renderer.requestRender();
+}
+
+/** Something was done: keep it on the page, as one step of undo. */
+export function commit(): void {
+  board.busy = false;
+  if (board.inBody) paintInBody(false);
+  marksChanged();
+  syncToolbar();
+  repaint();
+}
+
+// ---- sizes and places ----
+
+export const shape = (it: Pick<OrganItem, "concept" | "meshes">): Shape | null => (state.atlas && state.loaded ? shapeOf(state.atlas, state.loaded.geometry, it) : null);
+
+const pen = document.createElement("canvas").getContext("2d")!;
+export const wordsFont = (px: number): string => `500 ${px}px ${getComputedStyle(document.body).fontFamily}`;
+
+/** Its box before it is turned, measured from its own place. */
+export function localBox(it: BoardItem): Rect {
+  if (it.kind === "organ") {
+    const s = shape(it);
+    return s ? boxFrom(s, it) : { l: -20, t: -20, r: 20, b: 20 };
+  }
+  pen.font = wordsFont(100);
+  const lines = (it.text || " ").split("\n");
+  const w = (Math.max(...lines.map((l) => pen.measureText(l).width)) * it.size) / 100;
+  const h = lines.length * it.size * LINE;
+  return { l: -w / 2, t: -h / 2, r: w / 2, b: h / 2 };
+}
+
+/** The upright box round it, on the board. */
+export const boxOf = (it: BoardItem): Rect => moved(turnedBox(localBox(it), it.roll), it.x, it.y);
+export const boxOfAll = (list: readonly BoardItem[]): Rect | null => union(list.map(boxOf));
+
+const stageSize = (): [number, number] => [state.renderer.canvas.clientWidth, state.renderer.canvas.clientHeight];
+
+/** From the board to the stage, in CSS pixels. */
+export function toStage([x, y]: Pt): Pt {
+  const v = board.data!.view;
+  const [w, h] = stageSize();
+  return [(x - v.x) * v.zoom + w / 2, (y - v.y) * v.zoom + h / 2];
+}
+export function toBoard(clientX: number, clientY: number): Pt {
+  const r = state.renderer.canvas.getBoundingClientRect();
+  const v = board.data!.view;
+  return [(clientX - r.left - r.width / 2) / v.zoom + v.x, (clientY - r.top - r.height / 2) / v.zoom + v.y];
+}
+
+/** Where a mark on a structure is on the stage, and whether it lies on the far side. */
+export function markOnBoard(m: Mark, mesh: number): { x: number; y: number; away: boolean } | null {
+  const it = itemById(m.item);
+  if (!board.on || it?.kind !== "organ" || it.hidden || it.off?.includes(m.mesh)) return null;
+  if (m.kind === "label" && !board.data!.names) return null; // the names are put away to ask for them
+  const s = shape(it);
+  if (!s || !s.els.includes(mesh)) return null;
+  const [x, y] = toStage(placeOn(s, it, m.at));
+  const { back } = facing(it.yaw, it.pitch);
+  return { x, y, away: m.normal[0] * back[0] + m.normal[1] * back[1] + m.normal[2] * back[2] < 0 };
+}
+
+/** What lies under the pointer. Words lie over everything. */
+export function under(clientX: number, clientY: number, slack = 4): { item: BoardItem; mesh: number } | null {
+  if (!board.on) return null;
+  const at = toBoard(clientX, clientY);
+  for (const it of [...items()].reverse()) {
+    if (it.kind !== "text" || it.hidden) continue;
+    const [x, y] = spin([at[0] - it.x, at[1] - it.y], -it.roll);
+    const b = localBox(it);
+    if (x >= b.l && x <= b.r && y >= b.t && y <= b.b) return { item: it, mesh: -1 };
+  }
+  const hit = state.renderer.pickScene(clientX, clientY, slack);
+  return hit && { item: drawn[hit.item], mesh: hit.mesh };
+}
+
+export function sight(it: OrganItem, clientX: number, clientY: number): ReturnType<typeof sightThrough> | null {
+  const s = shape(it);
+  return s && sightThrough(s, it, toBoard(clientX, clientY));
+}
+
+/** Its own name, or that of the structure. */
+export function itemName(it: BoardItem): string {
+  if (it.name) return it.name;
+  if (it.kind === "text") return it.text.replace(/\s+/g, " ").trim() || tr("board.text");
+  return conceptName(it.concept);
+}
+export function conceptName(concept: string): string {
+  if (concept === "body") return tr("board.body");
+  if (concept.startsWith("layer:")) return catName(concept.slice(6));
+  const ci = state.atlas?.findById(concept) ?? -1;
+  return ci >= 0 ? nameOf(ci) : concept;
+}
+
+/** The colour that stands for it in lists: its own, or that of its largest mesh. */
+export function itemColor(it: OrganItem): Rgb {
+  if (it.color) return it.color;
+  const a = state.atlas;
+  const s = shape(it);
+  if (!a || !s) return [0.6, 0.6, 0.6];
+  return meshColor(s.els.reduce((x, e) => (a.elements[e].n > a.elements[x].n ? e : x)));
+}
+export const itemCss = (it: OrganItem): string => cssColor(itemColor(it));
+
+// ---- picking ----
+
+export function pick(ids: Iterable<string>): void {
+  const next = new Set(ids);
+  if (board.turning && !next.has(board.turning)) board.turning = null;
+  const same = next.size === board.picked.size && [...next].every((id) => board.picked.has(id));
+  board.picked = next;
+  if (same) return;
+  showPickedRows();
+  showBoardProps();
+  if (board.inBody) paintInBody();
+  repaint();
+}
+/** Everything that is neither hidden nor locked. */
+export const pickAll = (): void => pick(items().filter((i) => !i.hidden && !i.locked).map((i) => i.id));
+
+export function pickNext(by: 1 | -1): void {
+  const list = items().filter((i) => !i.hidden && !i.locked);
+  if (!list.length) return;
+  const at = list.findIndex((i) => board.picked.has(i.id));
+  pick([list[at < 0 ? 0 : (at + by + list.length) % list.length].id]);
+}
+
+export function setTurning(id: string | null): void {
+  board.turning = id;
+  repaint();
+}
+
+// ---- looking ----
+
+let glide = 0;
+export const stopGlide = (): void => cancelAnimationFrame(glide);
+
+export function setView(v: BoardView): void {
+  stopGlide();
+  Object.assign(board.data!.view, v);
+  repaint();
+}
+
+function glideTo(to: BoardView, ms = 260): void {
+  stopGlide();
+  const from = { ...board.data!.view };
+  const { data } = board;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches || document.hidden) {
+    setView(to);
+    return;
+  }
+  const t0 = performance.now();
+  const go = (): void => {
+    if (board.data !== data || !board.on) return;
+    const k = Math.min(1, (performance.now() - t0) / ms);
+    const e = 1 - Math.pow(1 - k, 3);
+    // In step with the zoom, so that the picture closes in on one place instead of swaying.
+    const zoom = from.zoom * Math.pow(to.zoom / from.zoom, e);
+    const s = Math.abs(to.zoom - from.zoom) < 1e-6 ? e : (1 / from.zoom - 1 / zoom) / (1 / from.zoom - 1 / to.zoom);
+    Object.assign(data!.view, { x: from.x + (to.x - from.x) * s, y: from.y + (to.y - from.y) * s, zoom });
+    repaint();
+    if (k < 1) glide = requestAnimationFrame(go);
+  };
+  go();
+}
+
+export const panBy = (dx: number, dy: number): void => {
+  const v = board.data!.view;
+  setView({ ...v, x: v.x - dx / v.zoom, y: v.y - dy / v.zoom });
+};
+/** Zoom about a place on the page, or the middle of the picture. */
+export function zoomBoard(factor: number, clientX?: number, clientY?: number): void {
+  const r = state.renderer.canvas.getBoundingClientRect();
+  const at = clientX === undefined ? [0, 0] : [clientX - r.left - r.width / 2, clientY! - r.top - r.height / 2];
+  setView(zoomAt(board.data!.view, factor, at[0], at[1]));
+}
+export const zoomBoardTo = (zoom: number): void => glideTo({ ...board.data!.view, zoom: clampZoom(zoom) });
+
+export function fitBoard(list: readonly BoardItem[] = items().filter((i) => !i.hidden), jump = false): void {
+  const b = boxOfAll(list);
+  const [w, h] = stageSize();
+  const v = b ? fitView(b, w, h) : { x: 0, y: 0, zoom: 1 };
+  if (jump) setView(v);
+  else glideTo(v);
+}
+/** Draw the whole board, `take` a picture of it, and put the view back before anyone sees. */
+export function withAll<T>(take: () => T): T {
+  const d = board.data!;
+  const was = d.view;
+  const b = boxOfAll(items().filter((i) => !i.hidden));
+  if (b) d.view = fitView(b, ...stageSize(), 24);
+  layScene();
+  state.renderer.draw();
+  try {
+    return take();
+  } finally {
+    d.view = was;
+    layScene();
+    state.renderer.draw();
+  }
+}
+export const fitPicked = (): void => fitBoard(board.picked.size ? pickedItems() : undefined);
+
+// ---- putting things down ----
+
+const room = (n = 1): boolean => {
+  if (items().length + n <= MAX_ITEMS) return true;
+  toast(tr("board.full", { n: MAX_ITEMS }));
+  return false;
+};
+
+const base = (x: number, y: number): Omit<TextItem, "kind" | "text" | "size"> => ({ id: newId(), name: "", x, y, roll: 0, alpha: 1, color: null, hidden: false, locked: false });
+
+/** A new structure, not yet on the board, seen from the side that shows it best. */
+export function makeOrgan(concept: string, size: number): OrganItem | null {
+  const it: OrganItem = { ...base(0, 0), kind: "organ", concept, scale: 1, yaw: 0, pitch: 0 };
+  const ci = state.atlas?.findById(concept) ?? -1;
+  if (ci >= 0 && /^brain$/i.test(state.atlas!.concepts[ci].name)) it.yaw = Math.PI / 2;
+  const s = shape(it);
+  if (!s) return null;
+  const b = boxFrom(s, it);
+  it.scale = size / Math.max(b.r - b.l, b.b - b.t, 1e-6);
+  return it;
+}
+
+/** How large something put down is, in board units: easy to see at any zoom. */
+export const putSize = (): number => {
+  const z = board.data?.view.zoom ?? 1;
+  return z < 0.5 || z > 2 ? PUT_SIZE / z : PUT_SIZE;
+};
+
+/** Put a structure on the board: with its box about a place, or where there is room near the middle of the picture. */
+export function addOrgan(concept: string, at: Pt | null = null): boolean {
+  if (!board.data || !room()) return false;
+  const it = makeOrgan(concept, putSize());
+  if (!it) return false;
+  const b = localBox(it);
+  const v = board.data.view;
+  const taken = items().filter((i) => !i.hidden).map(boxOf);
+  const [x, y] = at ?? freePlace([v.x, v.y], b.r - b.l, b.b - b.t, taken);
+  it.x = x - (b.l + b.r) / 2;
+  it.y = y - (b.t + b.b) / 2;
+  board.data.items.push(it);
+  pick([it.id]);
+  commit();
+  if (!at) {
+    // In sight, if the free place was beyond the edge.
+    const [w, h] = stageSize();
+    const box = boxOf(it);
+    if (Math.abs(x - v.x) + (box.r - box.l) / 2 > w / 2 / v.zoom || Math.abs(y - v.y) + (box.b - box.t) / 2 > h / 2 / v.zoom) fitBoard();
+  }
+  return true;
+}
+
+/** Words to be typed in at a place; the overlay takes care of the typing. */
+export function addText(at: Pt): TextItem | null {
+  if (!board.data || !room()) return null;
+  const z = board.data.view.zoom;
+  const it: TextItem = { ...base(...at), kind: "text", text: "", size: Math.round(z < 0.5 || z > 2 ? TEXT_SIZE / z : TEXT_SIZE) };
+  board.busy = true;
+  board.data.items.push(it);
+  pick([it.id]);
+  return it;
+}
+
+// ---- changing what is picked ----
+
+const change = (list: readonly BoardItem[], f: (it: BoardItem, n: number) => void): void => {
+  if (!list.length) return;
+  list.forEach(f);
+  commit();
+};
+
+export function removeItems(ids: ReadonlySet<string> = new Set(free().map((i) => i.id))): void {
+  if (!board.data || !ids.size) return;
+  board.data.items = board.data.items.filter((i) => !ids.has(i.id));
+  const marks = pageMarks();
+  for (let i = marks.length - 1; i >= 0; i--) if (marks[i].item && ids.has(marks[i].item!)) marks.splice(i, 1);
+  pick([...board.picked].filter((id) => !ids.has(id)));
+  commit();
+}
+
+interface Copied {
+  source: string;
+  items: BoardItem[];
+  marks: Mark[];
+}
+let clipboard: Copied | null = null;
+let pasted = 0;
+export const canPaste = (): boolean => clipboard !== null && clipboard.source === state.file?.source;
+
+const take = (list: readonly BoardItem[]): Copied => ({
+  source: state.file!.source,
+  items: structuredClone([...list]),
+  marks: structuredClone(pageMarks().filter((m) => list.some((i) => i.id === m.item))),
+});
+
+/** Put copies down, this far from what they are copies of; they are picked. */
+function putCopies(from: Copied, dx: number, dy: number): boolean {
+  if (!board.data || !from.items.length || !room(from.items.length)) return false;
+  const ids = new Map(from.items.map((i) => [i.id, newId()]));
+  for (const i of from.items) board.data.items.push({ ...structuredClone(i), id: ids.get(i.id)!, x: i.x + dx, y: i.y + dy, locked: false });
+  for (const m of from.marks) pageMarks().push({ ...structuredClone(m), id: newId(), item: ids.get(m.item!) });
+  pick(ids.values());
+  return true;
+}
+
+export function copyPicked(cut = false): void {
+  if (!board.picked.size) return;
+  clipboard = take(pickedItems());
+  pasted = 0;
+  if (cut) removeItems();
+}
+export function paste(at?: Pt): void {
+  if (!clipboard || !canPaste()) return;
+  const b = boxOfAll(clipboard.items);
+  if (!b) return;
+  pasted++;
+  const [dx, dy] = at ? [at[0] - (b.l + b.r) / 2, at[1] - (b.t + b.b) / 2] : [24 * pasted, 24 * pasted];
+  if (putCopies(clipboard, dx, dy)) commit();
+}
+export function duplicatePicked(dx = 24, dy = 24, keep = true): void {
+  if (board.picked.size && putCopies(take(pickedItems()), dx, dy) && keep) commit();
+}
+
+export function orderPicked(to: OrderTo): void {
+  if (!board.data || !board.picked.size) return;
+  board.data.items = reorder(board.data.items, board.picked, to);
+  commit();
+}
+
+export const hideItems = (list: readonly BoardItem[], on = list.some((i) => !i.hidden)): void => change(list, (i) => (i.hidden = on));
+export const lockItems = (list: readonly BoardItem[], on = list.some((i) => !i.locked)): void => change(list, (i) => (i.locked = on));
+export const renameItem = (it: BoardItem, name: string): void => {
+  const clean = name.replace(/\s+/g, " ").trim().slice(0, 200);
+  change([it], (i) => (i.name = clean === itemName({ ...it, name: "" }) ? "" : clean));
+};
+
+export const nudge = (dx: number, dy: number): void => change(free(), (i) => {
+  i.x += dx;
+  i.y += dy;
+});
+
+function shift(by: Pt[], list: readonly BoardItem[]): void {
+  change(list, (i, n) => {
+    i.x += by[n][0];
+    i.y += by[n][1];
+  });
+}
+export const alignPicked = (to: AlignTo): void => shift(align(free().map(boxOf), to), free());
+export const distributePicked = (axis: "x" | "y"): void => shift(distribute(free().map(boxOf), axis), free());
+/** In rows and columns: from left to right, then down, as they lie now. */
+export function tidyPicked(list: readonly BoardItem[] = free()): void {
+  const b = new Map(list.map((i) => [i, boxOf(i)]));
+  const row = Math.max(1, ...[...b.values()].map((r) => r.b - r.t)) / 2;
+  const mid = (i: BoardItem): number => Math.round((b.get(i)!.t + b.get(i)!.b) / 2 / row);
+  const order = [...list].sort((p, q) => mid(p) - mid(q) || b.get(p)!.l - b.get(q)!.l);
+  shift(tidy(order.map((i) => b.get(i)!)), order);
+}
+
+/** Turn structures to a side; the way they are turned in the plane goes. */
+export const faceTo = (side: "front" | "back" | "left" | "right"): void =>
+  change(free().filter((i) => i.kind === "organ"), (i) => {
+    const o = i as OrganItem;
+    o.yaw = { front: 0, back: Math.PI, left: Math.PI / 2, right: -Math.PI / 2 }[side];
+    o.pitch = 0;
+  });
+
+/** Draw structures to one scale, as they are in the body: the largest keeps its size. */
+export function sameScale(list: readonly BoardItem[] = free()): void {
+  const organs = list.filter((i): i is OrganItem => i.kind === "organ" && !i.locked);
+  if (organs.length < 2) return;
+  const metres = (o: OrganItem): number => shape(o)?.reach ?? 0;
+  const { scale } = organs.reduce((a, o) => (metres(o) > metres(a) ? o : a));
+  change(organs, (o) => ((o as OrganItem).scale = scale));
+}
+
+/** Scale things about a place. */
+export function grow(list: readonly { it: BoardItem; from: BoardItem }[], about: Pt, k: number): void {
+  for (const { it, from } of list) {
+    it.x = about[0] + (from.x - about[0]) * k;
+    it.y = about[1] + (from.y - about[1]) * k;
+    if (it.kind === "organ" && from.kind === "organ") it.scale = from.scale * k;
+    else if (it.kind === "text" && from.kind === "text") it.size = from.size * k;
+  }
+}
+
+// ---- parts ----
+
+export interface Part {
+  name: string;
+  /** Structure it is, when it is just one. */
+  concept: string | null;
+  els: number[];
+}
+
+const MOST_PARTS = 80;
+
+/** What a structure comes apart into: its layers, or the structures it is made of. */
+export function partsOf(it: OrganItem): Part[] {
+  const a = state.atlas;
+  const s = shape(it);
+  if (!a || !s || s.els.length < 2 || it.concept === "body" || it.concept.startsWith("layer:")) return [];
+  const on = new Set(s.els);
+  const plan = it.meshes ? null : planOf(a.findById(it.concept));
+  const parts: Part[] = plan
+    ? plan.layers.map((l) => ({
+        name: state.split.nameOfLayer(l),
+        concept: "concept" in l.label ? a.concepts[l.label.concept].id : null,
+        els: l.els.filter((e) => on.has(e)),
+      }))
+    : [...Map.groupBy(s.els, (e) => a.conceptOf(e))].map(([ci, els]) => ({ name: nameOf(ci), concept: a.concepts[ci].id, els }));
+  const some = parts.filter((p) => p.els.length);
+  return some.length > 1 && some.length <= MOST_PARTS ? some : [];
+}
+
+/** Whether a part of a structure is shown, and switching it. */
+export const partOn = (it: OrganItem, p: Part): boolean => p.els.some((e) => !it.off?.includes(state.atlas!.elements[e].k));
+export function togglePart(it: OrganItem, p: Part): void {
+  const keys = p.els.map((e) => state.atlas!.elements[e].k);
+  const off = new Set(it.off);
+  const hide = partOn(it, p);
+  for (const k of keys) {
+    if (hide) off.add(k);
+    else off.delete(k);
+  }
+  if (off.size) it.off = [...off];
+  else delete it.off;
+  commit();
+}
+
+/** Take a structure apart: each part becomes a thing of its own, still in its place, with the marks that are on it. */
+export function takeApart(it: OrganItem): void {
+  const s = shape(it);
+  const a = state.atlas;
+  const parts = partsOf(it).filter((p) => partOn(it, p));
+  if (!board.data || !s || !a || parts.length < 2 || !room(parts.length - 1)) return;
+  const { back } = facing(it.yaw, it.pitch);
+  const made = parts.map((p) => {
+    const meshes = p.els.map((e) => a.elements[e].k).filter((k) => !it.off?.includes(k));
+    const o: OrganItem = { ...structuredClone(it), id: newId(), name: p.concept ? "" : p.name, concept: p.concept ?? it.concept, meshes };
+    delete o.off;
+    const c = shape(o)?.center ?? s.center;
+    [o.x, o.y] = placeOn(s, it, c);
+    return { o, near: c[0] * back[0] + c[1] * back[1] + c[2] * back[2] };
+  });
+  made.sort((p, q) => p.near - q.near);
+  for (const m of pageMarks()) if (m.item === it.id) m.item = made.find(({ o }) => o.meshes!.includes(m.mesh))?.o.id ?? m.item;
+  board.data.items.splice(board.data.items.indexOf(it), 1, ...made.map(({ o }) => o));
+  pick(made.map(({ o }) => o.id));
+  commit();
+  toast(tr("board.apart", { n: made.length }), { label: tr("board.tidy"), run: () => tidyPicked() });
+}
+
+// ---- drawing over the picture ----
+
+/** After every picture: the names, words and frames follow. */
+export function syncBoard(): void {
+  syncBodyBar();
+  syncInBody();
+  if (!board.on) return;
+  drawOverlay();
+  if (board.busy) refreshBoardProps();
+}
+
+/** The pages are being presented: turning and moving things is only for the audience. */
+export const lookOnly = (): boolean => presenting;

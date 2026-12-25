@@ -3,6 +3,7 @@
 import { $, $$ } from "../app/dom";
 import { state, tr } from "../app/state";
 import { ACCENT_CSS_KEY, ACCENT_KEY, FONT_KEY, store, THEME_KEY } from "../app/storage";
+import { showBoardProps } from "../board/props";
 import type { AtlasKey } from "../i18n";
 import { movePill } from "./settingsDialog";
 
@@ -42,6 +43,7 @@ export function applyTheme(theme: "light" | "dark"): void {
   applyThemeLabel();
   markThemeButtons();
   applyAccent(); // each accent has a tone per theme
+  showBoardProps(); // the picture there lies on the colour of the stage
 }
 export type FontPref = "momo" | "google" | "roboto" | "system";
 const FONT_PREFS: FontPref[] = ["momo", "google", "roboto", "system"];

@@ -16,6 +16,8 @@ export interface CatalogHost {
   /** Whether Explore has this FMA concept, and go to it. */
   inAtlas: (fma: string) => boolean;
   explore: (fma: string) => void;
+  /** What the button for that says. */
+  exploreKey: () => "bp.explore" | "board.put";
   zoom: (img: ViewerImage) => void;
   /** The address or the layout of the page changed. */
   changed: () => void;
@@ -834,7 +836,7 @@ export class CatalogView {
       h("div", { class: "bp-actions" },
         this.has3d && !inModel ? h("button", { type: "button", class: "primary bp-line", onclick: () => this.enterModel(c) }, icon(I.cube), h("span", {}, this.tr("bp.see3d"))) : null,
         h("button", { type: "button", class: "bp-second", "aria-pressed": String(this.inTray(c)), onclick: () => this.toggleTray(c) }, icon(this.inTray(c) ? I.check : I.add), h("span", {}, this.tr(this.inTray(c) ? "bp.remove" : "bp.add"))),
-        this.has3d && this.host.inAtlas(c.fma) ? h("button", { type: "button", class: "bp-second", onclick: () => this.host.explore(c.fma) }, icon(I.body), h("span", {}, this.tr("bp.explore"))) : null,
+        this.has3d && this.host.inAtlas(c.fma) ? h("button", { type: "button", class: "bp-second", onclick: () => this.host.explore(c.fma) }, icon(I.body), h("span", {}, this.tr(this.host.exploreKey()))) : null,
       ),
       this.has3d ? "" : h("p", { class: "note" }, this.tr(c.picture ? "bp.no3d" : "bp.no3dpic", { v: v.id })),
       facts,

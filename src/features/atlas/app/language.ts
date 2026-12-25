@@ -2,6 +2,8 @@
 
 import { loadSettings, saveSettings } from "@/services/settings";
 import type { Locale } from "@/types/common.types";
+import { paintInBody } from "../board/inBody";
+import { renderShelf } from "../board/shelf";
 import { hasKey } from "../i18n";
 import { renderHome } from "../practice/home";
 import { renderMarks } from "../practice/marks";
@@ -13,7 +15,7 @@ import { showInspector } from "../ui/inspector";
 import { applyVisibility, buildLayers } from "../ui/layers";
 import { quizAsk } from "../ui/quiz";
 import { movePill } from "../ui/settingsDialog";
-import { nameSidePage, nameSideToggle } from "../ui/sidebar";
+import { nameSidePage, nameSideToggle, sideTab } from "../ui/sidebar";
 import { renderAtlasList, updateStatus } from "../ui/status";
 import { rebuildTree } from "../ui/tree";
 import { showPlaneView } from "../viewer/sections";
@@ -53,9 +55,11 @@ export function applyI18n(): void {
     nameSideToggle();
     nameDocument();
     renderToolbar();
+    if (sideTab === "shelf") renderShelf();
     renderPracticePane();
     renderMarks();
     syncProps();
+    paintInBody(false);
     renderHome();
   }
 }

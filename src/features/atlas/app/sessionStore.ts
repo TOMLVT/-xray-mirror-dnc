@@ -10,6 +10,7 @@ import { openNodes, reopenNodes, setTreeKind, treeKind } from "../ui/tree";
 import { planeKind, setPlane, updatePlane } from "../viewer/sections";
 import { paintMark, select } from "../viewer/selection";
 import { openSplit, splitCamera, splitLook, updateSplitHint } from "../viewer/splitMode";
+import { board } from "../board/board";
 import { $ } from "./dom";
 import { setMode } from "./modes";
 import { state } from "./state";
@@ -41,6 +42,10 @@ export function touchSession(): void {
 /** Save now: to the page of the open practice file, or as where exploring left off. */
 export function saveSession(): void {
   clearTimeout(sessionTimer);
+  if (board.on || board.inBody) {
+    if (!board.busy && !viewLocked()) keepPage(null);
+    return;
+  }
   const s = captureSession();
   if (!s) return;
   if (state.file) {
@@ -55,7 +60,7 @@ export function saveSession(): void {
 /** The view as it stands; null while something other than the user decides what is shown. */
 export function captureSession(): AtlasSession | null {
   // A film moves the camera and hides layers for its own ends: keep what was saved before it.
-  if (!state.atlas || !state.loaded || viewLocked() || (state.mode !== "explore" && state.mode !== "quiz")) return null;
+  if (!state.atlas || !state.loaded || board.data || viewLocked() || (state.mode !== "explore" && state.mode !== "quiz")) return null;
   // With the layers laid out the camera is theirs: keep the way of looking, and frame them anew.
   const { yaw, pitch, dist, target } = state.split.open ? { ...splitCamera, ...splitLook() } : state.renderer.goal;
   const scroll: Record<string, number> = { inspector: state.pendingScroll ?? $("#inspector").scrollTop };

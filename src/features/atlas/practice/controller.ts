@@ -9,17 +9,24 @@ import { loadSource } from "../app/loading";
 import { setMode } from "../app/modes";
 import { captureSession, checkSession, readSession, restoreSession, saveSession } from "../app/sessionStore";
 import { state, tr } from "../app/state";
+import { board, closeBoard, fitBoard, openBoard, withAll } from "../board/board";
+import { showInBody } from "../board/inBody";
+import type { Board } from "../board/model";
+import { paintWords } from "../board/overlay";
 import { DEFAULT_BY_SEX, DEFAULT_SOURCE, type Sex, sourceById } from "../data/loader";
 import type { AtlasSession } from "../data/session";
 import { quiz } from "../ui/quiz";
 import { applyVisibility } from "../ui/layers";
+import { showInspector } from "../ui/inspector";
 import { openSidePage, showSidePage, showTab, sideTab } from "../ui/sidebar";
+import { markTree } from "../ui/tree";
 import { toast } from "../ui/toast";
 import { loadView, resetAll, setFilm, setXray } from "../viewer/viewStyle";
 import { renderHome } from "./home";
 import { renderMarks, selectMark } from "./marks";
 import {
   activePage,
+  boardSeenFrom,
   changeSource,
   cleanName,
   duplicateFile,
@@ -110,12 +117,14 @@ export function showFile(f: PracticeFile): void {
   $("#app").dataset.file = "";
   if (state.mode !== "explore") setMode("explore");
   showPage();
-  openSidePage("practice", false);
+  // An empty board wants something put on it.
+  openSidePage(board.data && !board.data.items.length ? "shelf" : "practice", false);
   nameDocument();
   writeHash();
 }
 
 function letGo(): void {
+  closeBoard();
   state.file = null;
   delete $("#app").dataset.file;
   selectMark(null);
@@ -123,7 +132,7 @@ function letGo(): void {
   histories.clear();
   renderMarks();
   nameDocument();
-  if (sideTab === "practice") showTab("layers");
+  if (sideTab === "practice" || sideTab === "shelf") showTab("layers");
 }
 
 /** Put the file away and bring back the view of free exploring. */
@@ -149,16 +158,39 @@ export function goHome(): void {
 const lookOf = (v: { xray: boolean; film: boolean }): PageState["look"] => ({ xray: v.xray, film: v.film });
 const seen = (): PageState["look"] => ({ xray: quiz.userXray, film: state.renderer.style === "film" });
 
+/** Nothing picked, alone or in layers. */
+function clearStage(): void {
+  if (state.mode !== "explore") setMode("explore");
+  state.split.close(false);
+  state.isolateSnap = null;
+  state.isolated = -1;
+  state.selection = -1;
+  state.renderer.selected.fill(0);
+}
+
+/** Put a board in place of the model. While presenting it is a copy, which goes at the end. */
+function layBoard(b: Board, look: PageState["look"]): void {
+  laying = true;
+  try {
+    clearStage();
+    state.focused = false;
+    setFilm(look.film);
+    setXray(look.xray);
+    markTree();
+    openBoard(presenting ? structuredClone(b) : b);
+    showInspector();
+    if (presenting) fitBoard(undefined, true);
+  } finally {
+    laying = false;
+  }
+}
+
 /** Bring the model to a state: what is shown, the cut, the look and the camera. */
 function layOut(s: PageState): void {
   laying = true;
   try {
-    if (state.mode !== "explore") setMode("explore");
-    state.split.close(false);
-    state.isolateSnap = null;
-    state.isolated = -1;
-    state.selection = -1;
-    state.renderer.selected.fill(0);
+    closeBoard();
+    clearStage();
     setFilm(s.look.film);
     const session = s.session && checkSession(s.session);
     if (session) {
@@ -186,8 +218,11 @@ function showPage(glide = false): void {
   const { yaw, pitch, dist, target } = state.renderer.camera;
   const from = { yaw, pitch, dist, target: [...target] as [number, number, number] };
   selectMark(null);
-  layOut(pageState(p));
-  if (f.template) {
+  if (p.board) layBoard(p.board, p.look);
+  else layOut(pageState(p));
+  if (p.board) {
+    /* the model has no part in it */
+  } else if (f.template) {
     laying = true;
     layOutTemplate(f.template);
     laying = false;
@@ -204,7 +239,7 @@ function showPage(glide = false): void {
     else histories.set(p.id, new History(pageState(p)));
     if (!following) practiceStore.put(f);
   }
-  if (glide && !state.split.open) {
+  if (glide && !state.split.open && !p.board) {
     const to = state.renderer.goal;
     const goal = { ...to, target: [...to.target] as [number, number, number] };
     state.renderer.jump(from);
@@ -217,15 +252,16 @@ function showPage(glide = false): void {
 
 // ---- keeping ----
 
-/** The view has settled: keep it on the page. */
-export function keepPage(session: AtlasSession): void {
+/** The view has settled: keep it on the page. A board has no session; what is on it is on the page already. */
+export function keepPage(session: AtlasSession | null): void {
   const f = state.file;
   if (!f || following || f.source !== state.loaded?.source.id) return;
   const p = activePage(f);
+  if (Boolean(p.board) === (session !== null)) return;
   p.session = session;
   p.look = seen();
   if (histories.get(p.id)?.note(pageState(p))) f.edited = Date.now();
-  f.thumb = picture() || f.thumb;
+  f.thumb = (board.on ? withAll(picture) : board.inBody ? "" : picture()) || f.thumb;
   practiceStore.put(f);
 }
 
@@ -244,6 +280,8 @@ function picture(): string {
   ctx.fillStyle = cssColor(state.renderer.ground);
   ctx.fillRect(0, 0, THUMB.w, THUMB.h);
   ctx.drawImage(src, (THUMB.w - src.width * k) / 2, (THUMB.h - src.height * k) / 2, src.width * k, src.height * k);
+  ctx.translate((THUMB.w - src.width * k) / 2, (THUMB.h - src.height * k) / 2);
+  paintWords(ctx, (src.width * k) / Math.max(1, src.clientWidth), false); // names would be too small to read
   return c.toDataURL("image/webp", 0.82);
 }
 
@@ -277,12 +315,12 @@ export function changedOutside(id: string | null): void {
 
 function step(which: "undo" | "redo"): void {
   const f = state.file;
-  if (!f || state.mode !== "explore") return;
+  if (!f || state.mode !== "explore" || board.busy) return;
   saveSession();
   const p = activePage(f);
   const s = histories.get(p.id)?.[which]();
   if (!s) return;
-  Object.assign(p, p.session ? seenFrom(s, p.session.camera) : s);
+  Object.assign(p, p.board ? boardSeenFrom(s, p.board.view) : p.session ? seenFrom(s, p.session.camera) : s);
   f.edited = Date.now();
   showPage();
 }
@@ -322,13 +360,25 @@ function pagesChanged(): void {
   syncProps();
 }
 
-export function addPage(): void {
+/** `blank`: a board, without the model. */
+export function addPage(blank = false): void {
   const f = state.file;
   if (!f) return;
-  const p = newPage(freeName(tr("practice.pageN", { n: f.pages.length + 1 }), f.pages.map((x) => x.name)));
+  const p = newPage(freeName(tr("practice.pageN", { n: f.pages.length + 1 }), f.pages.map((x) => x.name)), blank);
   f.pages.push(p);
   goToPage(p.id);
   pagesChanged();
+  if (blank) openSidePage("shelf", false);
+}
+
+/** To the board nearest to the page that is open, or a new one. */
+export function goToBoard(): void {
+  const f = state.file;
+  if (!f || board.on) return;
+  const at = f.pages.indexOf(activePage(f));
+  const near = f.pages.filter((p) => p.board).sort((a, b) => Math.abs(f.pages.indexOf(a) - at) - Math.abs(f.pages.indexOf(b) - at))[0];
+  if (near) goToPage(near.id);
+  else addPage(true);
 }
 
 export function copyPage(id: string): void {
@@ -376,8 +426,9 @@ export function reorderPage(id: string, to: string): void {
 
 const names = (): string[] => practiceStore.all().filter((f) => !f.trashed).map((f) => f.name);
 
-export function createFile(sex: Sex, name = tr("practice.untitled")): void {
-  const f = newFile(practiceStore.owner, freeName(name, names()), DEFAULT_BY_SEX[sex], tr("practice.pageN", { n: 1 }));
+/** `blank`: starting with a board instead of the model. */
+export function createFile(sex: Sex, blank = false): void {
+  const f = newFile(practiceStore.owner, freeName(tr("practice.untitled"), names()), DEFAULT_BY_SEX[sex], tr("practice.pageN", { n: 1 }), Date.now(), blank);
   practiceStore.put(f);
   openFile(f.id);
 }
@@ -468,7 +519,9 @@ export function setBody(sex: Sex): void {
   saveSession();
   const been = f.pages.flatMap((p) => Object.keys(p.kept ?? {})).find((id) => sourceById(id)?.sex === sex);
   const marked = f.pages.some((p) => p.marks.length);
+  const laid = f.pages.some((p) => p.board?.items.length);
   selectMark(null);
+  closeBoard();
   changeSource(f, been ?? DEFAULT_BY_SEX[sex]);
   histories = new Map();
   f.edited = Date.now();
@@ -478,7 +531,8 @@ export function setBody(sex: Sex): void {
   renderPracticePane();
   syncProps();
   nameDocument();
-  if (marked) toast(tr("practice.marksWait"));
+  if (laid) toast(tr("board.waits"));
+  else if (marked) toast(tr("practice.marksWait"));
 }
 
 export const sexOf = (f: PracticeFile): Sex => sourceById(f.source)?.sex ?? sourceById(DEFAULT_SOURCE)!.sex;
@@ -490,6 +544,8 @@ export function setPresenting(on: boolean): void {
   if (on === presenting || !state.file) return;
   if (on) saveSession();
   presenting = on;
-  if (!on) showPage();
+  const { inBody } = board;
+  if (!on || board.on || inBody) showPage(); // a board is shown as a copy, for the audience to turn things about
   else selectMark(null);
+  if (on && inBody) showInBody();
 }

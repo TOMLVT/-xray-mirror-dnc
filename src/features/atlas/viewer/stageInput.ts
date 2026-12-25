@@ -2,6 +2,8 @@
 
 import { $ } from "../app/dom";
 import { state } from "../app/state";
+import { board } from "../board/board";
+import { frameInBody } from "../board/inBody";
 import { noteOpen, placeMark, selectedMark, selectMark } from "../practice/marks";
 import { panning, placing } from "../practice/tools";
 import { stageMenu } from "../practice/workspace";
@@ -154,7 +156,9 @@ export function bindStage(): void {
       const now = performance.now();
       const dbl = e.pointerType === "touch" && now - lastTap.t < 320 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30;
       lastTap = { t: now, x: e.clientX, y: e.clientY };
-      if (state.mode === "film") {
+      if (board.inBody) {
+        if (dbl) frameInBody();
+      } else if (state.mode === "film") {
         /* the film decides what is lit; turning the body is still free */
       } else if (state.mode === "quiz") quizPick(i);
       else if (state.mode === "catalog") {
@@ -182,6 +186,10 @@ export function bindStage(): void {
   canvas.addEventListener("pointercancel", end);
   canvas.addEventListener("dblclick", (e) => {
     if (state.mode !== "explore" || !state.atlas || state.split.open || panning() || placing()) return;
+    if (board.inBody) {
+      frameInBody();
+      return;
+    }
     const i = state.renderer.pick(e.clientX, e.clientY);
     if (i >= 0) select(state.atlas.conceptOf(i), { focus: true });
     else state.renderer.frame(visibleBox(), true, true);

@@ -5,6 +5,8 @@ import { catName, fmt, isNarrow, state, tr } from "../app/state";
 import { inlineEdit } from "../ui/inlineEdit";
 import { applyVisibility } from "../ui/layers";
 import { type MenuAt, openMenu } from "../ui/menu";
+import { board } from "../board/board";
+import { boardLayers } from "../board/layers";
 import { currentSex } from "../ui/sexSwitch";
 import { closeDrawers, openSidePage } from "../ui/sidebar";
 import {
@@ -12,7 +14,6 @@ import {
   canStep,
   copyFile,
   copyPage,
-  createFile,
   createFromView,
   deletePage,
   goHome,
@@ -27,6 +28,7 @@ import {
   trashFiles,
   undo,
 } from "./controller";
+import { chooseNew } from "./create";
 import { download, pickImport } from "./disk";
 import { homeQuery, homeSection, openHomeSection, type Section, setHomeQuery } from "./home";
 import { icon, type IconName } from "./icons";
@@ -102,19 +104,29 @@ function homeParts(pane: HTMLElement): void {
     }
     pane.append(el("h3", { class: "side-h", text: tr("practice.starred") }), list);
   }
-  pane.appendChild(el("button", { type: "button", class: "btn primary home-new", html: icon("plus"), onclick: () => createFile("male") }, null)).append(tr("practice.new"));
+  pane.appendChild(el("button", { type: "button", class: "btn primary home-new", html: icon("plus"), onclick: chooseNew }, null)).append(tr("practice.new"));
 }
 
 // ---- the open file ----
 
 function fileParts(pane: HTMLElement): void {
   const f = state.file!;
-  const add = el("button", { type: "button", class: "mini-btn", title: tr("practice.pageAdd"), "aria-label": tr("practice.pageAdd"), html: icon("plus"), onclick: addPage });
+  const add = el("button", { type: "button", class: "mini-btn", title: tr("practice.pageAdd"), "aria-label": tr("practice.pageAdd"), "aria-haspopup": "menu", html: icon("plus") });
+  add.addEventListener("click", () =>
+    openMenu(add, [
+      { label: tr("create.pageModel"), run: () => addPage() },
+      { label: tr("create.pageBoard"), run: () => addPage(true) },
+    ]),
+  );
   const list = el("ul", { class: "page-list", role: "listbox", "aria-label": tr("practice.pages") });
   for (const p of f.pages) list.appendChild(pageRow(p, p === activePage(f)));
   pane.append(el("div", { class: "side-h row" }, [el("span", { text: tr("practice.pages") }), add]), list, el("hr"));
 
   pane.appendChild(el("div", { class: "side-h row" }, el("span", { text: tr("tab.layers") })));
+  if (board.data) {
+    boardLayers(pane);
+    return;
+  }
   const layers = el("ul", { class: "file-layers" });
   const marks = activePage(f).marks;
   let n = 0;
@@ -180,7 +192,8 @@ export function syncFileLayers(): void {
 
 function pageRow(p: PracticePage, on: boolean): HTMLElement {
   const name = el("span", { text: p.name });
-  const li = el("li", { class: on ? "on" : "", role: "option", "aria-selected": String(on), tabindex: "0", draggable: "true", "data-page": p.id }, name);
+  const kind = el("i", { class: "page-ic", title: tr(p.board ? "create.board" : "create.model"), html: icon(p.board ? "board" : "body") });
+  const li = el("li", { class: on ? "on" : "", role: "option", "aria-selected": String(on), tabindex: "0", draggable: "true", "data-page": p.id }, [kind, name]);
   const rename = (): void => inlineEdit(name, p.name, (text) => queueMicrotask(() => renamePage(p.id, text)));
   li.addEventListener("click", () => goToPage(p.id));
   // The first click lays the page out and draws the list anew, so the name is looked up again.
@@ -249,7 +262,7 @@ export function documentMenu(at: MenuAt): void {
   if (!f) {
     openMenu(at, [
       { label: tr("practice.keepTitle"), disabled: !state.atlas, run: createFromView },
-      { label: tr("practice.new"), run: () => createFile(currentSex) },
+      { label: tr("practice.new"), run: chooseNew },
       "-",
       { label: tr("practice.toList"), run: goHome },
     ]);

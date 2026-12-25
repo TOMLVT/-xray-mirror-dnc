@@ -2,6 +2,9 @@
 
 import { el } from "../app/dom";
 import { state, tr } from "../app/state";
+import { board } from "../board/board";
+import { paintTags } from "../board/inBody";
+import { paintWords } from "../board/overlay";
 import { labelMarks } from "../practice/marks";
 import { currentTheme } from "../ui/appearance";
 import { bothNames } from "../ui/names";
@@ -25,11 +28,12 @@ export function saveImage(): void {
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.font = `600 ${Math.round(30 * s)}px ${face}`;
-  for (const [edge, side] of shownEdges()) {
+  for (const [edge, side] of board.on ? [] : shownEdges()) {
     const x = edge === "left" ? 36 * s : edge === "right" ? out.width - 36 * s : out.width / 2;
     const y = edge === "top" ? 36 * s : edge === "bottom" ? out.height - 60 * s : out.height / 2;
     ctx.fillText(side, x, y);
   }
+  paintTags(ctx, out.width / Math.max(1, src.clientWidth), face, dark ? "#efe8da" : "#1d2733", dark ? "#1e1e1e" : "#f5f5f5");
   // Names of the layers, or of the parts of one layer with their lines.
   const px = out.width / Math.max(1, src.clientWidth);
   ctx.font = `600 ${Math.round(13 * px)}px ${face}`;
@@ -61,6 +65,7 @@ export function saveImage(): void {
     const inset = m.align === "right" ? -6 : m.align === "left" ? 6 : 0;
     ctx.fillText(m.text, (m.x + inset) * px, m.y * px);
   }
+  paintWords(ctx, px);
   ctx.textAlign = "left";
   ctx.textBaseline = "bottom";
   if (state.selection >= 0) {

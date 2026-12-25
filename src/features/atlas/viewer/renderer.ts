@@ -47,6 +47,20 @@ export interface ElementFx {
   flow: number;
 }
 
+/** One thing on a board: some meshes with a matrix of their own (see board/). Later ones lie over earlier ones. */
+export interface SceneItem {
+  els: readonly number[];
+  mvp: Float32Array;
+  eye: number[];
+  alpha: number;
+  /** One colour for all of it; null for the colours of the meshes. */
+  color: Rgb | null;
+  /** Meshes with another colour than the one they have in the body. */
+  tints: ReadonlyMap<number, Rgb>;
+  /** Seen through, this faintly; the next one is painted over it. */
+  ghost?: number;
+}
+
 const VS = `#version 300 es
 layout(location=0) in vec3 aPos;
 layout(location=1) in vec3 aNor;
@@ -249,6 +263,8 @@ export class AtlasRenderer {
   swell: Float32Array | null = null;
   /** Per mesh, how brightly it glows in the film look (1 as usual); null for all as usual. */
   glow: Float32Array | null = null;
+  /** What lies on the board that is open, back to front; null while the body is shown. */
+  scene: SceneItem[] | null = null;
   /** Called before each picture, to bring `offsets` in line with the camera. */
   beforeDraw: (() => void) | null = null;
   /** Where blood flows from, and how far the pulses have run. */
@@ -635,6 +651,11 @@ export class AtlasRenderer {
     gl.disable(gl.BLEND);
     gl.disable(gl.CULL_FACE);
     gl.depthMask(true);
+    if (this.scene) {
+      this.drawScene(this.scene);
+      gl.bindVertexArray(null);
+      return;
+    }
 
     const anySel = this.selected.some(Boolean);
     if (this.style === "film") {
@@ -719,6 +740,109 @@ export class AtlasRenderer {
     gl.disable(gl.BLEND);
   }
 
+  /** The things on a board, each with its own depth, so that one lies wholly over the other. */
+  private drawScene(items: readonly SceneItem[]): void {
+    const gl = this.gl;
+    const u = this.main.u;
+    const film = this.style === "film";
+    gl.uniform1i(u.uClipOn, 0);
+    gl.uniform1i(u.uStyle, film ? 1 : 0);
+    gl.uniform1f(u.uSel, 0);
+    const paint = (it: SceneItem): void => {
+      for (const i of it.els) {
+        if (film) gl.uniform1f(u.uGain, this.filmGain * it.alpha * this.density(i));
+        gl.uniform3fv(u.uColor, it.color ?? it.tints.get(i) ?? this.colors.subarray(i * 3, i * 3 + 3));
+        this.drawEl(i);
+      }
+    };
+    for (const it of items) {
+      gl.uniformMatrix4fv(u.uVP, false, it.mvp);
+      gl.uniform3fv(u.uEye, it.eye);
+      if (film || this.xray || it.ghost) {
+        gl.enable(gl.BLEND);
+        if (film) {
+          gl.disable(gl.DEPTH_TEST);
+          gl.blendFunc(gl.ONE, gl.ONE);
+          gl.uniform1f(u.uAlpha, 1);
+        } else {
+          gl.clear(gl.DEPTH_BUFFER_BIT);
+          gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+          gl.enable(gl.CULL_FACE);
+          gl.uniform1f(u.uAlpha, it.ghost ?? 0.3 * it.alpha);
+        }
+        gl.depthMask(false);
+        paint(it);
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+        gl.disable(gl.CULL_FACE);
+        gl.enable(gl.DEPTH_TEST);
+        continue;
+      }
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.uniform1f(u.uAlpha, it.alpha);
+      if (it.alpha >= 1) {
+        paint(it);
+        continue;
+      }
+      // Its depth first, so that only its front surface is blended in.
+      gl.colorMask(false, false, false, false);
+      paint(it);
+      gl.colorMask(true, true, true, true);
+      gl.depthFunc(gl.LEQUAL);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      paint(it);
+      gl.disable(gl.BLEND);
+      gl.depthFunc(gl.LESS);
+    }
+    gl.uniform1i(u.uStyle, 0);
+  }
+
+  /** Things in solid colours, on clear ground or one of a colour: the small pictures. Rows run from the top. */
+  snapshot(items: readonly SceneItem[], width: number, height = width, ground: Rgb | null = null): ImageData | null {
+    const gl = this.gl;
+    if (!this.n || !this.vao) return null;
+    const fbo = gl.createFramebuffer();
+    const buffers = [gl.createRenderbuffer(), gl.createRenderbuffer()];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    for (const [k, format, spot] of [[0, gl.RGBA8, gl.COLOR_ATTACHMENT0], [1, gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]] as const) {
+      gl.bindRenderbuffer(gl.RENDERBUFFER, buffers[k]);
+      gl.renderbufferStorage(gl.RENDERBUFFER, format, width, height);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, spot, gl.RENDERBUFFER, buffers[k]);
+    }
+    gl.viewport(0, 0, width, height);
+    gl.clearColor(...(ground ?? [0, 0, 0]), ground ? 1 : 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LESS);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
+    gl.bindVertexArray(this.vao);
+    this.setCommon(this.main, items[0].mvp, items[0].eye);
+    // Whatever moves or glows on the page has no part in it.
+    const { style, xray, fx, offsets, swell } = this;
+    Object.assign(this, { style: "solid", xray: false, fx: null, offsets: null, swell: null });
+    this.drawScene(items);
+    Object.assign(this, { style, xray, fx, offsets, swell });
+    const px = new Uint8Array(width * height * 4);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    gl.bindVertexArray(null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(fbo);
+    for (const b of buffers) gl.deleteRenderbuffer(b);
+    const out = new ImageData(width, height);
+    const row = width * 4;
+    for (let y = 0; y < height; y++) out.data.set(px.subarray((height - 1 - y) * row, (height - y) * row), y * row);
+    return out;
+  }
+
+  /** Bone reads brightest on a radiograph, soft tissue faintest. */
+  private density(i: number): number {
+    const { t } = this.elements[i];
+    return t === "bone" ? 1 : t === "cartilage" || t === "ligament" ? 0.55 : t === "skin" || t === "fascia" ? 0.12 : 0.3;
+  }
+
   /** Additive "radiograph" look: every visible surface glows at grazing angles. */
   private drawFilm(anySel: boolean): void {
     const gl = this.gl;
@@ -734,10 +858,7 @@ export class AtlasRenderer {
     gl.uniform1f(u.uGain, this.filmGain * dim);
     for (let i = 0; i < this.n; i++) {
       if (!this.visible[i] || this.selected[i]) continue;
-      const t = this.elements[i].t;
-      // Bone reads brightest on a radiograph, soft tissue faintest.
-      const k = t === "bone" ? 1 : t === "cartilage" || t === "ligament" ? 0.55 : t === "skin" || t === "fascia" ? 0.12 : 0.3;
-      gl.uniform1f(u.uGain, this.filmGain * dim * k * (this.glow?.[i] ?? 1));
+      gl.uniform1f(u.uGain, this.filmGain * dim * this.density(i) * (this.glow?.[i] ?? 1));
       gl.uniform3fv(u.uColor, this.colors.subarray(i * 3, i * 3 + 3));
       this.drawEl(i);
     }
@@ -765,6 +886,41 @@ export class AtlasRenderer {
     if (x < 0 || y < 0 || x >= W || y >= H) return -1;
     const px = this.readIds(x, y, 1, 1);
     return (px[0] | (px[1] << 8) | (px[2] << 16)) - 1;
+  }
+
+  /**
+   * What lies on the board under a place on the page, or within `slack` pixels of it: its number in the scene, and
+   * the mesh. Thin vessels and nerves are easier to take hold of that way.
+   */
+  pickScene(clientX: number, clientY: number, slack = 4): { item: number; mesh: number } | null {
+    if (!this.scene?.length || !this.n || !this.vao) return null;
+    this.resize();
+    const { width: W, height: H } = this.canvas;
+    const rect = this.canvas.getBoundingClientRect();
+    const k = W / rect.width;
+    const x = Math.floor((clientX - rect.left) * k);
+    const y = Math.floor((rect.bottom - clientY) * k);
+    if (x < 0 || y < 0 || x >= W || y >= H) return null;
+    const r = Math.round(slack * k);
+    const [x0, y0] = [Math.max(0, x - r), Math.max(0, y - r)];
+    const [w, h] = [Math.min(W, x + r + 1) - x0, Math.min(H, y + r + 1) - y0];
+    const px = this.readIds(x0, y0, w, h);
+    let id = 0;
+    let near = Infinity;
+    for (let j = 0; j < h; j++) {
+      for (let i = 0; i < w; i++) {
+        const o = (j * w + i) * 4;
+        const v = px[o] | (px[o + 1] << 8) | (px[o + 2] << 16);
+        const d = Math.hypot(x0 + i - x, y0 + j - y);
+        if (v && d < near && d <= r + 0.5) [id, near] = [v, d];
+      }
+    }
+    for (let item = 0; id > 0 && item < this.scene.length; item++) {
+      const { els } = this.scene[item];
+      if (id <= els.length) return { item, mesh: els[id - 1] };
+      id -= els.length;
+    }
+    return null;
   }
 
   /** Which element is in front at every place on the canvas, in CSS pixels (-1 for none). */
@@ -823,7 +979,24 @@ export class AtlasRenderer {
     gl.bindVertexArray(this.vao);
     const anySel = this.selected.some(Boolean);
     const id = new Float32Array(3);
-    const layers = this.stack && !this.xray ? [...this.stack, ...this.over.filter((g) => g.alpha > 0.5).map((g) => g.els)] : [this.all()];
+    if (this.scene) {
+      // Counted through all the things on the board: the same mesh may be there more than once.
+      let k = 0;
+      gl.uniform1i(this.pickProg.u.uClipOn, 0);
+      for (const it of this.scene) {
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+        gl.uniformMatrix4fv(this.pickProg.u.uVP, false, it.mvp);
+        for (const i of it.els) {
+          k++;
+          id[0] = (k & 255) / 255;
+          id[1] = ((k >> 8) & 255) / 255;
+          id[2] = ((k >> 16) & 255) / 255;
+          gl.uniform3fv(this.pickProg.u.uColor, id);
+          this.drawEl(i);
+        }
+      }
+    }
+    const layers = this.scene ? [] : this.stack && !this.xray ? [...this.stack, ...this.over.filter((g) => g.alpha > 0.5).map((g) => g.els)] : [this.all()];
     for (const els of layers) {
       gl.clear(gl.DEPTH_BUFFER_BIT);
       for (const i of els) {

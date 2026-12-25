@@ -6,6 +6,7 @@ import { isNarrow, state, tr } from "../app/state";
 import { MINI_KEY, PAGE_KEY, store, tabStore } from "../app/storage";
 import type { AtlasKey } from "../i18n";
 import { goHome } from "../practice/controller";
+import { renderShelf } from "../board/shelf";
 import { renderPracticePane } from "../practice/panel";
 import { openCatalog } from "../viewer/catalogMode";
 import { revealInTree } from "./tree";
@@ -30,7 +31,9 @@ export function closeDrawers(): void {
 
 export let sideTab = "layers";
 
-export const sideItem = (tab: string): HTMLElement | undefined => $$(".side-item").find((b) => b.dataset.tab === tab);
+/** The button of a page. The library has two pages: a small one beside an open file, and a full one. */
+const buttonOf = (tab: string): string => (tab === "shelf" ? "catalog" : tab);
+export const sideItem = (tab: string): HTMLElement | undefined => $$(".side-item").find((b) => b.dataset.tab === buttonOf(tab));
 
 /** Put a tool's controls on the page, whether or not the page is in view. */
 export function showTab(tab: string): void {
@@ -38,17 +41,19 @@ export function showTab(tab: string): void {
   sideTab = tab;
   for (const p of $$(".pane")) p.hidden = p.dataset.pane !== tab;
   for (const b of $$(".side-item")) {
-    b.classList.toggle("on", b.dataset.tab === tab);
-    if (b.dataset.tab === tab) b.setAttribute("aria-current", "page");
+    const on = b.dataset.tab === buttonOf(tab);
+    b.classList.toggle("on", on);
+    if (on) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   }
   $("#sidebar").dataset.page = tab;
   nameSidePage();
   if (tab === "practice") renderPracticePane();
+  if (tab === "shelf") renderShelf();
   if (tab === "tree" && state.selection >= 0) revealInTree(state.selection);
 }
 
-const TITLES: Record<string, AtlasKey> = { practice: "practice.title", layers: "tab.layers", tree: "tab.tree", catalog: "tab.catalog", sections: "tab.sections", films: "mode.film" };
+const TITLES: Record<string, AtlasKey> = { practice: "practice.title", layers: "tab.layers", tree: "tab.tree", catalog: "tab.catalog", shelf: "tab.catalog", sections: "tab.sections", films: "mode.film" };
 
 /** The page's title, and the film list, which is written in the current language. */
 export function nameSidePage(): void {
@@ -115,10 +120,17 @@ export function openSidePage(tab: string, focus = true): void {
     goHome();
     return;
   }
+  if (tab === "catalog" && state.file) tab = "shelf"; // beside the page, so that things can be dragged onto it
   if ((state.mode === "catalog" && tab !== "catalog") || state.mode === "film" || state.mode === "home") setMode("explore");
   showSidePage(tab);
   if (focus) sideItem(tab)!.focus({ preventScroll: true });
   if (tab === "catalog") openCatalog();
+}
+
+/** The small library, wherever one is. */
+export function openLibrary(): void {
+  openSidePage("shelf", false);
+  if (isNarrow()) openDrawer("left");
 }
 
 /** The page itself, unfolding the sidebar for it. */

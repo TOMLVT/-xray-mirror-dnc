@@ -129,11 +129,11 @@ export function hash01(s: string): number {
   return (h >>> 0) / 4294967295;
 }
 
-/** Display colour of one mesh: its layer colour with a small per-mesh variation. */
-export function elementColor(atlas: Atlas, i: number): Rgb {
+/** Display colour of one mesh: its layer colour (or that of another layer) with a small per-mesh variation. */
+export function elementColor(atlas: Atlas, i: number, layer = atlas.elements[i].t): Rgb {
   const e = atlas.elements[i];
-  const base = (atlas.categories[e.t] ?? atlas.categories.organ ?? DEFAULT_CATEGORIES.organ).color;
-  const spread = e.t === "artery" || e.t === "vein" || e.t === "nervous" ? 0.06 : 0.13;
+  const base = (atlas.categories[layer] ?? atlas.categories.organ ?? DEFAULT_CATEGORIES.organ).color;
+  const spread = layer === "artery" || layer === "vein" || layer === "nervous" ? 0.06 : 0.13;
   const f = 1 - spread + 2 * spread * hash01(e.k);
   return [Math.min(1, base[0] * f), Math.min(1, base[1] * f), Math.min(1, base[2] * f)];
 }

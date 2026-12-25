@@ -1,0 +1,72 @@
+/** The right mouse button on a board. */
+
+import { tr } from "../app/state";
+import { labelMenuName, placeOnBoard } from "../practice/marks";
+import { toggleUi } from "../practice/workspace";
+import { openLibrary } from "../ui/sidebar";
+import { openMenu } from "../ui/menu";
+import { saveImage } from "../viewer/saveImage";
+import { addText, board, canPaste, commit, copyPicked, duplicatePicked, faceTo, fitBoard, fitPicked, hideItems, lockItems, orderPicked, partsOf, paste, pick, pickAll, pickedItems, pickedOrgans, removeItems, sameScale, takeApart, tidyPicked, toBoard } from "./board";
+import { organsForBody, showInBody } from "./inBody";
+import type { BoardItem } from "./model";
+import { editText } from "./overlay";
+
+export const showNames = (on = !board.data?.names): void => {
+  if (!board.data) return;
+  board.data.names = on;
+  commit();
+};
+
+/** What can be done with the things picked; the one under the pointer is among them. */
+export function boardMenu(item: BoardItem | null, mesh: number, at: { x: number; y: number }): void {
+  if (!item) {
+    openMenu(at, [
+      { label: tr("board.paste"), keys: "Ctrl+V", disabled: !canPaste(), run: () => paste(toBoard(at.x, at.y)) },
+      {
+        label: tr("board.addText"),
+        keys: "T",
+        run: () => {
+          const t = addText(toBoard(at.x, at.y));
+          if (t) editText(t.id);
+        },
+      },
+      { label: tr("board.openLibrary"), keys: "Shift+I", run: openLibrary },
+      "-",
+      organsForBody().length > 0 && { label: tr("body.see"), keys: "B", run: showInBody },
+      { label: tr("board.pickAll"), keys: "Ctrl+A", run: pickAll },
+      { label: tr("zoom.fit"), keys: "Shift+1", run: () => fitBoard() },
+      { label: tr(board.data?.names ? "board.namesOff" : "board.namesOn"), keys: "N", run: () => showNames() },
+      "-",
+      { label: tr("practice.toggleUi"), keys: "Ctrl+\\", run: toggleUi },
+      { label: tr("tool.shot"), run: saveImage },
+    ]);
+    return;
+  }
+  if (!board.picked.has(item.id)) pick([item.id]);
+  const list = pickedItems();
+  const organs = pickedOrgans();
+  const one = list.length === 1 ? list[0] : null;
+  const organ = one?.kind === "organ" && !one.locked ? one : null;
+  const locked = list.every((i) => i.locked);
+  openMenu(at, [
+    { label: tr("board.copy"), keys: "Ctrl+C", run: () => copyPicked() },
+    { label: tr("practice.duplicate"), keys: "Ctrl+D", run: () => duplicatePicked() },
+    "-",
+    { label: tr("board.front"), keys: "]", run: () => orderPicked("front") },
+    { label: tr("board.back"), keys: "[", run: () => orderPicked("back") },
+    "-",
+    organ && mesh >= 0 && { label: tr("practice.labelIt", { name: labelMenuName(mesh) }), run: () => placeOnBoard("label", organ, mesh, at.x, at.y) },
+    organ && mesh >= 0 && { label: tr("practice.toolNote"), run: () => placeOnBoard("note", organ, mesh, at.x, at.y) },
+    organ && partsOf(organ).length > 1 && { label: tr("board.takeApart"), run: () => takeApart(organ) },
+    organs.length > 0 && { label: tr("body.see"), keys: "B", run: showInBody },
+    organs.length > 0 && !locked && { label: tr("board.faceFront"), keys: "0", run: () => faceTo("front") },
+    organs.length > 1 && { label: tr("board.sameScale"), run: () => sameScale() },
+    list.length > 1 && { label: tr("board.tidy"), run: () => tidyPicked() },
+    { label: tr("zoom.selection"), keys: "Shift+2", run: fitPicked },
+    "-",
+    { label: tr(list.some((i) => !i.hidden) ? "insp.hide" : "practice.show1"), keys: "Ctrl+Shift+H", run: () => hideItems(list) },
+    { label: tr(locked ? "board.unlock" : "board.lock"), keys: "Ctrl+Shift+L", run: () => lockItems(list) },
+    "-",
+    { label: tr("practice.delete"), keys: "Del", danger: true, disabled: locked, run: () => removeItems() },
+  ]);
+}

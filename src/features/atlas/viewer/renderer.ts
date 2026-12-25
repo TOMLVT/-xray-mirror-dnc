@@ -265,6 +265,8 @@ export class AtlasRenderer {
   glow: Float32Array | null = null;
   /** What lies on the board that is open, back to front; null while the body is shown. */
   scene: SceneItem[] | null = null;
+  /** Pixels at the top of the view that something lies over: `frame` keeps a box clear of them. */
+  headroom: () => number = () => 0;
   /** Called before each picture, to bring `offsets` in line with the camera. */
   beforeDraw: (() => void) | null = null;
   /** Where blood flows from, and how far the pulses have run. */
@@ -506,7 +508,12 @@ export class AtlasRenderer {
     const r = Math.max(0.01, Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2);
     const aspect = Math.max(0.3, this.canvas.clientWidth / Math.max(1, this.canvas.clientHeight));
     const fit = Math.min(this.camera.fov, 2 * Math.atan(Math.tan(this.camera.fov / 2) * aspect));
-    const dist = tight ? this.fitDistance(b, from.yaw) : (r / Math.sin(fit / 2)) * 1.02;
+    const near = tight ? this.fitDistance(b, from.yaw) : (r / Math.sin(fit / 2)) * 1.02;
+    // Fit the part below what covers the top, then look higher by half of the rest, so that the box sinks into it.
+    const height = Math.max(1, this.canvas.clientHeight);
+    const covered = Math.min(0.4, this.headroom() / height);
+    const dist = near / (1 - covered);
+    c[1] += covered * dist * Math.tan(this.camera.fov / 2) * Math.cos(from.pitch);
     const goal: Camera = { ...this.camera, yaw: from.yaw, pitch: from.pitch, dist, target: c };
     if (animate) this.animateTo(goal);
     else {

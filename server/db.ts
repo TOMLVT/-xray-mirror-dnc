@@ -72,6 +72,24 @@ CREATE TABLE IF NOT EXISTS atlas_comment_reactions (
 CREATE INDEX IF NOT EXISTS idx_atlas_comment_reactions_comment
   ON atlas_comment_reactions (comment_id, created_at);
 
+CREATE TABLE IF NOT EXISTS atlas_comment_attachments (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  comment_id TEXT REFERENCES atlas_comments(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL DEFAULT 0,
+  name TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  size BIGINT NOT NULL,
+  width INTEGER,
+  height INTEGER,
+  storage_key TEXT NOT NULL,
+  created_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_atlas_comment_attachments_comment
+  ON atlas_comment_attachments (comment_id, position);
+CREATE INDEX IF NOT EXISTS idx_atlas_comment_attachments_user
+  ON atlas_comment_attachments (user_id, created_at);
+
 CREATE TABLE IF NOT EXISTS atlas_practice_files (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,

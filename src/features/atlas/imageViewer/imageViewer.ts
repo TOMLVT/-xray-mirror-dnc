@@ -8,6 +8,8 @@ export interface ViewerImage {
   credit: string;
   /** Page of the picture, with its author and licence. */
   page: string;
+  /** Name to save it under, for a picture that does not come from Commons. */
+  fileName?: string;
 }
 
 export interface Pose {
@@ -50,7 +52,8 @@ export function largerVersions(src: string): string[] {
 }
 
 /** File name for a download: the name on Commons, with the type of what is really served. */
-export function fileNameOf(img: Pick<ViewerImage, "page">, src: string): string {
+export function fileNameOf(img: Pick<ViewerImage, "page" | "fileName">, src: string): string {
+  if (img.fileName) return img.fileName;
   const name = decodeURIComponent(img.page.split("/File:")[1] ?? "image").replace(/[\\/:*?"<>|]/g, "_");
   const ext = /\.(\w+)$/.exec(src)?.[1] ?? "png";
   return name.toLowerCase().endsWith(`.${ext.toLowerCase()}`) ? name : `${name}.${ext}`;

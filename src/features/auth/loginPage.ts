@@ -48,6 +48,7 @@ let busy = false;
 let currentView: ViewName = "login";
 let queryCallback: string | null = null;
 let toastTimer = 0;
+let toastHideTimer = 0;
 
 let guestTurnstile: TurnstileHandle | null = null;
 let forgotTurnstile: TurnstileHandle | null = null;
@@ -122,16 +123,28 @@ function t(key: AuthTextKey, vars?: Record<string, string>): string {
 
 function hideToast(): void {
   window.clearTimeout(toastTimer);
-  toast.hidden = true;
+  window.clearTimeout(toastHideTimer);
+  if (toast.hidden) return;
+  toast.classList.add("is-leaving");
+  toastHideTimer = window.setTimeout(() => {
+    toast.hidden = true;
+    toast.classList.remove("is-leaving");
+  }, 240);
 }
 
 function showToast(message: string, kind: "error" | "success" | "info" = "error"): void {
+  const duration = kind === "success" ? 5000 : 5500;
   window.clearTimeout(toastTimer);
+  window.clearTimeout(toastHideTimer);
+  toast.classList.remove("is-leaving");
+  toast.hidden = true;
   toastText.textContent = message;
   toast.dataset.kind = kind;
+  toast.style.setProperty("--toast-ms", `${duration}ms`);
+  void toast.offsetWidth;
   toast.hidden = false;
   if (kind !== "error") {
-    toastTimer = window.setTimeout(hideToast, kind === "success" ? 5000 : 5500);
+    toastTimer = window.setTimeout(hideToast, duration);
   }
 }
 

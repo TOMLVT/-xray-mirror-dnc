@@ -7,6 +7,7 @@ import { handleAtlasExplain } from "./server/atlasAi";
 import { createAtlasDataMiddleware } from "./server/atlasData";
 import { createBrowserAuthMiddleware, resolveAuthEnv } from "./server/auth";
 import { resolveDatabaseUrl } from "./server/db";
+import { resolveStorageEnv } from "./server/storage";
 
 const DEFAULT_BASE_URL = "https://llm.ttpmsandbox.us.kg/v1";
 const DEFAULT_MODEL = "dnc-llm";
@@ -49,10 +50,20 @@ export default defineConfig(({ mode }) => {
 
   const authEnv = resolveAuthEnv(env);
   const authMiddleware = createBrowserAuthMiddleware(authEnv);
-  const atlasDataMiddleware = createAtlasDataMiddleware(authEnv, resolveDatabaseUrl(env));
-  // /callback and /login are the same public URLs as on Vercel (rewrites there).
-  const cleanPageUrls = (req: { url?: string }, _res: unknown, next: () => void) => {
+  const atlasDataMiddleware = createAtlasDataMiddleware(authEnv, resolveDatabaseUrl(env), resolveStorageEnv(env));
+  // / and /index.html redirect to Anatomy Atlas; /callback and /login match Vercel rewrites.
+  const cleanPageUrls = (
+    req: { url?: string },
+    res: { statusCode: number; setHeader: (name: string, value: string) => void; end: () => void },
+    next: () => void,
+  ) => {
     const [path, query = ""] = (req.url ?? "").split("?");
+    if (path === "/" || path === "/index.html") {
+      res.statusCode = 302;
+      res.setHeader("Location", `/atlas.html${query ? `?${query}` : ""}#files=recent`);
+      res.end();
+      return;
+    }
     if (path === "/callback" || path === "/login") {
       req.url = `${path}.html${query ? `?${query}` : ""}`;
     }

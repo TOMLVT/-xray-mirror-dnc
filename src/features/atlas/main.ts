@@ -16,6 +16,7 @@ import "./imageViewer/imageViewer.css";
 import "./practice/practice.css";
 import "./board/board.css";
 import "./ui/comments.css";
+import "./ui/commentFiles.css";
 import { hashParams, writeHash } from "./app/address";
 import { bindUI } from "./app/bindings";
 import { $, $$ } from "./app/dom";

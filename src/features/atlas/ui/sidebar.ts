@@ -31,8 +31,10 @@ export function closeDrawers(): void {
 
 export let sideTab = "layers";
 
-/** The button of a page. The library has two pages: a small one beside an open file, and a full one. */
-const buttonOf = (tab: string): string => (tab === "shelf" ? "catalog" : tab);
+/** The button of a page. The library has two pages: a small one beside an open file, and a full one.
+ *  When a practice file is open, its pages and layers live together under the single Layers rail item. */
+const buttonOf = (tab: string): string =>
+  tab === "shelf" ? "catalog" : tab === "practice" && state.file ? "layers" : tab;
 export const sideItem = (tab: string): HTMLElement | undefined => $$(".side-item").find((b) => b.dataset.tab === buttonOf(tab));
 
 /** Put a tool's controls on the page, whether or not the page is in view. */
@@ -120,6 +122,7 @@ export function openSidePage(tab: string, focus = true): void {
     goHome();
     return;
   }
+  if (tab === "layers" && state.file) tab = "practice"; // open file merges pages + layers into the single Layers rail item
   if (tab === "catalog" && state.file) tab = "shelf"; // beside the page, so that things can be dragged onto it
   if ((state.mode === "catalog" && tab !== "catalog") || state.mode === "film" || state.mode === "home") setMode("explore");
   showSidePage(tab);

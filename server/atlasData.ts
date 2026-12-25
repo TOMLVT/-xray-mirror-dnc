@@ -1,6 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { authEnvFromProcess, readAuthenticatedUser, type AuthEnv, type AuthUser } from "./auth.js";
+import { attachFiles, checkFiles, FileError, filesOfComments, fileUrl, keysOfComment, startUpload } from "./commentFiles.js";
 import { dbQuery, recordActionLog, resolveDatabaseUrl } from "./db.js";
+import { deleteStored, resolveStorageEnv, type StorageEnv } from "./storage.js";
 
 type RequestWithBody = IncomingMessage & { body?: unknown };
 
@@ -49,12 +51,40 @@ function routePath(req: IncomingMessage): string {
   return pathname.replace(/^\/api\/atlas(?=\/|$)/, "").replace(/\/+$/, "") || "/";
 }
 
+/** POST registers a file and answers with its upload address; GET leads to the file itself. */
+async function handleCommentFile(
+  req: RequestWithBody,
+  res: ServerResponse,
+  user: AuthUser,
+  databaseUrl: string,
+  storage: StorageEnv | null,
+): Promise<void> {
+  if (!storage) throw new FileError("File storage not configured", 503);
+  if (req.method === "POST") {
+    sendJson(res, 201, await startUpload(user.id, await readJsonBody(req), databaseUrl, storage));
+    return;
+  }
+  if (req.method === "GET") {
+    const query = parseQuery(req);
+    const url = await fileUrl(user.id, query.get("id") ?? "", query.has("download"), databaseUrl, storage);
+    if (!url) throw new FileError("File not found", 404);
+    res.statusCode = 302;
+    res.setHeader("Location", url);
+    // Well within the life of the signed address, so that a picture is not fetched again on every redraw.
+    res.setHeader("Cache-Control", "private, max-age=3600");
+    res.end();
+    return;
+  }
+  sendJson(res, 405, { message: "Method not allowed" });
+}
+
 async function handleComments(
   req: RequestWithBody,
   res: ServerResponse,
   user: AuthUser,
   databaseUrl: string,
   subpath: string,
+  storage: StorageEnv | null,
 ): Promise<void> {
   if (req.method === "GET" && subpath === "/comments") {
     const ctx = parseQuery(req).get("context") ?? "";
@@ -89,8 +119,9 @@ async function handleComments(
       string,
       { userId: string; name: string; avatar?: string; emoji: string; created: number }[]
     >();
+    let filesMap: Awaited<ReturnType<typeof filesOfComments>> = new Map();
     if (ids.length) {
-      const [repRows, reactRows] = await Promise.all([
+      const [repRows, reactRows, files] = await Promise.all([
         dbQuery<{
           id: string;
           comment_id: string;
@@ -121,7 +152,9 @@ async function handleComments(
           [ids],
           databaseUrl,
         ),
+        filesOfComments(ids, databaseUrl),
       ]);
+      filesMap = files;
       for (const r of repRows?.rows ?? []) {
         const list = repliesMap.get(r.comment_id) ?? [];
         list.push({
@@ -156,6 +189,7 @@ async function handleComments(
       ...(r.pin_json ? { pin: r.pin_json } : {}),
       resolved: r.resolved,
       created: Number(r.created_at),
+      ...(filesMap.has(r.id) ? { attachments: filesMap.get(r.id) } : {}),
       replies: repliesMap.get(r.id) ?? [],
       reactions: reactionsMap.get(r.id) ?? [],
     }));
@@ -168,7 +202,8 @@ async function handleComments(
     const id = typeof body.id === "string" && body.id ? body.id : `c-${Date.now().toString(36)}`;
     const contextKey = typeof body.contextKey === "string" && body.contextKey ? body.contextKey : "atlas:default";
     const text = typeof body.text === "string" ? body.text.trim().slice(0, 4000) : "";
-    if (!text) {
+    const fileIds = await checkFiles(user.id, id, body.attachments, databaseUrl, storage);
+    if (!text && !fileIds.length) {
       sendJson(res, 400, { message: "Empty comment" });
       return;
     }
@@ -185,8 +220,9 @@ async function handleComments(
       [id, user.id, contextKey, user.fullName || user.email, user.avatar ?? null, text, subject, conceptId, pinJson, now],
       databaseUrl,
     );
+    await attachFiles(user.id, id, fileIds, databaseUrl);
     void recordActionLog(
-      { userId: user.id, email: user.email, action: "comment_create", targetType: "comment", targetId: id, detail: { contextKey, subject } },
+      { userId: user.id, email: user.email, action: "comment_create", targetType: "comment", targetId: id, detail: { contextKey, subject, files: fileIds.length } },
       databaseUrl,
     );
     sendJson(res, 201, { ok: true, id });
@@ -315,7 +351,9 @@ async function handleComments(
       sendJson(res, 400, { message: "Missing id" });
       return;
     }
+    const keys = storage ? await keysOfComment(user.id, id, databaseUrl) : [];
     await dbQuery("DELETE FROM atlas_comments WHERE id = $1 AND user_id = $2", [id, user.id], databaseUrl);
+    if (storage) await deleteStored(storage, keys);
     void recordActionLog(
       { userId: user.id, email: user.email, action: "comment_delete", targetType: "comment", targetId: id },
       databaseUrl,
@@ -476,6 +514,7 @@ export async function handleAtlasDataRequest(
   res: ServerResponse,
   authEnv: AuthEnv = authEnvFromProcess(),
   databaseUrl: string = resolveDatabaseUrl(),
+  storage: StorageEnv | null = resolveStorageEnv(),
 ): Promise<void> {
   const path = routePath(req);
   const user = readAuthenticatedUser(req, authEnv);
@@ -488,8 +527,10 @@ export async function handleAtlasDataRequest(
     return;
   }
   try {
-    if (path === "/comments" || path === "/comments/reply" || path === "/comments/reaction") {
-      await handleComments(req, res, user, databaseUrl, path);
+    if (path === "/comments/file") {
+      await handleCommentFile(req, res, user, databaseUrl, storage);
+    } else if (path === "/comments" || path === "/comments/reply" || path === "/comments/reaction") {
+      await handleComments(req, res, user, databaseUrl, path, storage);
     } else if (path === "/practice") {
       await handlePractice(req, res, user, databaseUrl);
     } else if (path === "/logs") {
@@ -498,18 +539,22 @@ export async function handleAtlasDataRequest(
       sendJson(res, 404, { message: "Not found" });
     }
   } catch (err) {
+    if (err instanceof FileError) {
+      sendJson(res, err.status, { message: err.message });
+      return;
+    }
     console.error("[atlasData]", path, err);
     sendJson(res, 500, { message: err instanceof Error ? err.message : "Database error" });
   }
 }
 
-export function createAtlasDataMiddleware(authEnv: AuthEnv, databaseUrl: string) {
+export function createAtlasDataMiddleware(authEnv: AuthEnv, databaseUrl: string, storage: StorageEnv | null) {
   return (req: IncomingMessage, res: ServerResponse, next: () => void): void => {
     const pathname = (req.url ?? "").split("?")[0] ?? "";
     if (!pathname.startsWith("/api/atlas/")) {
       next();
       return;
     }
-    void handleAtlasDataRequest(req as RequestWithBody, res, authEnv, databaseUrl);
+    void handleAtlasDataRequest(req as RequestWithBody, res, authEnv, databaseUrl, storage);
   };
 }

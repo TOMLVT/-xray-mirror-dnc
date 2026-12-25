@@ -1,4 +1,4 @@
-/** Zoom as a percentage (100% fits the whole body from head to feet), and its menu. */
+/** Zoom as a percentage (at 100% the whole body is as tall as the view), and its menu. */
 
 import { $ } from "../app/dom";
 import { state, tr } from "../app/state";

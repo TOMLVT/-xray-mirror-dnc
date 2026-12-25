@@ -166,6 +166,11 @@ export function isAuthPage(pathname: string): boolean {
   return last === "login" || last === "login.html" || last === "callback" || last === "callback.html";
 }
 
+export function isRootMirrorPage(pathname: string): boolean {
+  const trimmed = pathname.replace(/\/+$/, "");
+  return trimmed === "" || trimmed.endsWith("/index.html");
+}
+
 /** Same-origin, non-auth path (with query + hash) that is safe to return to. */
 export function normalizeReturnPath(value: string | null | undefined): string | null {
   if (!value || typeof value !== "string") return null;
@@ -173,6 +178,7 @@ export function normalizeReturnPath(value: string | null | undefined): string | 
     const url = new URL(value, window.location.origin);
     if (url.origin !== window.location.origin) return null;
     if (isAuthPage(url.pathname)) return null;
+    if (isRootMirrorPage(url.pathname)) return defaultReturnPath();
     return `${url.pathname}${url.search}${url.hash}`;
   } catch {
     return null;
@@ -210,7 +216,7 @@ export function consumeLoginCallback(): string | null {
 }
 
 export function defaultReturnPath(): string {
-  return new URL("./atlas.html", window.location.href).pathname;
+  return `${new URL("./atlas.html", window.location.href).pathname}#files=recent`;
 }
 
 export function resolveReturnPath(queryCallback?: string | null): string {

@@ -34,12 +34,71 @@
 .menu [aria-checked="true"]::before { content: ""; position: absolute; left: 11px; top: 50%; width: 5px; height: 9px; border: solid currentColor; border-width: 0 1.8px 1.8px 0; transform: translateY(-65%) rotate(45deg); }
 
 .toast {
-  position: fixed; left: 50%; bottom: 96px; z-index: 110; transform: translateX(-50%); max-width: calc(100vw - 32px);
-  display: flex; align-items: center; gap: 6px; padding: 10px 14px; border-radius: 10px; background: #1e1e1e; color: #fff; font-size: 13px; box-shadow: 0 6px 20px rgb(0 0 0 / 0.3), 0 0 0 0.5px rgb(255 255 255 / 0.25);
-  animation: toast-in 0.18s ease-out;
+  position: fixed; top: calc(64px + env(safe-area-inset-top)); right: max(20px, env(safe-area-inset-right)); z-index: 120;
+  display: flex; align-items: center; gap: 10px; overflow: hidden;
+  max-width: min(380px, calc(100vw - 32px)); padding: 10px 10px 12px 12px;
+  border-radius: 14px; border: 0;
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.84), rgb(248 250 255 / 0.64));
+  backdrop-filter: blur(24px) saturate(1.9); -webkit-backdrop-filter: blur(24px) saturate(1.9);
+  color: var(--bone); font-size: 13px; font-weight: 500; line-height: 1.4; letter-spacing: -0.005em;
+  box-shadow: inset 0 1px 0.5px rgb(255 255 255 / 0.95), inset 0 -1px 1px rgb(255 255 255 / 0.55), 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 12px 32px -6px rgb(0 0 0 / 0.12), 0 2px 8px -2px rgb(0 0 0 / 0.05);
+  animation: toast-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 8px); } }
-.toast button { flex: none; margin: -4px -6px -4px 6px; padding: 5px 10px; border: 0; border-left: 1px solid rgb(255 255 255 / 0.2); background: none; color: #7cc4ff; font-weight: 600; white-space: nowrap; }
+[data-theme="dark"] .toast {
+  background: linear-gradient(180deg, rgb(48 50 56 / 0.78), rgb(30 32 38 / 0.68));
+  box-shadow: inset 0 1px 0.5px rgb(255 255 255 / 0.22), inset 0 -1px 1px rgb(255 255 255 / 0.05), 0 0 0 0.5px rgb(0 0 0 / 0.42), 0 14px 36px -6px rgb(0 0 0 / 0.45), 0 2px 8px rgb(0 0 0 / 0.22);
+}
+.toast.is-leaving { animation: toast-out 0.24s cubic-bezier(0.4, 0, 1, 1) forwards; pointer-events: none; }
+.toast-icon {
+  flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px;
+  background: none; color: var(--film);
+}
+.toast-text { min-width: 0; overflow-wrap: anywhere; }
+.toast-action {
+  flex: none; height: 28px; padding: 0 10px; border: 0; border-radius: 8px;
+  background: color-mix(in srgb, var(--film) 12%, transparent);
+  color: var(--film); font-size: 12.5px; font-weight: 600; white-space: nowrap;
+  transition: background-color 0.16s ease, transform 0.14s ease;
+}
+.toast-action:hover { background: color-mix(in srgb, var(--film) 20%, transparent); }
+.toast-action:active { transform: scale(0.94); }
+.toast-action.is-icon {
+  display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border-radius: 999px;
+  background: transparent;
+}
+.toast-action.is-icon:hover { background: color-mix(in srgb, var(--film) 10%, transparent); }
+.toast-close {
+  flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0;
+  border: 0; border-radius: 999px; background: transparent; color: var(--muted);
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.14s ease;
+}
+.toast-close:hover { background: color-mix(in srgb, var(--bone) 8%, transparent); color: var(--bone); }
+.toast-close:active { transform: scale(0.92); }
+.toast-bar {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 2.5px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--film) 55%, transparent), var(--film));
+  transform-origin: left center;
+  animation: toast-bar var(--toast-ms, 3500ms) linear forwards;
+}
+.toast:hover .toast-bar { animation-play-state: paused; }
+@keyframes toast-in {
+  from { opacity: 0; transform: translate3d(28px, 0, 0) scale(0.96); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes toast-out {
+  from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+  to { opacity: 0; transform: translate3d(24px, 0, 0) scale(0.96); }
+}
+@keyframes toast-bar {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+@media (max-width: 640px) {
+  .toast { right: max(12px, env(safe-area-inset-right)); max-width: calc(100vw - 24px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast, .toast.is-leaving, .toast-bar { animation: none; transition: none; }
+}
 
 dialog.confirm { width: min(400px, 92vw); padding: 20px; border-radius: 13px; }
 .confirm h2 { margin: 0 0 8px; font: 600 16px var(--sans); }
@@ -50,6 +109,8 @@ dialog.confirm { width: min(400px, 92vw); padding: 20px; border-radius: 13px; }
 .home-stage, .home-head, .file-tools, .file-chip { display: none; }
 #app[data-home] { grid-template-columns: var(--side-col) minmax(0, 1fr) auto; grid-template-areas: "head home tools" "side stage stage"; }
 #app[data-home] .inspector, #app[data-home] #inspResizer, #app[data-home] #sideResizer, #app[data-home] #btnShare, #app[data-home] #docMenu, #app[data-home] #docBack, #app[data-home] #btnInfo, #app:not([data-file]) #btnPresent { display: none; }
+/* When a practice file is open, Pages + Layers share the single Layers rail item */
+#app[data-file] .side-item[data-tab="practice"] { display: none; }
 /* no rail of icons here, so the sidebar does not fold either: the way to the model is in its page */
 #app[data-home] { --rail: 0px; --side-cur: 300px; --side-mini: var(--side-cur); }
 #app[data-home] :is(.side-menu, .side-toggle) { display: none; }
@@ -251,26 +312,41 @@ dialog.confirm { width: min(400px, 92vw); padding: 20px; border-radius: 13px; }
 .mark-go svg { display: block; width: 15px; height: 18px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .mark-num { flex: none; min-width: 18px; height: 18px; border-radius: 9px 9px 9px 2px; background: var(--film); color: var(--film-ink); font: 700 11px/18px var(--sans); text-align: center; }
 
-/* ---------- the toolbar under the model ---------- */
+/* ---------- the toolbar above the model ---------- */
+/* Light frosted glass, as on iOS: the model shows through softly, a bright rim, hardly any shadow.
+   Dark glass over a dark picture, whatever the theme. */
+.stage {
+  --bar-ink: #1e1e1e; --bar-glass: linear-gradient(rgb(255 255 255 / 0.76), rgb(255 255 255 / 0.62)); --bar-line: rgb(0 0 0 / 0.08);
+  --bar-hover: rgb(0 0 0 / 0.05); --bar-on: rgb(0 122 255 / 0.14); --bar-on-ink: #0062d1; --bar-seg: rgb(0 0 0 / 0.04);
+  --bar-edge: inset 0 1px 0 rgb(255 255 255 / 0.9), 0 0 0 0.5px rgb(0 0 0 / 0.09), 0 1px 4px rgb(0 0 0 / 0.05);
+}
+[data-theme="dark"] .stage, .stage.film {
+  --bar-ink: #f2f2f2; --bar-glass: linear-gradient(rgb(62 64 70 / 0.66), rgb(44 46 52 / 0.62)); --bar-line: rgb(255 255 255 / 0.12);
+  --bar-hover: rgb(255 255 255 / 0.09); --bar-on: rgb(10 132 255 / 0.26); --bar-on-ink: #7cbcff; --bar-seg: rgb(255 255 255 / 0.06);
+  --bar-edge: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 0 0 0.5px rgb(255 255 255 / 0.12), 0 1px 4px rgb(0 0 0 / 0.2);
+}
 #app[data-file] .stage-nav { display: none; }
 #app[data-file]:not([data-home], [data-film], [data-catalog]) .file-tools {
-  position: absolute; left: 50%; bottom: 14px; z-index: 5; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 6px;
-  border-radius: 13px; background: var(--panel); box-shadow: var(--shadow), 0 0 0 0.5px color-mix(in srgb, var(--bone) 22%, transparent);
+  position: absolute; left: 50%; top: 14px; z-index: 5; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 6px;
+  border-radius: 14px; color: var(--bar-ink); background: var(--bar-glass); -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%); box-shadow: var(--bar-edge);
 }
-.file-tools button { width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--bone); }
-.file-tools button:hover, .file-tools button[aria-expanded="true"] { background: var(--panel-2); }
-.file-tools button.on, .file-tools button.on:hover { background: var(--film); color: var(--film-ink); }
+.file-tools button { width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 9px; background: none; color: inherit; transition: background-color 0.15s, color 0.15s; }
+.file-tools button:hover, .file-tools button[aria-expanded="true"] { background: var(--bar-hover); }
+.file-tools button.on, .file-tools button.on:hover { background: var(--bar-on); color: var(--bar-on-ink); }
 .file-tools svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .file-tools .tool-drop { width: 18px; } .file-tools .tool-drop svg { width: 14px; height: 14px; }
 .tool-pair { display: flex; }
-.file-tools hr { align-self: stretch; width: 1px; margin: -6px 4px; border: 0; background: var(--line); }
-.tool-seg { display: flex; border-radius: 8px; background: var(--panel-2); }
-.file-tools .tool-seg .on, .file-tools .tool-seg .on:hover { background: var(--panel); color: var(--film); box-shadow: inset 0 0 0 1px var(--line); }
-#app[data-file] .stage .om[data-edge="bottom"] { bottom: 74px; }
+.file-tools hr { align-self: stretch; width: 1px; margin: 5px 4px; border: 0; background: var(--bar-line); }
+.tool-seg { display: flex; border-radius: 9px; background: var(--bar-seg); }
+#app[data-file]:not([data-film], .presenting) .stage .om[data-edge="top"] { top: 74px; }
+#app[data-file] .stage > .split-hint { top: 74px; }
+/* a structure in layers has a bar of its own at the top: this one goes below for as long */
+#app[data-file]:not([data-home], [data-film], [data-catalog]) .stage.splitting > .file-tools { top: auto; bottom: 14px; }
+#app[data-file]:not(.presenting) .stage.splitting .om[data-edge="bottom"], #app[data-inbody] .stage .om[data-edge="bottom"] { bottom: 74px; }
 @container stage (max-width: 480px) {
   .file-tools { gap: 0 !important; padding: 4px !important; }
   .file-tools button { width: 32px; height: 34px; }
-  .file-tools hr { margin: -4px 2px; }
+  .file-tools hr { margin: 5px 2px; }
 }
 /* the smallest phones: every button stays, the two small menus beside them go */
 @container stage (max-width: 385px) {
@@ -283,12 +359,18 @@ dialog.confirm { width: min(400px, 92vw); padding: 20px; border-radius: 13px; }
 /* with the panels away: what is open, and the way back */
 #app:is(.side-mini, .ui-hidden):not([data-home], [data-film], [data-catalog], .presenting) .file-chip {
   position: absolute; left: 12px; top: 12px; z-index: 5; display: flex; align-items: center; gap: 6px; max-width: 280px; height: 40px; padding: 0 7px 0 14px;
-  border-radius: 13px; background: var(--panel); box-shadow: var(--shadow), 0 0 0 0.5px color-mix(in srgb, var(--bone) 22%, transparent);
+  border-radius: 14px; color: var(--bar-ink); background: var(--bar-glass); -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%); box-shadow: var(--bar-edge);
 }
+/* no room beside the toolbar: under it */
+@container stage (max-width: 1180px) {
+  #app[data-file]:is(.side-mini, .ui-hidden) .file-chip { top: 74px !important; }
+}
+.file-chip .mini-btn { color: inherit; } .file-chip .mini-btn:hover { background: var(--bar-hover); }
 .file-chip b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 600; }
 #app:is(.ui-hidden, .presenting):not([data-home]) { grid-template: "stage" minmax(0, 1fr) / minmax(0, 1fr); }
 #app:is(.ui-hidden, .presenting):not([data-home]) > :not(.stage) { display: none; }
 #app.presenting .stage > :is(.file-tools, .stage-nav) { display: none; }
+#app.presenting .stage .om[data-edge="top"], #app.presenting .stage > .split-hint { top: 14px; }
 #app.presenting .stage .om[data-edge="bottom"] { bottom: 14px; }
 .present-bar { position: absolute; left: 50%; bottom: 16px; z-index: 6; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; max-width: calc(100% - 24px); padding: 5px 6px; border-radius: 13px; background: #1e1e1e; color: #fff; font-size: 13px; opacity: 0.35; transition: opacity 0.2s; }
 .present-bar:hover, .present-bar:focus-within { opacity: 1; }

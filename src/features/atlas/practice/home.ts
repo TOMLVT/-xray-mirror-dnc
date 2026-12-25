@@ -7,7 +7,7 @@ import { store } from "../app/storage";
 import { confirmDialog } from "../ui/confirm";
 import { inlineEdit } from "../ui/inlineEdit";
 import { type MenuAt, openMenu } from "../ui/menu";
-import { copyFile, createFromTemplate, filesChanged, goHome, openFile, renameFile, sexOf, starFiles, trashFiles } from "./controller";
+import { copyFile, createFromTemplate, filesChanged, goHome, openFile, renameFile, scheduleThumbRepair, sexOf, starFiles, trashFiles } from "./controller";
 import { chooseNew } from "./create";
 import { download, takeIn } from "./disk";
 import { icon } from "./icons";
@@ -89,6 +89,7 @@ export function renderHome(): void {
   else page.appendChild(el("div", { class: "file-grid", role: "listbox", "aria-multiselectable": "true", "aria-label": tr(`practice.${section}`) }, files.map(fileCard)));
   page.scrollTop = top;
   showPicked();
+  scheduleThumbRepair();
 }
 
 function renderHead(): void {
@@ -213,7 +214,7 @@ function table(files: PracticeFile[]): HTMLElement {
   const day = (t: number): string => new Date(t).toLocaleDateString(state.locale);
   const rows = files.map((f) => {
     const tr2 = el("tr", { class: "file-row", "data-file": f.id, tabindex: "0", "aria-label": f.name }, [
-      el("td", {}, el("div", { class: "row-name" }, [f.thumb ? el("img", { src: f.thumb, alt: "" }) : sexIcon(f), el("b", { class: "file-name", text: f.name, title: f.name }), starButton(f)])),
+      el("td", {}, el("div", { class: "row-name" }, [f.thumb ? el("img", { src: f.thumb, alt: "" }) : f.template ? el("img", { src: `./assets/practice/${encodeURIComponent(f.template)}.webp`, alt: "" }) : sexIcon(f), el("b", { class: "file-name", text: f.name, title: f.name }), starButton(f)])),
       el("td", { text: tr(sexOf(f) === "female" ? "practice.female" : "practice.male") }),
       el("td", { text: String(f.pages.length) }),
       el("td", { text: when(f) }),

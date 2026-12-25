@@ -9,6 +9,7 @@ import { resetView } from "./stageZoom";
 
 type StatusClass = "" | "ok" | "bad";
 let toastTimer = 0;
+let toastHideTimer = 0;
 let statusState: { key: MessageKey; cls: StatusClass; vars?: Record<string, string | number> } = {
   key: "status.initial",
   cls: "",
@@ -46,10 +47,20 @@ export function setMode(next: Mode): void {
 }
 
 export function showToast(message: string): void {
-  toastEl.textContent = message;
-  toastEl.hidden = false;
+  const duration = 2400;
   window.clearTimeout(toastTimer);
+  window.clearTimeout(toastHideTimer);
+  toastEl.classList.remove("is-leaving");
+  toastEl.hidden = true;
+  toastEl.textContent = message;
+  toastEl.style.setProperty("--toast-ms", `${duration}ms`);
+  void toastEl.offsetWidth;
+  toastEl.hidden = false;
   toastTimer = window.setTimeout(() => {
-    toastEl.hidden = true;
-  }, 2200);
+    toastEl.classList.add("is-leaving");
+    toastHideTimer = window.setTimeout(() => {
+      toastEl.hidden = true;
+      toastEl.classList.remove("is-leaving");
+    }, 240);
+  }, duration);
 }

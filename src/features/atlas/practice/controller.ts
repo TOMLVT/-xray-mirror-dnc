@@ -23,6 +23,7 @@ import { showInspector } from "../ui/inspector";
 import { openSidePage, showSidePage, showTab, sideTab } from "../ui/sidebar";
 import { markTree } from "../ui/tree";
 import { toast } from "../ui/toast";
+import { frameOpening } from "../viewer/openingView";
 import { loadView, resetAll, setFilm, setXray } from "../viewer/viewStyle";
 import { renderHome } from "./home";
 import { renderMarks, selectMark } from "./marks";
@@ -162,8 +163,8 @@ const lookOf = (v: { xray: boolean; film: boolean }): PageState["look"] => ({ xr
 const seen = (): PageState["look"] => ({ xray: quiz.userXray, film: state.renderer.style === "film" });
 
 /** Nothing picked, alone or in layers. */
-function clearStage(): void {
-  if (state.mode !== "explore") setMode("explore");
+function clearStage(keepMode = false): void {
+  if (!keepMode && state.mode !== "explore") setMode("explore");
   state.split.close(false);
   state.isolateSnap = null;
   state.isolated = -1;
@@ -189,19 +190,19 @@ function layBoard(b: Board, look: PageState["look"]): void {
 }
 
 /** Bring the model to a state: what is shown, the cut, the look and the camera. */
-function layOut(s: PageState): void {
+function layOut(s: PageState, keepMode = false): void {
   laying = true;
   try {
     closeBoard();
-    clearStage();
+    clearStage(keepMode);
     setFilm(s.look.film);
     const session = s.session && checkSession(s.session);
     if (session) {
       // The look first: a structure opened in layers puts X-ray aside for as long as it is open.
       setXray(s.look.xray);
-      restoreSession(session);
+      restoreSession(keepMode ? { ...session, mode: "explore", layers: null } : session);
     } else {
-      if (s.session) toast(tr("practice.newData"));
+      if (s.session && !keepMode) toast(tr("practice.newData"));
       $<HTMLInputElement>("#mirrorToggle").checked = true;
       resetAll();
       setXray(s.look.xray);
@@ -230,9 +231,12 @@ function showPage(glide = false): void {
     layOutTemplate(f.template);
     laying = false;
     delete f.template;
-  } else if (!p.session && p.kept) {
-    Object.assign(state.catOn, startLayers(p, state.catOn));
-    applyVisibility();
+  } else if (!p.session) {
+    if (p.kept) {
+      Object.assign(state.catOn, startLayers(p, state.catOn));
+      applyVisibility();
+    }
+    frameOpening(false);
   }
   if (!presenting) {
     p.session = captureSession() ?? p.session;
@@ -240,7 +244,10 @@ function showPage(glide = false): void {
     const h = histories.get(p.id);
     if (h) h.rebase(pageState(p));
     else histories.set(p.id, new History(pageState(p)));
-    if (!following) practiceStore.put(f);
+    if (!following) {
+      if (!p.board && !board.inBody) f.thumb = picture() || f.thumb;
+      practiceStore.put(f);
+    }
   }
   if (glide && !state.split.open && !p.board) {
     const to = state.renderer.goal;
@@ -275,6 +282,7 @@ const THUMB = { w: 480, h: 300 };
 
 /** The whole view of the model, on a card of the same ground colour. */
 function picture(): string {
+  if (!board.on && state.atlas) state.renderer.renderNow();
   const src = state.renderer.canvas;
   if (!src.width || !src.height) return "";
   const k = Math.min(THUMB.w / src.width, THUMB.h / src.height);
@@ -289,6 +297,77 @@ function picture(): string {
   ctx.translate((THUMB.w - src.width * k) / 2, (THUMB.h - src.height * k) / 2);
   paintWords(ctx, (src.width * k) / Math.max(1, src.clientWidth), false); // names would be too small to read
   return c.toDataURL("image/webp", 0.82);
+}
+
+const repairedThumbs = new Set<string>();
+let thumbRepairQueued = false;
+
+/**
+ * Re-render thumbnails for files (including trashed ones) that have a duplicated/stale
+ * or missing thumbnail, using the hidden 3D canvas while the home file list is shown.
+ */
+export function scheduleThumbRepair(): void {
+  if (thumbRepairQueued) return;
+  thumbRepairQueued = true;
+  requestAnimationFrame(() => {
+    thumbRepairQueued = false;
+    repairThumbsNow();
+  });
+}
+
+function repairThumbsNow(): void {
+  if (state.mode !== "home" || state.file || !state.atlas || !state.loaded || board.on) return;
+  const src = state.renderer.canvas;
+  if (!src.width || !src.height) return;
+
+  const all = practiceStore.all();
+  const counts = new Map<string, number>();
+  for (const f of all) {
+    if (f.thumb) counts.set(f.thumb, (counts.get(f.thumb) ?? 0) + 1);
+  }
+
+  const sourceId = state.loaded.source.id;
+  const candidates = all.filter((f) => {
+    if (f.source !== sourceId) return false;
+    const p = activePage(f);
+    if (p.board) return false;
+    const key = `${f.id}:${f.edited}:${f.trashed ?? 0}`;
+    if (repairedThumbs.has(key)) return false;
+    const duplicated = Boolean(f.thumb && (counts.get(f.thumb) ?? 0) > 1);
+    const missing = !f.thumb && !f.template && p.session !== null;
+    return duplicated || missing;
+  });
+  if (!candidates.length) return;
+
+  const savedSession = readSession();
+  const savedLook = lookOf(loadView());
+  let changed = false;
+
+  try {
+    for (const f of candidates) {
+      repairedThumbs.add(`${f.id}:${f.edited}:${f.trashed ?? 0}`);
+      const p = activePage(f);
+      if (f.template && !p.session) {
+        if (f.thumb) {
+          f.thumb = "";
+          practiceStore.put(f);
+          changed = true;
+        }
+        continue;
+      }
+      layOut(pageState(p), true);
+      const next = picture();
+      if (next && next !== f.thumb) {
+        f.thumb = next;
+        practiceStore.put(f);
+        changed = true;
+      }
+    }
+  } finally {
+    layOut({ session: savedSession, look: savedLook, marks: [] }, true);
+  }
+
+  if (changed && state.mode === "home") renderHome();
 }
 
 /** The marks have changed. */

@@ -186,8 +186,7 @@ svg { flex: none; }
 .side-item:hover svg { background: var(--panel-2); }
 .side-item.on { font-weight: 600; }
 .side-item.on svg { background: color-mix(in srgb, var(--film) 14%, var(--panel)); stroke: var(--film); }
-.side-title { flex: none; margin: 0; padding: 14px 16px 8px; font: 600 13.5px/1.3 var(--sans); }
-.sidebar[data-page="practice"] .side-title { display: none; } /* the head of the sidebar says it */
+.side-title { display: none; } /* the rail on the left already labels the active page */
 
 /* folded down to the icons */
 #app.side-mini .sidebar, #app.side-mini .top-left { width: var(--side-mini); }
@@ -214,8 +213,18 @@ svg { flex: none; }
 .tab { flex: none; border: 0; border-radius: 6px; background: none; padding: 6px 10px; color: var(--muted); font-size: 13px; white-space: nowrap; }
 .tab:hover { color: var(--bone); }
 .tab.on { color: var(--bone); font-weight: 500; }
-/* Explore / Quiz tabs across the top of the right panel, flush with its edges and kept in view while it scrolls */
-.insp-tabs { position: sticky; top: -16px; z-index: 3; flex: none; align-items: center; gap: 2px; margin: -16px -16px 0; padding: 4px 8px 10px 6px; background: var(--panel); }
+/* Explore / Comments / Quiz / Films tabs across the top of the right panel, flush with its edges and kept in view while it scrolls */
+.insp-tabs { position: sticky; top: -16px; z-index: 3; flex: none; align-items: center; gap: 4px; margin: -16px -16px 0; padding: 4px 8px 10px 6px; background: var(--panel); }
+.insp-tabs .tab {
+  display: inline-flex; align-items: center; gap: 5px; border-radius: 8px;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+.insp-tabs .tab svg {
+  width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.9;
+  stroke-linecap: round; stroke-linejoin: round; flex: none;
+}
+.insp-tabs .tab:hover { color: var(--bone); }
+.insp-tabs .tab.on { color: var(--film); font-weight: 600; }
 .zoom-menu { flex: none; display: flex; align-items: center; gap: 2px; margin-left: auto; padding: 6px 4px 6px 8px; border: 0; border-radius: 6px; background: none; font-size: 13px; font-variant-numeric: tabular-nums; }
 .zoom-menu:hover { background: var(--panel-2); }
 .zoom-menu svg { width: 14px; height: 14px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -249,13 +258,18 @@ svg { flex: none; }
 
 /* Structure tree: full-width rows indented by depth (--d), guide lines down each open branch,
    the branch leading to the selection drawn in the accent colour. */
-.tree-head {
-  position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 4px;
-  padding: 12px 12px 8px; background: var(--panel);
-  box-shadow: 0 1px 0 color-mix(in srgb, var(--line) 70%, transparent);
+.tree-tabs {
+  position: sticky; top: 0; z-index: 2; flex: none; align-items: center; gap: 2px;
+  padding: 8px 8px 8px 6px; background: var(--panel);
 }
-.tree-head .seg { flex: 1; min-width: 0; display: flex; }
-.tree-head .seg button { flex: 1; padding-left: 6px; padding-right: 6px; }
+.tree-tabs .tab {
+  display: inline-flex; align-items: center; gap: 5px;
+}
+.tree-tabs .tab svg {
+  width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.9;
+  stroke-linecap: round; stroke-linejoin: round; flex: none;
+}
+.tree-tabs .tab.on { color: var(--film); font-weight: 600; }
 
 .tree { --indent: 16px; --pad: 8px; list-style: none; margin: 0; padding: 4px 6px 16px; }
 .tree ul { list-style: none; margin: 0; padding: 0; position: relative; }

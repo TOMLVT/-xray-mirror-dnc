@@ -228,6 +228,10 @@ export function revealInTree(ci: number): void {
 
 export function setTreeKind(kind: TreeKind): void {
   treeKind = kind;
-  for (const b of $$("[data-tree]")) b.classList.toggle("on", b.dataset.tree === kind);
+  for (const b of $$("[data-tree]")) {
+    const on = b.dataset.tree === kind;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-selected", String(on));
+  }
   buildTree();
 }

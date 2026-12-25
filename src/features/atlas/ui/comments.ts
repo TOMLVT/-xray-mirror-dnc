@@ -1,7 +1,7 @@
 /**
  * Modern messenger-style comments panel in the right inspector header (next to Explore),
  * featuring circular user avatars, date pills, rounded bubbles with HH:mm + check badges,
- * a bottom-pinned pill input + circular send button, and 3D-pinned comment bubbles on the stage.
+ * a bottom-pinned pill input + circular send button, attachments (see commentFiles.ts), and 3D-pinned comment bubbles on the stage.
  */
 
 import type { AuthUser } from "@/features/auth/client";
@@ -9,8 +9,13 @@ import { $, el } from "../app/dom";
 import { state, tr } from "../app/state";
 import { newId } from "../practice/model";
 import { surfacePoint } from "../viewer/surfacePoint";
+import {
+  attachMenu, clearStaged, isUploading, onlyImages, onStagedChange, renderAttachments, renderTray, showNotice, stagedCount, stageFiles, uploadStaged,
+  type CommentAttachment,
+} from "./commentFiles";
 import { nameOf } from "./names";
 import { showInspector } from "./inspector";
+import { toast } from "./toast";
 
 export interface CommentReply {
   id: string;
@@ -51,6 +56,7 @@ export interface CommentThread {
     mesh: string;
     at: [number, number, number];
   };
+  attachments?: CommentAttachment[];
   replies: CommentReply[];
   reactions?: CommentReactionUser[];
 }
@@ -198,34 +204,51 @@ export function listComments(): CommentThread[] {
   return all[key];
 }
 
-export function createCommentThread(
-  text: string,
-  opts?: { subject?: string; conceptId?: string; pin?: CommentThread["pin"] },
-): CommentThread | null {
-  const clean = text.trim();
-  if (!clean) return null;
-  const ctx = contextKey();
-  const thread: CommentThread = {
+type ThreadOptions = { subject?: string; conceptId?: string; pin?: CommentThread["pin"]; attachments?: CommentAttachment[] };
+
+function newThread(text: string, opts?: ThreadOptions): CommentThread {
+  return {
     id: newId(),
     author: currentUser.name,
     ...(currentUser.avatar ? { avatar: currentUser.avatar } : {}),
-    text: clean,
+    text: text.trim(),
     created: Date.now(),
     resolved: false,
     ...(opts?.subject ? { subject: opts.subject } : {}),
     ...(opts?.conceptId ? { conceptId: opts.conceptId } : {}),
     ...(opts?.pin ? { pin: opts.pin } : {}),
+    ...(opts?.attachments?.length ? { attachments: opts.attachments } : {}),
     replies: [],
     reactions: [],
   };
-  listComments().push(thread);
+}
+
+function addThread(ctx: string, thread: CommentThread): void {
+  (loadAll()[ctx] ??= []).push(thread);
   saveAll();
-  void fetch("/api/atlas/comments", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...thread, contextKey: ctx }),
-  }).catch(() => undefined);
+}
+
+/** Sends a comment to the server; false when it was not stored. */
+async function postThread(ctx: string, thread: CommentThread): Promise<boolean> {
+  try {
+    const res = await fetch("/api/atlas/comments", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...thread, contextKey: ctx }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export function createCommentThread(text: string, opts?: ThreadOptions): CommentThread | null {
+  if (!text.trim()) return null;
+  const ctx = contextKey();
+  const thread = newThread(text, opts);
+  addThread(ctx, thread);
+  void postThread(ctx, thread);
   return thread;
 }
 
@@ -392,7 +415,8 @@ function positionFloating(
   const pad = 12;
   const offset = opts.offset ?? 8;
   const aRect = anchor.getBoundingClientRect();
-  const pRect = popover.getBoundingClientRect();
+  // Not the bounding box: that is still scaled down while the popover grows in.
+  const pRect = { width: popover.offsetWidth, height: popover.offsetHeight };
   let left = opts.align === "end" ? aRect.right - pRect.width : aRect.left;
   left = Math.max(pad, Math.min(window.innerWidth - pRect.width - pad, left));
 
@@ -437,7 +461,8 @@ function openFloatingPopover(
   window.addEventListener("pointerdown", onPointerDown, true);
   window.addEventListener("keydown", onKeyDown, true);
   window.addEventListener("resize", onScroll);
-  feed?.addEventListener("scroll", onScroll, { passive: true });
+  // Only what hangs on a message moves away with the feed; the "+" button stays put.
+  if (feed?.contains(anchor)) feed.addEventListener("scroll", onScroll, { passive: true });
 
   activePopover = {
     key,
@@ -698,7 +723,7 @@ export function setPinningMode(on: boolean): void {
   const btn = document.querySelector<HTMLElement>("#commentsPanel .cmt-pill-plus");
   if (btn) {
     btn.classList.toggle("on", on);
-    btn.setAttribute("aria-pressed", String(on));
+    btn.title = tr(on ? "comments.pinTitle" : "comments.attach");
   }
 }
 
@@ -779,7 +804,12 @@ export function renderCommentsPanel(scrollBottom = false): void {
         bubble.append(bubbleTop);
       }
 
-      const body = el("p", { class: "cmt-body", text: thread.text });
+      const files = thread.attachments ?? [];
+      if (files.length) {
+        bubble.append(renderAttachments(files));
+        bubble.classList.toggle("bare", !thread.text && isOwn && onlyImages(files));
+      }
+      const body = thread.text ? el("p", { class: "cmt-body", text: thread.text }) : "";
 
       // Bottom-right time + circular check icon (matching sample style)
       const statusRow = el("div", { class: "cmt-bubble-meta" });
@@ -940,27 +970,44 @@ export function renderCommentsPanel(scrollBottom = false): void {
     }
   }
 
-  // Bottom-pinned unified white floating pill bar: [ + | input | send ] (no smiley)
+  // Bottom-pinned unified white floating pill bar: [ + | input | send ] (no smiley), with waiting files above it
   const ctx = pendingPin
     ? { subject: pendingPin.subject, conceptId: pendingPin.conceptId }
     : currentSubject();
   const dock = el("div", { class: "cmt-dock" });
+  const tray = el("div", { class: "cmt-tray" });
   const pill = el("div", { class: "cmt-pill" });
 
   const plusBtn = el("button", {
     type: "button",
     class: `cmt-pill-plus${pinningMode ? " on" : ""}`,
-    title: tr("comments.pinTitle"),
-    "aria-label": tr("comments.pinTitle"),
-    "aria-pressed": String(pinningMode),
+    title: tr(pinningMode ? "comments.pinTitle" : "comments.attach"),
+    "aria-label": tr("comments.attach"),
+    "aria-haspopup": "menu",
+    "aria-expanded": "false",
     html: `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON.plus}</svg>`,
-    onclick: () => setPinningMode(!pinningMode),
+    onclick: () => {
+      if (pinningMode) {
+        setPinningMode(false);
+        return;
+      }
+      const menu = attachMenu(closeActivePopover, () => {
+        setPinningMode(true);
+        toast(tr("comments.pinTitle"));
+      });
+      const showOpen = (open: boolean): void => {
+        plusBtn.classList.toggle("open", open);
+        plusBtn.setAttribute("aria-expanded", String(open));
+      };
+      showOpen(true);
+      openFloatingPopover("attach", plusBtn, menu, { preferSide: "top", align: "start", offset: 14, onClose: () => showOpen(false) });
+      menu.querySelector("button")?.focus({ preventScroll: true });
+    },
   });
 
   const input = el("textarea", {
     class: "cmt-pill-input",
     rows: "1",
-    placeholder: tr("comments.writePh"),
   });
   input.value = prevDraft;
 
@@ -973,22 +1020,46 @@ export function renderCommentsPanel(scrollBottom = false): void {
   });
 
   const syncInput = (): void => {
-    const hasText = Boolean(input.value.trim());
-    sendBtn.disabled = !hasText;
-    sendBtn.classList.toggle("ready", hasText);
+    const ready = !isUploading() && (Boolean(input.value.trim()) || stagedCount() > 0);
+    sendBtn.disabled = !ready;
+    sendBtn.classList.toggle("ready", ready);
+    plusBtn.disabled = isUploading();
+    input.readOnly = isUploading();
+    input.placeholder = tr(stagedCount() ? "comments.captionPh" : "comments.writePh");
     input.style.height = "auto";
     input.style.height = `${Math.min(110, Math.max(24, input.scrollHeight))}px`;
   };
 
-  const submitNew = (): void => {
-    const created = createCommentThread(input.value, {
+  const submitNew = async (): Promise<void> => {
+    if (isUploading()) return;
+    const pin = pendingPin;
+    const opts: ThreadOptions = {
       subject: ctx.subject,
       conceptId: ctx.conceptId,
-      ...(pendingPin ? { pin: { mesh: pendingPin.mesh, at: pendingPin.at } } : {}),
-    });
+      ...(pin ? { pin: { mesh: pin.mesh, at: pin.at } } : {}),
+    };
+    let created: CommentThread | null;
+    if (stagedCount()) {
+      // The comment stays where it was written, even if another structure is picked during the upload.
+      const key = contextKey();
+      const text = input.value;
+      const attachments = await uploadStaged();
+      if (!attachments) return;
+      created = newThread(text, { ...opts, attachments });
+      if (!(await postThread(key, created))) {
+        showNotice(tr("comments.notSaved"));
+        return;
+      }
+      addThread(key, created);
+      clearStaged();
+    } else {
+      created = createCommentThread(input.value, opts);
+    }
     if (!created) return;
-    input.value = "";
-    pendingPin = null;
+    // The panel may have been drawn again since: clear the field that is there now.
+    const field = document.querySelector<HTMLTextAreaElement>("#commentsPanel .cmt-pill-input") ?? input;
+    field.value = "";
+    if (pendingPin === pin) pendingPin = null;
     draftSubject = null;
     activeThreadId = created.id;
     renderCommentsPanel(true);
@@ -999,19 +1070,30 @@ export function renderCommentsPanel(scrollBottom = false): void {
     });
   };
 
-  sendBtn.addEventListener("click", submitNew);
+  sendBtn.addEventListener("click", () => void submitNew());
   input.addEventListener("input", syncInput);
   input.addEventListener("keydown", (e) => {
     e.stopPropagation();
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
-      submitNew();
+      void submitNew();
     }
   });
-  syncInput();
+  input.addEventListener("paste", (e) => {
+    const files = e.clipboardData?.files;
+    if (!files?.length) return;
+    e.preventDefault();
+    stageFiles(files);
+  });
+  const syncDock = (): void => {
+    renderTray(tray);
+    syncInput();
+  };
+  onStagedChange(syncDock);
+  syncDock();
 
   pill.append(plusBtn, input, sendBtn);
-  dock.append(pill);
+  dock.append(tray, pill);
   panel.append(feed, dock);
 
   if (scrollBottom) {
@@ -1047,7 +1129,7 @@ export function renderCommentPins(): void {
       type: "button",
       class: `cmt-pin-bubble${t.id === activeThreadId ? " on" : ""}`,
       "data-cmt": t.id,
-      title: `${t.author}: ${t.text}`,
+      title: `${t.author}: ${t.text || (t.attachments ?? []).map((a) => a.name).join(", ")}`,
       text: String(idx + 1),
       onclick: (ev: Event) => {
         ev.stopPropagation();

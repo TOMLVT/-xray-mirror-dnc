@@ -3,6 +3,7 @@
 import { state } from "../app/state";
 import { TEMPLATES } from "../practice/templates";
 import { updateActions } from "../ui/inspector";
+import { frameOpening } from "./openingView";
 import { planeKind, refacePlane } from "./sections";
 import { visibleBox } from "./selection";
 
@@ -20,5 +21,6 @@ export function backToStart(): void {
   const yaw = startYaw();
   if (state.split.open) state.split.refit(yaw);
   else if (planeKind() !== "none") refacePlane();
+  else if (state.file && state.isolated < 0) frameOpening(true, { yaw, pitch: 0.05 });
   else state.renderer.frame(visibleBox(), true, state.isolated < 0, { yaw, pitch: 0.05 });
 }

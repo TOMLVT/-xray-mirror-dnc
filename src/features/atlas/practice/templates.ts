@@ -6,7 +6,8 @@ import type { AtlasKey } from "../i18n";
 import { ensureVisible, applyVisibility } from "../ui/layers";
 import { isolate } from "../viewer/isolation";
 import { planeHeight, setPlane, updatePlane } from "../viewer/sections";
-import { select, visibleBox } from "../viewer/selection";
+import { frameOpening } from "../viewer/openingView";
+import { select } from "../viewer/selection";
 import { $ } from "../app/dom";
 
 export interface Template {
@@ -71,7 +72,7 @@ export function layOutTemplate(id: string): void {
       if (part.has(i) ? !VESSEL.test(a.concepts[e.c].name) : !layers.includes(e.t) && !plus.has(i) && state.catOn[e.t]) state.userHidden[i] = 1;
     });
     applyVisibility();
-    if (!t.only) r.frame(visibleBox(), false, true);
+    if (!t.only) frameOpening(false);
   }
   if (t.axial !== undefined) {
     setPlane("axial");

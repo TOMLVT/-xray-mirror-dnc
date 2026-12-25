@@ -31,7 +31,7 @@ import { holdHand, setTool, tool } from "./tools";
 
 const LOOKS = [["basic", "body", "vm.basic"], ["xray", "xray", "tool.xray"], ["film", "film", "tool.film"]] as const;
 
-/** The bar under the model, in the interface language. */
+/** The bar above the model, in the interface language. */
 export function renderToolbar(): void {
   const bar = $("#fileTools");
   bar.textContent = "";
@@ -93,6 +93,12 @@ export function renderToolbar(): void {
   );
   setTool(tool);
   syncToolbar();
+}
+
+/** How far down the bar reaches over the model; 0 while it is away, or below a structure in layers. */
+function toolbarReach(): number {
+  const bar = $("#fileTools");
+  return bar.offsetHeight && bar.offsetTop < bar.offsetHeight ? bar.offsetTop + bar.offsetHeight + 8 : 0;
 }
 
 export function syncToolbar(): void {
@@ -366,6 +372,7 @@ function boardKey(e: KeyboardEvent): boolean {
 export function bindPractice(): void {
   bindHome();
   renderToolbar();
+  state.renderer.headroom = toolbarReach;
   document.addEventListener("keyup", (e) => e.key === " " && holdHand(false));
   window.addEventListener("blur", () => holdHand(false));
   $(".brand").addEventListener("click", (e) => {

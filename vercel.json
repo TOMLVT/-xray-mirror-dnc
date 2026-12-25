@@ -38,7 +38,12 @@
   "redirects": [
     {
       "source": "/",
-      "destination": "/atlas.html",
+      "destination": "/atlas.html#files=recent",
+      "permanent": false
+    },
+    {
+      "source": "/index.html",
+      "destination": "/atlas.html#files=recent",
       "permanent": false
     }
   ],

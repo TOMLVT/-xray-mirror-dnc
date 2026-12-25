@@ -148,6 +148,18 @@ export function startLayers(p: PracticePage, layers: Record<string, boolean>): R
   return Object.fromEntries(Object.entries(layers).map(([k, on]) => [k, cat[k] ?? (on && cat.organ !== false)]));
 }
 
+// ---- the view a page opens on ----
+
+/** The part of a standing body the view opens on, as shares of its height measured down from the crown. */
+const OPEN_FROM = -0.055;
+const OPEN_TO = 0.605;
+
+/** That part of a body's box, with some space above the crown. */
+export function openingBox(b: readonly number[]): number[] {
+  const h = b[4] - b[1];
+  return [b[0], b[4] - OPEN_TO * h, b[2], b[3], b[4] - OPEN_FROM * h, b[5]];
+}
+
 // ---- lists ----
 
 export type SortKey = "viewed" | "edited" | "name";

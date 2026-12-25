@@ -11,6 +11,9 @@
 <link rel="icon" type="image/png" sizes="64x64" href="./assets/logo/dnc-favicon.png">
 <link rel="apple-touch-icon" sizes="180x180" href="./assets/logo/dnc-logo-180.png">
 <script>
+window.location.replace("./atlas.html" + window.location.search + "#files=recent");
+</script>
+<script>
 try { document.documentElement.dataset.theme = localStorage.getItem("xr_theme") === "dark" ? "dark" : "light"; } catch (e) {}
 </script>
 <style>html[data-auth-pending] body { visibility: hidden; }</style>

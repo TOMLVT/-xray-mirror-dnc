@@ -15,6 +15,7 @@ import {
   movePage,
   newFile,
   newPage,
+  openingBox,
   pageState,
   parseFile,
   type PracticeFile,
@@ -175,5 +176,15 @@ describe("the place clicked on the model", () => {
 
   it("is nowhere when the ray misses", () => {
     expect(surfacePoint({ ...ray, from: [3, 3, 5] }, mesh, geo)).toBeNull();
+  });
+});
+
+describe("the view a new page opens on", () => {
+  it("runs from above the crown down to the hips, as wide as the body", () => {
+    const [x0, y0, z0, x1, y1, z1] = openingBox([-0.4, 0, -0.2, 0.4, 1.7, 0.2]);
+    expect([x0, z0, x1, z1]).toEqual([-0.4, -0.2, 0.4, 0.2]);
+    expect(y1).toBeGreaterThan(1.7);
+    expect(y0).toBeGreaterThan(0.5);
+    expect(y0).toBeLessThan(0.85);
   });
 });

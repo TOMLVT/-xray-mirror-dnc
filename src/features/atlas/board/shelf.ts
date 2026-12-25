@@ -230,20 +230,26 @@ function card(concept: string): HTMLElement {
 
 // ---- dragging out ----
 
+/** Over a board a structure is as large as it will lie there. */
+export function sizeOnBoard(): { w: number; h: number } {
+  const size = board.on ? putSize() * board.data!.view.zoom * FILL : 96;
+  return { w: size, h: size };
+}
+/** Let go over a board, it lies there; over the body, in a free place of the board. */
+export function putOnBoard(concept: string, x: number, y: number): void {
+  if (board.on) {
+    addOrgan(concept, toBoard(x, y));
+    $("#boardLayer").focus({ preventScroll: true });
+  } else addOrgan(concept);
+}
+
 /** Dragged, a card is put down where it is let go; just pressed, at once. */
 function bindDrag(b: HTMLElement, concept: string, name: string): void {
   bindDragOut(b, {
     what: () => ({ from: b, concept, name }),
-    look: () => {
-      // Over a board it is as large as it will lie there.
-      const size = board.on ? putSize() * board.data!.view.zoom * FILL : 96;
-      return { w: size, h: size };
-    },
+    look: sizeOnBoard,
     drop: (_, x, y) => {
-      if (board.on) {
-        addOrgan(concept, toBoard(x, y));
-        $("#boardLayer").focus({ preventScroll: true });
-      } else if (board.inBody) addOrgan(concept);
+      if (board.on || board.inBody) putOnBoard(concept, x, y);
       else showOnModel(concept);
     },
   });

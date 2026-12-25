@@ -106,7 +106,7 @@ export function renderToolbar(): void {
   }
   bar.append(
     hand,
-    button("frame", `${tr("frame.tool")} (Shift+F)`, { "data-tool-set": "frame" }, () => pressed("frame")),
+    button("frame", `${tr("frame.tool")} (Shift+F)\n${tr("frame.straight")}`, { "data-tool-set": "frame" }, () => pressed("frame")),
     button("label", `${tr("practice.toolLabel")} (T)`, { "data-tool-set": "label" }, () => pressed("label")),
     button("note", `${tr("practice.toolNote")} (C)`, { "data-tool-set": "note" }, () => pressed("note")),
     el("hr"),

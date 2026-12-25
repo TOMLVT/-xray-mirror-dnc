@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ATLAS_GROUPS, HAND_STRUCTURE, STRUCTURES } from "@/constants/anatomy";
 import { NOT_IN_ATLAS, atlasHref, atlasQuery, mirrorEntry, structureKey } from "@/utils/mirrorLink";
+import { foundIn, startsExactly } from "@/features/atlas/data/match";
 import { foldVi, viName } from "@/features/atlas/data/vi";
 import { Atlas, baseName, elementColor, hash01, sectionPlane, shuffle, type AtlasIndex } from "@/features/atlas/data/model";
 
@@ -217,5 +218,44 @@ describe("Vietnamese names and search", () => {
     expect(top("femoral artery")).toBe("femoral artery");
     expect(atlas.matchesEnglish(atlas.search("femur", 1)[0], "femur")).toBe(true);
     expect(atlas.matchesEnglish(atlas.search("xương đùi", 1)[0], "xương đùi")).toBe(false);
+  });
+});
+
+describe("cutting the tree down to a search", () => {
+  const vi = (q: string): string[] => atlas.filter(q).map((ci) => atlas.viDisplayName(ci).toLowerCase());
+
+  it("takes accents at their word, however the tone is placed", () => {
+    expect(startsExactly("tuyến", "tụy")).toBe(false);
+    expect(startsExactly("Tuỵ", "tụy")).toBe(true);
+    expect(startsExactly("cổ", "cơ")).toBe(false);
+    expect(vi("tụy").length).toBeGreaterThan(3);
+    expect(vi("tụy").every((n) => n.includes("tụy"))).toBe(true);
+    expect(vi("tuỵ")).toEqual(vi("tụy"));
+    expect(atlas.filter("tuy").length).toBeGreaterThan(atlas.filter("tụy").length);
+    expect(atlas.filter("pancreas").length).toBeGreaterThan(0);
+  });
+
+  it("takes a whole Vietnamese word for that word", () => {
+    expect(vi("gan").length).toBeGreaterThan(3);
+    expect(vi("gan").some((n) => /gân/.test(n) && !/gan/.test(n))).toBe(false);
+    expect(vi("dong mach dui").some((n) => n.includes("động mạch đùi"))).toBe(true);
+    expect(atlas.filter("femur").length).toBe(atlas.search("femur", Infinity).length);
+  });
+
+  it("knows a way down to every structure, in either tree", () => {
+    for (const kind of ["partof", "isa"] as const) {
+      for (const ci of atlas.filter("artery")) {
+        const path = atlas.treePath(ci, kind);
+        expect(path.at(-1)).toBe(ci);
+        for (let i = 1; i < path.length; i++) expect(atlas.children(path[i - 1], kind)).toContain(path[i]);
+      }
+    }
+  });
+
+  it("says where in a name the words are", () => {
+    expect(foundIn("Động mạch tụy lớn", "tụy")).toEqual([[10, 13]]);
+    expect(foundIn("Động mạch đùi", "dong mach")).toEqual([[0, 4], [5, 9]]);
+    expect(foundIn("Thyrocarotid trunk", "carotid")).toEqual([[5, 12]]);
+    expect(foundIn("Tim", "gan")).toEqual([]);
   });
 });

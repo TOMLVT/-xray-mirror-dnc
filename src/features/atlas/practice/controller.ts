@@ -4,6 +4,7 @@
  */
 
 import { $, cssColor } from "../app/dom";
+import { PAGE_KEY, tabStore } from "../app/storage";
 import { logAtlasAction } from "../app/actionLog";
 import { hashParams, writeHash } from "../app/address";
 import { loadSource } from "../app/loading";
@@ -56,6 +57,9 @@ import { setTool } from "./tools";
 
 /** The file waiting for its atlas. */
 let pending: string | null = null;
+/** The page of the sidebar that was open beside the file before a reload; it opens there again. */
+let resumeTab: string | null = null;
+export const resumeSidePage = (tab: string): void => void (resumeTab = tab || null);
 /** Undo steps of the open file's pages, for as long as it is open. */
 let histories = new Map<string, History>();
 /** The view is being laid out by the program: nothing of it is the user's doing. */
@@ -92,6 +96,7 @@ export function leaveFileFor(source: string): void {
 }
 
 export function openFile(id: string): void {
+  resumeTab = null;
   const f = practiceStore.get(id);
   if (!f || f.trashed) {
     toast(tr("practice.gone"));
@@ -114,17 +119,35 @@ export function openFile(id: string): void {
   }
 }
 
+/** What a page of the sidebar is called beside an open file; the one of the cut through the body is not there on a board. */
+function besideFile(tab: string, onBoard: boolean): string {
+  if (tab === "catalog") return "shelf";
+  return tab === "layers" || (onBoard && tab === "sections") ? "practice" : tab;
+}
+
 /** Lay the file out on the model; its atlas is loaded. */
 export function showFile(f: PracticeFile): void {
   histories = new Map();
+  // After a reload, or with another body in the same file, the sidebar stays on its page.
+  const kept = state.file?.id === f.id ? sideTab : resumeTab;
+  resumeTab = null;
   state.file = f;
   f.viewed = Date.now();
   logAtlasAction("practice_open", "practice_file", f.id, { name: f.name, source: f.source });
   $("#app").dataset.file = "";
   if (state.mode !== "explore") setMode("explore");
-  showPage();
-  // An empty board wants something put on it.
-  openSidePage(board.data && !board.data.items.length ? "shelf" : "practice", false);
+  const page = activePage(f);
+  const tab = kept && besideFile(kept, Boolean(page.board));
+  if (tab) {
+    const top = page.session?.scroll[tab] ?? 0; // laying the page out writes this anew
+    if (tab !== sideTab) showTab(tab);
+    showPage();
+    $(`.pane[data-pane="${tab}"]`).scrollTop = top;
+  } else {
+    showPage();
+    // An empty board wants something put on it.
+    openSidePage(board.data && !board.data.items.length ? "tree" : "practice", false);
+  }
   nameDocument();
   writeHash();
 }
@@ -138,7 +161,10 @@ function letGo(): void {
   histories.clear();
   renderMarks();
   nameDocument();
-  if (sideTab === "practice" || sideTab === "shelf") showTab("layers");
+  if (sideTab === "practice" || sideTab === "shelf") {
+    showTab("layers");
+    tabStore.set(PAGE_KEY, "layers");
+  }
 }
 
 /** Put the file away and bring back the view of free exploring. */
@@ -459,7 +485,7 @@ export function addPage(blank = false): void {
   f.pages.push(p);
   goToPage(p.id);
   pagesChanged();
-  if (blank) openSidePage("shelf", false);
+  openSidePage(blank ? "tree" : "practice", false); // structures to put on a board; the layers of a body
 }
 
 /** To the board nearest to the page that is open, or a new one. */

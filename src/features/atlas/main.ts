@@ -31,7 +31,7 @@ import { sourceById } from "./data/loader";
 import { FilmPlayer } from "./film/player";
 import { ImageViewer } from "./imageViewer/imageViewer";
 import { type Arrangement, SplitView } from "./split/view";
-import { changedOutside, pendingFromAddress } from "./practice/controller";
+import { changedOutside, pendingFromAddress, resumeSidePage } from "./practice/controller";
 import { openHomeSection } from "./practice/home";
 import { placeMarks } from "./practice/marks";
 import { practiceStore } from "./practice/store";
@@ -194,6 +194,7 @@ function boot(): void {
   showTab(sideItem(page) && page !== "practice" && page !== "shelf" ? page : sideTab);
   const linked = hashParams();
   const file = pendingFromAddress();
+  if (file) resumeSidePage(page);
   if (linked.has("catalog")) state.pendingCatalog = linked.get("catalog");
   else if (page === "catalog" && !linked.has("s") && !linked.has("film")) state.pendingCatalog = "";
   nameSideToggle();

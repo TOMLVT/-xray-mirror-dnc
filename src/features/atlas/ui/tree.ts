@@ -2,7 +2,10 @@
 
 import { $, $$, cssColor, el } from "../app/dom";
 import { catName, fmt, isNarrow, state, tr } from "../app/state";
+import { addOrgan, board } from "../board/board";
 import { bindDragOut } from "../board/dragOut";
+import { putOnBoard, sizeOnBoard } from "../board/shelf";
+import { foundIn } from "../data/match";
 import type { TreeKind } from "../data/model";
 import { cardPreview, dropStructure, takesCards } from "../viewer/clones";
 import { frameAtScreen, setDropFrame } from "../viewer/frames";
@@ -17,14 +20,111 @@ const treeRows = new Map<number, HTMLElement[]>();
 
 const CHEVRON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg>';
 
+// ---- searching in it ----
+
+/** What the tree is cut down to: the structures found and the branches that lead to them. "" for the whole tree. */
+let query = "";
+let best = -1;
+/** As it was before the search, to go back to. */
+let before: { open: Set<number>; scroll: number } | null = null;
+/** More than this are not listed; the nearest ones are. */
+const MOST = 200;
+
+const pane = (): HTMLElement => $('.pane[data-pane="tree"]');
+
+/** Show only what a query finds, in its place in the tree; "" brings the whole tree back. */
+export function filterTree(q: string): void {
+  if (q === query) return;
+  if (!query) before = { open: new Set(openNodes()), scroll: pane().scrollTop };
+  query = q;
+  if (q) {
+    buildTree();
+    pane().scrollTop = 0;
+    return;
+  }
+  const was = before;
+  before = null;
+  buildTree();
+  if (was) reopenNodes(was.open);
+  pane().scrollTop = was?.scroll ?? 0;
+  if (state.selection >= 0) revealInTree(state.selection);
+}
+/** The structure that fits the query best, or -1. */
+export const bestInTree = (): number => (query ? best : -1);
+/** Move the keyboard from the search field to what was found. */
+export function enterTree(): void {
+  const row = (query && $("#tree").querySelector<HTMLElement>(".row.hit")) || $("#tree").querySelector<HTMLElement>(".row");
+  if (row) focusRow(row);
+}
+
+function buildFound(): void {
+  const a = state.atlas!;
+  const all = a.filter(query);
+  const hits = new Set(all.slice(0, MOST));
+  best = all[0] ?? -1;
+  const note = $("#treeFound");
+  note.hidden = false;
+  note.textContent = !all.length ? tr("search.none") : all.length > MOST ? tr("search.foundMost", { n: fmt(all.length), m: fmt(MOST) }) : tr("search.found", { n: fmt(all.length) });
+  const under = new Map<number, Set<number>>(); // -1: the top
+  for (const ci of hits) {
+    let up = -1;
+    for (const p of a.treePath(ci, treeKind)) {
+      if (!under.has(up)) under.set(up, new Set());
+      under.get(up)!.add(p);
+      up = p;
+    }
+  }
+  const lay = (ul: HTMLElement, from: number, depth: number): void => {
+    const list = a.sortByName([...(under.get(from) ?? [])]);
+    if (from < 0) list.sort((x, y) => Number(under.has(y)) - Number(under.has(x))); // what is in no group comes last
+    for (const ci of list) {
+      const li = treeNode(ci, depth);
+      const row = li.querySelector<HTMLElement>(":scope > .row")!;
+      if (hits.has(ci)) lightUp(row, ci);
+      else row.classList.add("way");
+      ul.appendChild(li);
+      if (!under.has(ci)) continue;
+      const inner = el("ul", { role: "group" });
+      inner.style.setProperty("--d", String(depth + 1));
+      lay(inner, ci, depth + 1);
+      li.appendChild(inner);
+      expandNode(li);
+    }
+  };
+  lay($("#tree"), -1, 0);
+}
+
+/** Mark the words that were found; the other name is shown when they are only in that one. */
+function lightUp(row: HTMLElement, ci: number): void {
+  row.classList.add("hit");
+  const paint = (at: HTMLElement | null, name: string): boolean => {
+    const parts = at ? foundIn(name, query) : [];
+    if (!at || !parts.length) return false;
+    at.textContent = "";
+    let from = 0;
+    for (const [a, b] of parts) {
+      at.append(name.slice(from, a), el("mark", { text: name.slice(a, b) }));
+      from = b;
+    }
+    at.append(name.slice(from));
+    return true;
+  };
+  if (!paint(row.querySelector(".nm"), nameOf(ci).normalize("NFC")) && paint(row.querySelector(".alt"), otherName(ci).normalize("NFC"))) row.classList.add("other");
+}
+
 export function buildTree(): void {
   if (!state.atlas) return;
   const ul = $("#tree");
   ul.textContent = "";
   treeRows.clear();
-  const roots = state.atlas.roots(treeKind);
-  for (const r of roots) ul.appendChild(treeNode(r, 0));
-  if (roots.length <= 2) for (const li of ul.querySelectorAll<HTMLElement>(":scope > li")) expandNode(li);
+  $("#treeFound").hidden = true;
+  ul.classList.toggle("finding", query !== "");
+  if (query) buildFound();
+  else {
+    const roots = state.atlas.roots(treeKind);
+    for (const r of roots) ul.appendChild(treeNode(r, 0));
+    if (roots.length <= 2) for (const li of ul.querySelectorAll<HTMLElement>(":scope > li")) expandNode(li);
+  }
   markTree();
   const first = ul.querySelector<HTMLElement>(".row");
   if (first && !ul.querySelector('.row[tabindex="0"]')) first.tabIndex = 0;
@@ -33,16 +133,21 @@ export function buildTree(): void {
 /** Rebuild the tree in the new language, keeping the branches that were open. */
 export function rebuildTree(): void {
   const open = new Set(openNodes());
-  const pane = $("#tree").closest<HTMLElement>(".pane");
-  const scroll = pane?.scrollTop ?? 0;
+  const scroll = pane().scrollTop;
   buildTree();
   reopenNodes(open);
-  if (pane) pane.scrollTop = scroll;
+  pane().scrollTop = scroll;
 }
 
-export const openNodes = (): number[] => $$("#tree li[aria-expanded=true]").map((li) => Number(li.dataset.ci));
+/** The branches that are open; while searching, those that were before. */
+export const openNodes = (): number[] => (query && before ? [...before.open] : $$("#tree li[aria-expanded=true]").map((li) => Number(li.dataset.ci)));
 
 export function reopenNodes(open: Set<number>): void {
+  if (query) {
+    before = { open, scroll: before?.scroll ?? 0 };
+    markTree();
+    return;
+  }
   const reopen = (scope: HTMLElement): void => {
     for (const li of scope.querySelectorAll<HTMLElement>(":scope > li")) {
       if (!open.has(Number(li.dataset.ci))) continue;
@@ -84,17 +189,35 @@ function treeNode(ci: number, depth: number): HTMLElement {
   });
   row.addEventListener("click", () => {
     focusRow(row);
+    if (onBoard()) {
+      // There is no body to show it in: a press looks further into the tree, a drag or a double click takes it out.
+      if (kids.length) toggleNode(li);
+      return;
+    }
     select(ci, { focus: true, reveal: false });
     if (isNarrow()) closeDrawers();
   });
-  row.addEventListener("dblclick", () => kids.length && toggleNode(li));
+  row.addEventListener("dblclick", () => {
+    if (onBoard()) toBoard(ci);
+    else if (kids.length) toggleNode(li);
+  });
   if (!treeRows.has(ci)) treeRows.set(ci, []);
   treeRows.get(ci)!.push(row);
   updateRowVisibility(ci, row);
   return li;
 }
 
-/** A row dragged onto the page puts its structure there, on a card beside the body. (On a board the tree is away.) */
+/** A board is open, or its organs are being shown in the body. */
+const onBoard = (): boolean => board.on || board.inBody;
+/** Put a structure in a free place on the board. */
+function toBoard(ci: number): void {
+  const c = state.atlas!.concepts[ci];
+  if (!c.el.length) return;
+  addOrgan(c.id);
+  if (isNarrow()) closeDrawers();
+}
+
+/** A row dragged onto the page puts its structure there: on a board as it is, beside the body on a card. */
 export function bindTreeDrag(): void {
   bindDragOut($("#tree"), {
     what: (target) => {
@@ -104,12 +227,14 @@ export function bindTreeDrag(): void {
       return { from, concept: state.atlas.concepts[ci].id, name: nameOf(ci) };
     },
     look: (concept, x, y) => {
+      if (onBoard()) return sizeOnBoard();
       const size = takesCards() ? cardPreview(concept, x, y) : null;
       return size && { ...size, card: true };
     },
-    over: (at) => setDropFrame(at && takesCards() ? (frameAtScreen(at.x, at.y)?.id ?? null) : null),
+    over: (at) => setDropFrame(at && !onBoard() && takesCards() ? (frameAtScreen(at.x, at.y)?.id ?? null) : null),
     drop: (concept, x, y) => {
-      if (state.split.open) toast(tr("frame.closeLayers"));
+      if (onBoard()) putOnBoard(concept, x, y);
+      else if (state.split.open) toast(tr("frame.closeLayers"));
       else if (dropStructure(concept, x, y)) $("#viewport").focus({ preventScroll: true });
     },
   });
@@ -186,11 +311,12 @@ export function treeKey(ev: KeyboardEvent): void {
       break;
     case "Enter":
     case " ":
-      select(ci, { focus: true, reveal: false });
+      if (onBoard()) toBoard(ci);
+      else select(ci, { focus: true, reveal: false });
       break;
     case "h":
     case "H":
-      toggleConcept(ci);
+      if (!onBoard()) toggleConcept(ci);
       break;
     default:
       return;
@@ -230,6 +356,11 @@ export function markTree(): void {
 }
 
 export function revealInTree(ci: number): void {
+  if (query) {
+    markTree();
+    treeRows.get(ci)?.[0]?.scrollIntoView({ block: "nearest" });
+    return;
+  }
   const path = state.atlas!.breadcrumb(ci, treeKind);
   let scope: HTMLElement = $("#tree");
   let last: HTMLElement | null = null;
@@ -258,5 +389,6 @@ export function setTreeKind(kind: TreeKind): void {
     b.classList.toggle("on", on);
     b.setAttribute("aria-selected", String(on));
   }
+  if (before) before = { open: new Set(), scroll: 0 }; // they were of the other tree
   buildTree();
 }

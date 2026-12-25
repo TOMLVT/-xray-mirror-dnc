@@ -5,6 +5,7 @@ import { type AtlasSource, DEFAULT_SOURCE, fetchAtlas, type LoadedAtlas, sourceB
 import { Atlas, elementColor, HIDDEN_BY_DEFAULT } from "../data/model";
 import type { AtlasKey } from "../i18n";
 import { fileFor, leaveFileFor, showFile } from "../practice/controller";
+import { resumeComments } from "../ui/comments";
 import { showInspector } from "../ui/inspector";
 import { applyVisibility, buildLayers } from "../ui/layers";
 import { quizReset } from "../ui/quiz";
@@ -127,5 +128,6 @@ function useAtlas(data: LoadedAtlas): void {
   if (inFilm) openFilms(film);
   else if (inCatalog) openCatalog(catalogAt || null);
   else if (atHome) setMode("home");
+  resumeComments();
   writeHash();
 }

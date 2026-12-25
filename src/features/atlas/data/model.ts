@@ -2,6 +2,7 @@
 // quiz pools). Data format "open-anatomy-atlas/1" / "xray-atlas-lite/1".
 // Ported to TypeScript from Open Anatomy Atlas (MIT, Cognition Lab SNU Chennai).
 
+import { isAccented, startsExactly, wordsOf } from "./match";
 import { useRightLayers, useSpecificNames } from "./specific.mjs";
 import { foldVi, viName } from "./vi";
 
@@ -335,6 +336,41 @@ export class Atlas {
     }
     out.sort((a, b) => a[0] - b[0]);
     return out.slice(0, limit).map((x) => x[1]);
+  }
+
+  /**
+   * Everything a query finds, best first. Words typed with accents only mean names that have them, if there are any;
+   * and what is a whole Vietnamese word as it stands means that word: "gan" is the liver, not "gân".
+   */
+  filter(q: string): number[] {
+    const all = this.search(q, Infinity);
+    const accented = wordsOf(q).filter(isAccented);
+    if (!accented.length) {
+      const terms = wordsOf(q.toLowerCase());
+      const whole = all.filter((ci) => {
+        const words = wordsOf(this.viLower[ci]);
+        return terms.every((t) => words.includes(t));
+      });
+      return whole.length && !whole.some((ci) => this.matchesEnglish(ci, q)) ? whole : all;
+    }
+    const exact = all.filter((ci) => {
+      const words = wordsOf(this.viLower[ci]);
+      return accented.every((t) => words.some((w) => startsExactly(w, t)));
+    });
+    return exact.length ? exact : all;
+  }
+
+  /** The way down a tree to a concept, from a root, through the smallest group it is in at each step. */
+  treePath(ci: number, tree: TreeKind): number[] {
+    const path = [ci];
+    const seen = new Set(path);
+    for (;;) {
+      const ps = this.parents(path[0], tree).filter((p) => !seen.has(p));
+      if (!ps.length) return path;
+      const up = ps.reduce((a, b) => (this.concepts[b].el.length < this.concepts[a].el.length ? b : a));
+      seen.add(up);
+      path.unshift(up);
+    }
   }
 
   /** Whether a query matches the English name (otherwise it matched the Vietnamese one). */

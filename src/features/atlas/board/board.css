@@ -5,7 +5,9 @@
 [data-theme="dark"] .board-layer, .stage.film .board-layer { --bd-ink: #f2f2f2; }
 #app[data-board] .board-layer { display: block; }
 #app[data-board] .stage > :is(.orient, .pin, .split-hint, .stage-nav) { display: none; }
-#app[data-paper] .side-item:is([data-tab="tree"], [data-tab="sections"]) { display: none; } /* they are about the whole body */
+#app[data-paper] .side-item[data-tab="sections"] { display: none; } /* it is about the whole body */
+#app[data-paper] .tree .row.dim .nm { color: inherit; } /* what is hidden in the body is still there to be taken */
+#app[data-paper] .tree .row.dim .dot { opacity: 1; }
 #app[data-board] .marks { z-index: 2; }
 .board-layer.over { cursor: default; }
 .board-layer.dragging { cursor: grabbing; }

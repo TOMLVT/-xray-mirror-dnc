@@ -9,6 +9,7 @@ import { goHome } from "../practice/controller";
 import { renderShelf } from "../board/shelf";
 import { renderPracticePane } from "../practice/panel";
 import { openCatalog } from "../viewer/catalogMode";
+import { syncSearch } from "./search";
 import { revealInTree } from "./tree";
 
 export function openDrawer(side: "left" | "right"): void {
@@ -52,6 +53,7 @@ export function showTab(tab: string): void {
   nameSidePage();
   if (tab === "practice") renderPracticePane();
   if (tab === "shelf") renderShelf();
+  syncSearch();
   if (tab === "tree" && state.selection >= 0) revealInTree(state.selection);
 }
 

@@ -7,6 +7,7 @@
 import type { AuthUser } from "@/features/auth/client";
 import { $, el } from "../app/dom";
 import { state, tr } from "../app/state";
+import { RIGHT_KEY, tabStore } from "../app/storage";
 import { newId } from "../practice/model";
 import { surfacePoint } from "../viewer/surfacePoint";
 import {
@@ -671,6 +672,7 @@ function currentSubject(): { subject?: string; conceptId?: string } {
 export function setCommentsOpen(on: boolean, subject?: string): void {
   const wasOpen = commentsOpen;
   commentsOpen = on;
+  tabStore.set(RIGHT_KEY, on ? "comments" : "");
   if (subject !== undefined) draftSubject = subject;
   if (!on) {
     closeActivePopover();
@@ -1169,7 +1171,16 @@ export function positionCommentPins(): void {
   }
 }
 
+/** They were open when this tab was reloaded. */
+let wereOpen = false;
+/** Once the atlas is there: open them again. */
+export function resumeComments(): void {
+  if (wereOpen && state.mode === "explore") setCommentsOpen(true);
+  wereOpen = false;
+}
+
 export function bindCommentsUI(): void {
+  wereOpen = tabStore.get(RIGHT_KEY) === "comments";
   $("#modeComments").addEventListener("click", () => {
     if (state.mode !== "explore") {
       $("#modeExplore").click();

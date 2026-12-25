@@ -59,6 +59,8 @@ export const SIDE_KEY = "xr_atlas_side_w";
 export const MINI_KEY = "xr_atlas_side_mini";
 /** The sidebar page that is open, for a reload of this tab; atlas.html reads it (and MINI_KEY) before first paint. */
 export const PAGE_KEY = "xr_atlas_side_page";
+/** "comments" while they are open in the right panel, for a reload of this tab. */
+export const RIGHT_KEY = "xr_atlas_right_page";
 
 export const FONT_KEY = "xr_atlas_font";
 

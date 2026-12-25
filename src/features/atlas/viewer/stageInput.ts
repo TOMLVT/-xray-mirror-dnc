@@ -27,6 +27,8 @@ import { openSplit, splitBack, splitReady } from "./splitMode";
 import { picked, stageClones } from "./stagePage";
 import { updateSlideRange } from "./stageNav";
 
+/** A frame drawn without its tool is at least this large either way, in pixels: less was a click. */
+const LEAST_FRAME = 12;
 /** How far a drag goes astray before it turns the body both ways. */
 const LEAVE_AXIS = 36;
 /** Two arrows going round: a drag from here turns what is under the pointer. */
@@ -40,7 +42,7 @@ export function bindStage(): void {
   const pointers = new Map<number, { x: number; y: number }>();
   // Left drag on the body: turns it where it stands, sideways all the way round.
   // Left drag on empty space (or middle drag, Ctrl+drag, or Hand tool): pans freely in any direction.
-  // Right drag or Shift+drag: turns it too, from empty space about the middle of the view.
+  // Right drag or Shift+drag: turns it too; from empty space, in an open file, it draws a frame at once.
   // On a card: left drag anywhere on it moves it (into or out of a frame). It is never turned, only made larger or
   // smaller by its corners and edges.
   // On a frame: left drag moves it with its cards. With the frame tool: left drag draws one.
@@ -111,8 +113,9 @@ export function bindStage(): void {
     const allowClone = !state.split.open && state.mode === "explore" && !board.inBody && !panning(); // with a note or label in hand too: only a click puts it down
     const clone = allowClone ? (hit?.kind === "extra" ? cloneAt(hit.index) : cloneAtScreen(e.clientX, e.clientY)) : null;
     const cloneId = clone && (e.button === 0 || e.button === 2) ? clone.id : null;
-    const draw = allowClone && framing() && e.button === 0 ? { x: e.clientX, y: e.clientY } : null;
     const frame = allowClone && !clone ? frameAtScreen(e.clientX, e.clientY) : null;
+    const straight = state.file !== null && !presenting && !hit && !clone && !frame && (e.button === 2 || (e.button === 0 && e.shiftKey));
+    const draw = allowClone && ((framing() && e.button === 0) || straight) ? { x: e.clientX, y: e.clientY } : null;
     const frameId = frame && !presenting && e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.metaKey ? frame.id : null;
     const emptyPan = !state.split.open && e.button === 0 && !e.shiftKey && (!hit || frame !== null) && !clone;
     const pan =
@@ -166,7 +169,7 @@ export function bindStage(): void {
         if (drag.cloneId && !picked.clones.has(drag.cloneId)) selectClone(drag.cloneId);
         else if (drag.frameId) selectFrame(drag.frameId);
       }
-      if (!drag.moved) canvas.style.cursor = drag.about && !drag.pan && !drag.cloneId && !drag.frameId && !drag.draw ? TURN_CURSOR : "";
+      if (!drag.moved) canvas.style.cursor = drag.draw ? "crosshair" : drag.about && !drag.pan && !drag.cloneId && !drag.frameId && !drag.draw ? TURN_CURSOR : "";
       drag.moved = true;
       canvas.classList.add("dragging");
       drag.x = e.clientX;
@@ -270,13 +273,22 @@ export function bindStage(): void {
     canvas.classList.remove("dragging");
     if (pointers.size > 0) return;
     if (drag?.draw) {
+      const from = drag.draw;
+      const withTool = framing() && drag.btn === 0;
+      const large = Math.min(Math.abs(e.clientX - from.x), Math.abs(e.clientY - from.y)) >= LEAST_FRAME;
       showBand(null);
-      if (e.type === "pointerup" && framing()) {
-        drawFrame(drag.draw, { x: e.clientX, y: e.clientY });
-        setTool("select");
+      if (e.type !== "pointerup" || withTool || large) {
+        if (e.type === "pointerup") {
+          drawFrame(from, { x: e.clientX, y: e.clientY });
+          if (withTool) setTool("select");
+          if (drag.btn === 2) noMenu();
+        }
+        drag = null;
+        return;
       }
-      drag = null;
-      return;
+      // Hardly a drag: the click it was meant to be.
+      drag.draw = null;
+      drag.moved = false;
     }
     if ((drag?.cloneId || drag?.frameId) && drag.moved) {
       if (drag.cloneId && drag.btn === 0) dropInFrame(stageClones().filter((c) => picked.clones.has(c.id)), e.clientX, e.clientY);
@@ -349,6 +361,23 @@ export function bindStage(): void {
     }
     drag = null;
   };
+  /** Some systems open the browser's menu when the right button is let go, over whatever is there by then. */
+  const noMenu = (): void => {
+    const stop = (e: Event): void => e.preventDefault();
+    window.addEventListener("contextmenu", stop, true);
+    window.setTimeout(() => window.removeEventListener("contextmenu", stop, true), 100);
+  };
+  // Escape gives up the frame being drawn, and does nothing else.
+  window.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !drag?.draw) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    showBand(null);
+    drag = null;
+    canvas.classList.remove("dragging");
+    canvas.style.cursor = "";
+    if (framing()) setTool("select");
+  }, true);
   canvas.addEventListener("pointerup", end);
   canvas.addEventListener("pointercancel", end);
   canvas.addEventListener("dblclick", (e) => {

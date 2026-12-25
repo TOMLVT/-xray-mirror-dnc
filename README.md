@@ -4,10 +4,6 @@
 
 Dự án được xây dựng lại chuyên nghiệp từ mẫu một file `X-Ray Mirror.html`: cùng bộ mô hình BodyParts3D, cùng shader X-quang/Đặc, cùng bố cục điều khiển, nhưng tách thành kiến trúc TypeScript module hoá, có kiểm thử, song ngữ Việt/Anh, tài nguyên chạy offline và **trợ lý AI suy luận + thị giác** giúp căn chỉnh lớp X-quang đúng với thực trạng cơ thể hơn.
 
-![X-Ray Mirror với trợ lý AI](docs/screenshot-ai.png)
-
-![Nội tạng tham chiếu và nhãn giải phẫu](docs/reference-organs.png)
-
 **Bản đang chạy (Vercel):** <https://xray-mirror-dnc.vercel.app>
 
 ## Tính năng

@@ -1,8 +1,8 @@
 import * as THREE from "three";
-import { ORGAN_SYSTEMS, ORGANS, TORSO_REF_NORM, type OrganSpace, type OrganSystemKey } from "../core/organs";
-import type { BodyMetrics } from "../core/types";
-import type { MaskLike } from "../core/detection";
-import { measureTorsoWidth } from "../core/silhouette";
+import { ORGAN_SYSTEMS, ORGANS, TORSO_REF_NORM, type OrganSpace, type OrganSystemKey } from "@/constants/organs";
+import type { BodyMetrics } from "@/types/common.types";
+import type { MaskLike } from "@/types/common.types";
+import { measureTorsoWidth } from "../tracking/silhouette";
 import {
   angleDeg,
   bodyCoverage,
@@ -26,7 +26,7 @@ import {
   type BodyShellGeometries,
 } from "./bodyGeometry";
 import { buildOrganGeometries } from "./organGeometry";
-import { detectionScore, jointPlausibility } from "../core/detection";
+import { detectionScore, jointPlausibility } from "../tracking/detection";
 
 type Mat = THREE.ShaderMaterial;
 type BoneMesh = THREE.Mesh<THREE.BufferGeometry, Mat>;

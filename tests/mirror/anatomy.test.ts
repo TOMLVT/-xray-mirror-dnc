@@ -1,13 +1,13 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { decodeMeshes } from "../src/engine/anatomyLoader";
-import type { AnatomyMeta } from "../src/core/types";
-import { ATLAS_GROUPS, BODY_LABELS, HAND_STRUCTURE, LAYER_COLORS, STRUCTURES } from "../src/core/anatomy";
-import { ORGANS } from "../src/core/organs";
-import { LAYER_KEYS } from "../src/core/settings";
+import { decodeMeshes } from "@/features/mirror/engine/anatomyLoader";
+import type { AnatomyMeta } from "@/types/common.types";
+import { ATLAS_GROUPS, BODY_LABELS, HAND_STRUCTURE, LAYER_COLORS, STRUCTURES } from "@/constants/anatomy";
+import { ORGANS } from "@/constants/organs";
+import { LAYER_KEYS } from "@/services/settings";
 
-const metaPath = new URL("../public/assets/anatomy/meta.json", import.meta.url);
-const binPath = new URL("../public/assets/anatomy/meshes.bin", import.meta.url);
+const metaPath = new URL("../../public/assets/anatomy/meta.json", import.meta.url);
+const binPath = new URL("../../public/assets/anatomy/meshes.bin", import.meta.url);
 
 describe("decodeMeshes", () => {
   it("dequantizes positions and indices for a synthetic mesh", () => {

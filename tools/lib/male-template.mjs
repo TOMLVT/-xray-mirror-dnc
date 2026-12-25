@@ -11,7 +11,7 @@
 // structure runs relative to the female skeleton, not the donor's own soft tissue.
 import { KDTree } from "./kdtree.mjs";
 import { icpMulti } from "./vhf-bonehub.mjs";
-import { useSpecificNames } from "../../src/atlas/specific.mjs";
+import { useSpecificNames } from "../../src/features/atlas/data/specific.mjs";
 import {
   IDENTITY, centroid, compose, concat, cross, dot, fitSimilarity, normalize, principalAxes, rotationBetween, sub, subsample, transform,
 } from "./geom.mjs";

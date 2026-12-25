@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { AnatomyMeta, MeshMeta } from "../core/types";
+import type { AnatomyMeta, MeshMeta } from "@/types/common.types";
 
 export type AnatomyGeometries = Record<string, THREE.BufferGeometry>;
 

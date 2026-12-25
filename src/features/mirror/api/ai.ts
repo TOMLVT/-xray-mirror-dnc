@@ -1,4 +1,4 @@
-import { NUMERIC_RANGES, sanitizeSettings } from "./settings";
+import { NUMERIC_RANGES, sanitizeSettings } from "@/services/settings";
 import { t, type MessageKey } from "../i18n";
 import type {
   BodyHabitus,
@@ -7,8 +7,8 @@ import type {
   TorsoScaleAdjustment,
   TrackingMetrics,
   VlmCalibration,
-} from "./types";
-import type { PatientStudySummary } from "./patientStudy.js";
+} from "@/types/common.types";
+import type { PatientStudySummary } from "../patient/patientStudy.js";
 
 export type AiPatchKey =
   | "skull" | "brain" | "muscles" | "eyes" | "outline" | "hands" | "body" | "labels"

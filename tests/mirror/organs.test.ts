@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { ATLAS_GROUPS, LAYER_COLORS, STRUCTURES } from "../src/core/anatomy";
+import { ATLAS_GROUPS, LAYER_COLORS, STRUCTURES } from "@/constants/anatomy";
 import {
   ORGAN_PROVENANCE,
   ORGAN_SPACE_KEYS,
@@ -8,13 +8,13 @@ import {
   ORGAN_SYSTEM_KEYS,
   ORGANS,
   organsOfSystem,
-} from "../src/core/organs";
-import { BODY_RIG_LAYERS, bodyRigWanted, DEFAULTS } from "../src/core/settings";
-import type { Settings } from "../src/core/types";
-import { BodyRig } from "../src/engine/BodyRig";
-import { buildOrganGeometries, buildOrganGeometry } from "../src/engine/organGeometry";
-import { HEAD_POSE_POINTS, POSE, type P3 } from "../src/engine/bodyMath";
-import type { RawLandmark } from "../src/engine/bodyMath";
+} from "@/constants/organs";
+import { BODY_RIG_LAYERS, bodyRigWanted, DEFAULTS } from "@/services/settings";
+import type { Settings } from "@/types/common.types";
+import { BodyRig } from "@/features/mirror/engine/BodyRig";
+import { buildOrganGeometries, buildOrganGeometry } from "@/features/mirror/engine/organGeometry";
+import { HEAD_POSE_POINTS, POSE, type P3 } from "@/features/mirror/engine/bodyMath";
+import type { RawLandmark } from "@/features/mirror/engine/bodyMath";
 
 describe("organ registry", () => {
   it("defines every reference organ once, inside a known system and the atlas dictionary", () => {

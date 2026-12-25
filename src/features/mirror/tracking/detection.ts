@@ -13,11 +13,7 @@
  * display/quality heuristic, not a clinical accuracy or detection guarantee.
  */
 
-export interface MaskLike {
-  data: ArrayLike<number>;
-  width: number;
-  height: number;
-}
+import type { MaskLike } from "@/types/common.types";
 
 export interface DetectionWeights {
   visibility: number;

@@ -6,10 +6,10 @@ import {
   formatSettingValue,
   parseAiAnalysis,
   settingsSnapshot,
-} from "../src/core/ai";
-import { DEFAULTS, sanitizeSettings } from "../src/core/settings";
-import { buildChatMessages, handleAiAnalyze, parseModelJson, type AiProxyEnv } from "../server/ai";
-import type { Settings } from "../src/core/types";
+} from "@/features/mirror/api/ai";
+import { DEFAULTS, sanitizeSettings } from "@/services/settings";
+import { buildChatMessages, handleAiAnalyze, parseModelJson, type AiProxyEnv } from "../../server/ai";
+import type { Settings } from "@/types/common.types";
 
 const base: Settings = { ...DEFAULTS, locale: "en" };
 

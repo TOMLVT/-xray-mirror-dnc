@@ -7,15 +7,15 @@ import {
   transformPoint,
   type LandmarkPair,
   type Vec3Mm,
-} from "../src/core/registration";
+} from "@/features/mirror/patient/registration";
 import {
   patientStudySummary,
   resolvePatientRegistration,
   validatePatientStudy,
-} from "../src/core/patientStudy";
-import { DEFAULTS, sanitizeSettings } from "../src/core/settings";
-import type { Settings } from "../src/core/types";
-import { buildChatMessages } from "../server/ai";
+} from "@/features/mirror/patient/patientStudy";
+import { DEFAULTS, sanitizeSettings } from "@/services/settings";
+import type { Settings } from "@/types/common.types";
+import { buildChatMessages } from "../../server/ai";
 
 /** Rotation around Z then X, plus translation — a proper rigid transform. */
 function knownRigid(): number[] {

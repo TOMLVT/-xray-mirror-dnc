@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pickOrganAtTip } from "../src/core/pointer";
+import { pickOrganAtTip } from "@/features/mirror/tracking/pointer";
 
 function handAt(nx: number, ny: number) {
   // Hand landmark 8 holds the normalized tracker index fingertip; other points are placeholders.

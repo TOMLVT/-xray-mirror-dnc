@@ -1,5 +1,5 @@
 // Works out how a structure comes apart: which meshes form which layer, and in what order.
-import { baseName, type Atlas, type Rgb } from "../model";
+import { baseName, type Atlas, type Rgb } from "../data/model";
 import { LINKS, TISSUE_LINKS, type LinkKind, type LinkSpec } from "./links";
 import { RECIPES, TISSUES, WALLS, type Bi, type Order, type Recipe, type WallText } from "./recipes";
 import type { SplitSource } from "./sources";

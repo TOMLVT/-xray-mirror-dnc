@@ -4,8 +4,8 @@
  * and the benchmark exporter.
  */
 
-import type { MaskLike } from "./detection";
-import { ORGAN_BY_ID, type OrganSystemKey } from "./organs";
+import type { MaskLike } from "@/types/common.types";
+import { ORGAN_BY_ID, type OrganSystemKey } from "@/constants/organs";
 
 export const TELEMETRY_CHANNEL = "xray-telemetry";
 export const TELEMETRY_STORE_KEY = "xr_telemetry_latest";

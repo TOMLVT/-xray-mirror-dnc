@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { measureTorsoWidth } from "../src/core/silhouette";
-import type { MaskLike } from "../src/core/detection";
+import { measureTorsoWidth } from "@/features/mirror/tracking/silhouette";
+import type { MaskLike } from "@/types/common.types";
 
 function rectMask(width: number, height: number, spans: Array<[number, number, number, number]>): MaskLike {
   const data = new Float32Array(width * height);

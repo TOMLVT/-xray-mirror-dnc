@@ -1,0 +1,189 @@
+/** Mouse, touch and pen on the 3D view. */
+
+import { $ } from "../app/dom";
+import { state } from "../app/state";
+import { bothNames } from "../ui/names";
+import { quizPick } from "../ui/quiz";
+import { clearSelection, select, unmark, visibleBox } from "./selection";
+import { openSplit, splitBack, splitReady } from "./splitMode";
+import { updateSlideRange } from "./stageNav";
+
+export function bindStage(): void {
+  const canvas = $<HTMLCanvasElement>("#viewport");
+  const pointers = new Map<number, { x: number; y: number }>();
+  // Left drag: sideways spins the body 360°, up/down slides it under the fixed view centre.
+  // Right drag or Shift+drag: tilt to look from above or below.
+  let drag: { x: number; y: number; btn: number; tilt: boolean; moved: boolean; axis: "h" | "v" | "both" | null; pan: boolean; layer: number } | null = null;
+  let pinch: { dist: number; mx: number; my: number } | null = null;
+  let hoverTimer = 0;
+  let hoverAt = { x: 0, y: 0 };
+  let splitTimer = 0;
+  let lastTap = { t: 0, x: 0, y: 0 };
+
+  const pinchState = (): { dist: number; mx: number; my: number } => {
+    const [a, b] = [...pointers.values()];
+    return { dist: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+  };
+
+  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+  canvas.addEventListener("pointerdown", (e) => {
+    canvas.focus({ preventScroll: true });
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    canvas.setPointerCapture(e.pointerId);
+    clearTimeout(splitTimer);
+    $("#hoverTip").hidden = true;
+    if (pointers.size === 2) {
+      pinch = pinchState();
+      state.split.drop();
+      if (drag) drag.moved = true; // a second finger cancels the tap
+      return;
+    }
+    // With the layers laid out: a drag on one takes it along, one beside them (or with the middle button) moves over
+    // them, and one with the right button or Shift turns them. A layer looked at on its own turns with any drag on it.
+    const plain = state.split.open && e.button === 0 && !e.shiftKey;
+    const under = plain ? state.renderer.pick(e.clientX, e.clientY) : -1;
+    const s = canvas.getBoundingClientRect();
+    const layer = plain && state.split.active < 0 ? state.split.layerUnder(under, e.clientX - s.left, e.clientY - s.top) : -1;
+    const pan = state.split.open && (e.button === 1 || (plain && (state.split.active < 0 || under < 0)));
+    if (e.button === 1) e.preventDefault(); // no autoscroll
+    drag = { x: e.clientX, y: e.clientY, btn: e.button, tilt: e.button !== 0 || e.shiftKey || state.split.open, moved: false, axis: null, pan, layer };
+    updateSlideRange();
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && pointers.size >= 2) {
+      const s = pinchState();
+      if (state.split.open) {
+        const r = canvas.getBoundingClientRect();
+        state.split.moveBy(s.mx - pinch.mx, s.my - pinch.my);
+        if (s.dist > 0 && pinch.dist > 0) state.split.zoomAt(pinch.dist / s.dist, s.mx - r.left, s.my - r.top);
+        pinch = s;
+        return;
+      }
+      state.renderer.slide(s.my - pinch.my); // two fingers: slide up/down and pinch to zoom
+      if (s.dist > 0 && pinch.dist > 0) state.renderer.zoom(pinch.dist / s.dist);
+      pinch = s;
+      return;
+    }
+    if (drag) {
+      const dx = e.clientX - drag.x;
+      const dy = e.clientY - drag.y;
+      if (!drag.moved && Math.hypot(dx, dy) < (e.pointerType === "touch" ? 8 : 3)) return;
+      if (!drag.moved && drag.layer >= 0 && !state.split.grab(drag.layer)) drag.layer = -1;
+      drag.moved = true;
+      canvas.classList.add("dragging");
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+      if (drag.layer >= 0) state.split.carry(dx, dy);
+      else if (drag.pan) state.split.moveBy(dx, dy);
+      else if (drag.tilt) state.renderer.tilt(dx, dy);
+      else {
+        // Lock to the axis the gesture starts along, so a sideways spin doesn't drift up or down.
+        if (!drag.axis) {
+          const ax = Math.abs(dx);
+          const ay = Math.abs(dy);
+          drag.axis = ax > ay * 1.6 ? "h" : ay > ax * 1.6 ? "v" : "both";
+        }
+        if (drag.axis !== "v") state.renderer.orbit(dx);
+        if (drag.axis !== "h") state.renderer.slide(dy);
+      }
+      return;
+    }
+    if ((state.mode !== "explore" && state.mode !== "catalog") || !state.atlas || e.pointerType === "touch") return; // hovering would give quiz answers away, and cover a film
+    clearTimeout(splitTimer);
+    hoverAt = { x: e.clientX, y: e.clientY };
+    // With the layers apart they follow the pointer as it moves; otherwise names wait until it rests.
+    if (state.split.open && hoverTimer) return;
+    clearTimeout(hoverTimer);
+    const heavy = state.atlas.index.counts.triangles > 4e6;
+    hoverTimer = window.setTimeout(
+      () => {
+        hoverTimer = 0;
+        if (!state.atlas || drag) return;
+        const { x, y } = hoverAt;
+        const i = state.renderer.pick(x, y);
+        const tip = $("#hoverTip");
+        const r = canvas.getBoundingClientRect();
+        if (state.split.open) state.split.over(i, x - r.left, y - r.top);
+        if (i < 0) {
+          tip.hidden = true;
+          return;
+        }
+        // Resting the pointer on an isolated structure takes it apart, until it is put back by hand.
+        if (splitReady()) splitTimer = window.setTimeout(() => splitReady() && !drag && openSplit(state.isolated), 260);
+        const ci = state.atlas.conceptOf(i);
+        tip.textContent = (state.mode === "catalog" && state.catalog.elementName(state.atlas.elements[i].k)) || bothNames(ci);
+        tip.style.left = `${x - r.left}px`;
+        tip.style.top = `${y - r.top}px`;
+        tip.hidden = false;
+      },
+      state.split.open ? (heavy ? 60 : 24) : heavy ? 220 : 80,
+    );
+  });
+  canvas.addEventListener("pointerleave", () => {
+    clearTimeout(hoverTimer);
+    hoverTimer = 0;
+    clearTimeout(splitTimer);
+    state.split.setHover(-1);
+    $("#hoverTip").hidden = true;
+  });
+  const end = (e: PointerEvent): void => {
+    pointers.delete(e.pointerId);
+    state.split.drop();
+    if (pointers.size < 2) pinch = null;
+    canvas.classList.remove("dragging");
+    if (pointers.size > 0) return;
+    if (drag && !drag.moved && drag.btn === 0 && state.atlas && e.type === "pointerup") {
+      const i = state.renderer.pick(e.clientX, e.clientY);
+      const now = performance.now();
+      const dbl = e.pointerType === "touch" && now - lastTap.t < 320 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30;
+      lastTap = { t: now, x: e.clientX, y: e.clientY };
+      if (state.mode === "film") {
+        /* the film decides what is lit; turning the body is still free */
+      } else if (state.mode === "quiz") quizPick(i);
+      else if (state.mode === "catalog") {
+        if (i >= 0) state.catalog.pickElement(state.atlas.elements[i].k);
+      } else if (state.split.open) {
+        // First a layer, then a part of it. A click beside them goes back the same way.
+        const s = canvas.getBoundingClientRect();
+        const layer = state.split.active < 0 ? state.split.layerUnder(i, e.clientX - s.left, e.clientY - s.top) : -1;
+        if (layer >= 0) state.split.show(layer);
+        else if (state.split.active >= 0 && i >= 0) select(state.atlas.conceptOf(i));
+        else splitBack();
+      } else if (e.pointerType === "touch" && i >= 0 && splitReady()) openSplit(state.isolated);
+      else if (dbl) {
+        if (i >= 0) select(state.atlas.conceptOf(i), { focus: true });
+        else state.renderer.frame(visibleBox(), true, true);
+      } else if (i < 0) {
+        // While isolated the structure stays, with its panel: only the mark on a part of it goes.
+        if (state.isolateSnap) unmark();
+        else clearSelection();
+      } else select(state.atlas.conceptOf(i));
+    }
+    drag = null;
+  };
+  canvas.addEventListener("pointerup", end);
+  canvas.addEventListener("pointercancel", end);
+  canvas.addEventListener("dblclick", (e) => {
+    if (state.mode !== "explore" || !state.atlas || state.split.open) return;
+    const i = state.renderer.pick(e.clientX, e.clientY);
+    if (i >= 0) select(state.atlas.conceptOf(i), { focus: true });
+    else state.renderer.frame(visibleBox(), true, true);
+  });
+  canvas.addEventListener(
+    "wheel",
+    (e) => {
+      e.preventDefault();
+      const factor = Math.exp(e.deltaY * 0.0012);
+      if (!state.split.open) state.renderer.zoom(factor);
+      else if (!e.ctrlKey && (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY))) {
+        // Shift and the wheel, or a sideways swipe: from layer to layer.
+        state.split.scrollBy((e.deltaX || e.deltaY) * (e.deltaMode === 1 ? 30 : 1));
+      } else {
+        const r = canvas.getBoundingClientRect();
+        state.split.zoomAt(factor, e.clientX - r.left, e.clientY - r.top);
+      }
+    },
+    { passive: false },
+  );
+}

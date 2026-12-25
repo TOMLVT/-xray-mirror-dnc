@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { bodyDetection, detectionScore, jointPlausibility, silhouetteFit, type MaskLike } from "../src/core/detection";
+import { bodyDetection, detectionScore, jointPlausibility, silhouetteFit } from "@/features/mirror/tracking/detection";
+import type { MaskLike } from "@/types/common.types";
 
 describe("body detection score (training blueprint formula)", () => {
   const weights = { visibility: 0.45, reprojection: 0.35, anatomical: 0.2 };

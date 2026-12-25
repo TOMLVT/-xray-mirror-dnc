@@ -7,9 +7,9 @@ Creative Commons Attribution-Share Alike 2.1 Japan.
 
 - Source: https://dbarchive.biosciencedbc.jp/en/bodyparts3d/desc.html
 - Changes: meshes simplified and re-aligned (inherited from the reference X-Ray Mirror dataset).
-- The files in `public/assets/anatomy/` (and the descriptions in `src/core/anatomy.ts`)
+- The files in `public/assets/anatomy/` (and the descriptions in `src/constants/anatomy.ts`)
   are derived from that dataset and are distributed under the same CC BY-SA 2.1 Japan license.
-- The body skeleton below the head (`src/engine/bodyGeometry.ts`) is procedural and written for
+- The body skeleton below the head (`src/features/mirror/engine/bodyGeometry.ts`) is procedural and written for
   this project from textbook adult proportions; it is not derived from BodyParts3D.
 
 ## Anatomy Atlas 3D (`atlas.html`)
@@ -72,26 +72,26 @@ Creative Commons Attribution-Share Alike 2.1 Japan.
   matched through identifiers in Wikidata (CC0): FMA, UBERON, TA98 and MeSH.
   Some texts on small vessels and nerves are based on Henry Gray, *Anatomy of the Human Body*, 20th US edition, 1918
   (public domain; scan: https://archive.org/details/anatomyofhumanbo00grayrich ) and link to the page used.
-- BodyParts3D labels changed by this project (`src/atlas/specific.mjs`): meshes the atlas index had filed under a general
+- BodyParts3D labels changed by this project (`src/features/atlas/data/specific.mjs`): meshes the atlas index had filed under a general
   FMA class now go by their most specific FMA term, and meshes sorted into the wrong layer were moved.
 - Pictures are loaded from Wikimedia Commons; each shows its author and licence and links to its file page.
-- The clinical films (`src/atlas/film/`) contain text written for this project, based on and linking to: the MSD Manual
+- The clinical films (`src/features/atlas/film/`) contain text written for this project, based on and linking to: the MSD Manual
   Professional (procedure guides and disease chapters), StatPearls (NBK559090, NBK470572), the PUMA guideline (Chrimes
   et al., Anaesthesia 2022), the 2025 ACC/AHA/ACEP/NAEMSP/SCAI ACS guideline, Wilkinson-Stokes et al. (Emerg Med J 2023),
   PMC2700565, Sitzwohl et al. (BMJ 2010), the Difficult Airway Society guidelines (2015 text, 2025 Plan D chart),
   NPSA/2011/PSA002, the HSSIB nasogastric tube report, the ASA 2020 central venous access guideline (via a digest),
   Broadbent et al. (Anaesthesia 2000), Brame (CBE Life Sci Educ 2016) and Niekrenz & Spreckelsen (Med Educ Online
-  2024). The list per step is in `src/atlas/film/sources.ts`. No text, pictures or recordings from them are included.
-- The layers of a structure taken apart (`src/atlas/split/`): which parts form a layer, their order, their short notes
+  2024). The list per step is in `src/features/atlas/film/sources.ts`. No text, pictures or recordings from them are included.
+- The layers of a structure taken apart (`src/features/atlas/split/`): which parts form a layer, their order, their short notes
   and the arrows between them were written for this project, based on and linking to **OpenStax, Anatomy & Physiology 2e** (Betts et al., Rice
   University, CC BY 4.0, free at https://openstax.org/books/anatomy-and-physiology-2e/pages/1-introduction ) and two
   Wikipedia articles (CC BY-SA 4.0): https://en.wikipedia.org/wiki/Bronchopulmonary_segment and
-  https://en.wikipedia.org/wiki/Liver_segment . The sections used are listed in `src/atlas/split/sources.ts`. No text or
+  https://en.wikipedia.org/wiki/Liver_segment . The sections used are listed in `src/features/atlas/split/sources.ts`. No text or
   pictures from them are included.
 - The right/left convention (side letters, viewpoint of each section, and its help page) follows DICOM PS3.3 C.7.6.1.1.1
   (NEMA), RadioGyan ("Axial vs Coronal vs Sagittal Plane"), Learning Neuroradiology (University of Wisconsin) and
   WikiLectures ("Orientation of the X-ray image"). The text and drawings were made for this project; none are copied.
-- The atlas renderer, data model and UI (`src/atlas/`) are adapted from **Open Anatomy Atlas** —
+- The atlas renderer, data model and UI (`src/features/atlas/`) are adapted from **Open Anatomy Atlas** —
   MIT License, Copyright (c) 2026 Cognition Lab, Shiv Nadar University Chennai, and Open Anatomy Atlas
   contributors — https://github.com/CognitionLabSNUC/open-anatomy-atlas
 

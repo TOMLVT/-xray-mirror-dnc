@@ -1,5 +1,5 @@
-import type { MaskLike } from "./detection";
-import { TORSO_REF_NORM } from "./organs";
+import type { MaskLike } from "@/types/common.types";
+import { TORSO_REF_NORM } from "@/constants/organs";
 
 /**
  * Silhouette-based torso width measurement from the live person-segmentation

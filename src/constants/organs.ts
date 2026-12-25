@@ -1,4 +1,5 @@
-import type { Locale } from "./types.js";
+// server/ and the Vercel functions load this file in plain Node: import with relative ".js" paths here, not "@/".
+import type { Locale } from "../types/common.types.js";
 
 /**
  * Reference internal organs for the full-body skeleton. Everything here is a

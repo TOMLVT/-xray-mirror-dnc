@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ATLAS_SOURCES, DEFAULT_BY_SEX, sourceById } from "../src/atlas/loader";
-import { Atlas, HIDDEN_BY_DEFAULT, type AtlasIndex } from "../src/atlas/model";
-import { viName } from "../src/atlas/vi";
+import { ATLAS_SOURCES, DEFAULT_BY_SEX, sourceById } from "@/features/atlas/data/loader";
+import { Atlas, HIDDEN_BY_DEFAULT, type AtlasIndex } from "@/features/atlas/data/model";
+import { viName } from "@/features/atlas/data/vi";
 
 const read = (dir: string): AtlasIndex & { buffers: { codec: string } } =>
-  JSON.parse(readFileSync(new URL(`../public/atlas/${dir}/index.json`, import.meta.url), "utf8"));
+  JSON.parse(readFileSync(new URL(`../../public/atlas/${dir}/index.json`, import.meta.url), "utf8"));
 
 const female = read("hra-vhf-lite");
 const male = read("bp3d43-lite");

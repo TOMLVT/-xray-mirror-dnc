@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fs from "node:fs";
-import { fileNameOf, isMirrored, largerVersions, restPose, turnBy, zoomAt, ZOOM_MAX, ZOOM_MIN } from "../src/atlas/imageViewer";
+import { fileNameOf, isMirrored, largerVersions, restPose, turnBy, zoomAt, ZOOM_MAX, ZOOM_MIN } from "@/features/atlas/imageViewer/imageViewer";
 
 const THUMB = "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5c/Aorta_segments.svg/500px-Aorta_segments.svg.png";
 

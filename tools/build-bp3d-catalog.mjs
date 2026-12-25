@@ -9,7 +9,7 @@
 // site's own segment table (counts by body segment and volume) cannot be reproduced from the packed data.
 import fs from "node:fs";
 import path from "node:path";
-import { SEGMENTS, VOLUMES, segmentOf, volumeOf } from "../src/atlas/catalog/rules.mjs";
+import { SEGMENTS, VOLUMES, segmentOf, volumeOf } from "../src/features/atlas/catalog/rules.mjs";
 
 const args = {};
 for (let i = 2; i < process.argv.length; i += 2) args[process.argv[i].slice(2)] = process.argv[i + 1];

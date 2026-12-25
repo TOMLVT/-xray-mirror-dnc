@@ -2,7 +2,7 @@
 // whole body, one draw call per structure, colour-ID picking, X-ray ghosting,
 // an "X-ray film" style that matches the mirror, and a clipping plane for
 // sectional views. Based on the Open Anatomy Atlas renderer (MIT).
-import type { AtlasElement, Rgb } from "./model";
+import type { AtlasElement, Rgb } from "../data/model";
 
 export type RenderStyle = "solid" | "film";
 export type ViewName = "front" | "back" | "left" | "right";

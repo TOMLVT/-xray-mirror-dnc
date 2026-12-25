@@ -1,14 +1,14 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { ORGAN_BY_ID, type OrganSystemKey } from "../core/organs";
+import { ORGAN_BY_ID, type OrganSystemKey } from "@/constants/organs";
 import {
   resolvePatientRegistration,
   validatePatientStudy,
   type PatientOrganManifest,
   type PatientStudyManifest,
-} from "../core/patientStudy";
-import type { RegistrationResolution } from "../core/registration";
+} from "./patientStudy";
+import type { RegistrationResolution } from "./registration";
 
 /** A loaded patient organ mesh; geometry is baked into BodyRig chest-local centimetres. */
 export interface LoadedPatientOrgan {

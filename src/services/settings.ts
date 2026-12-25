@@ -1,5 +1,5 @@
-import { ORGAN_SYSTEM_KEYS } from "./organs";
-import type { LayerKey, Locale, OrganSource, PresetKey, RevealKey, Settings, StyleKey } from "./types";
+import { ORGAN_SYSTEM_KEYS } from "@/constants/organs";
+import type { LayerKey, Locale, OrganSource, PresetKey, RevealKey, Settings, StyleKey } from "@/types/common.types";
 
 export const STORAGE_KEY = "xr_settings_v2";
 

@@ -1,0 +1,233 @@
+/** The structure tree. */
+
+import { $, $$, cssColor, el } from "../app/dom";
+import { catName, fmt, isNarrow, state, tr } from "../app/state";
+import type { TreeKind } from "../data/model";
+import { select } from "../viewer/selection";
+import { applyVisibility, ensureVisible } from "./layers";
+import { nameOf, otherName } from "./names";
+import { closeDrawers } from "./sidebar";
+
+export let treeKind: TreeKind = "partof";
+const treeRows = new Map<number, HTMLElement[]>();
+
+const CHEVRON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg>';
+
+export function buildTree(): void {
+  if (!state.atlas) return;
+  const ul = $("#tree");
+  ul.textContent = "";
+  treeRows.clear();
+  const roots = state.atlas.roots(treeKind);
+  for (const r of roots) ul.appendChild(treeNode(r, 0));
+  if (roots.length <= 2) for (const li of ul.querySelectorAll<HTMLElement>(":scope > li")) expandNode(li);
+  markTree();
+  const first = ul.querySelector<HTMLElement>(".row");
+  if (first && !ul.querySelector('.row[tabindex="0"]')) first.tabIndex = 0;
+}
+
+/** Rebuild the tree in the new language, keeping the branches that were open. */
+export function rebuildTree(): void {
+  const open = new Set(openNodes());
+  const pane = $("#tree").closest<HTMLElement>(".pane");
+  const scroll = pane?.scrollTop ?? 0;
+  buildTree();
+  reopenNodes(open);
+  if (pane) pane.scrollTop = scroll;
+}
+
+export const openNodes = (): number[] => $$("#tree li[aria-expanded=true]").map((li) => Number(li.dataset.ci));
+
+export function reopenNodes(open: Set<number>): void {
+  const reopen = (scope: HTMLElement): void => {
+    for (const li of scope.querySelectorAll<HTMLElement>(":scope > li")) {
+      if (!open.has(Number(li.dataset.ci))) continue;
+      expandNode(li);
+      reopen(li.querySelector<HTMLElement>(":scope > ul")!);
+    }
+  };
+  reopen($("#tree"));
+  markTree();
+}
+
+function treeNode(ci: number, depth: number): HTMLElement {
+  const a = state.atlas!;
+  const c = a.concepts[ci];
+  const kids = a.children(ci, treeKind);
+  const name = nameOf(ci);
+  const other = otherName(ci);
+  const li = el("li", { "data-ci": String(ci), "data-d": String(depth) });
+  const caret = el("span", { class: `caret${kids.length ? "" : " leaf"}`, html: kids.length ? CHEVRON : "", "aria-hidden": "true" });
+  const cat = a.categoryOf(ci);
+  const dot = el("span", { class: `dot${kids.length ? " group" : ""}`, title: catName(cat), "aria-hidden": "true" });
+  dot.style.setProperty("--c", cssColor(a.categories[cat]?.color ?? [0.8, 0.5, 0.52]));
+  const label = el("span", { class: "label" }, [
+    el("span", { class: "nm", text: name }),
+    other ? el("span", { class: "alt", text: other }) : null,
+  ]);
+  const n = c.el.length;
+  const cnt = el("span", { class: "cnt", text: n > 1 ? fmt(n) : "", title: n > 1 ? tr("tree.parts", { n: fmt(n) }) : "" });
+  // The row is the tree item: one tab stop, arrows move between rows, "h" shows or hides.
+  const row = el("div", { class: "row", role: "treeitem", tabindex: "-1", "aria-level": String(depth + 1), "aria-label": name, title: other ? `${name} · ${other}` : name },
+    [caret, dot, label, cnt]);
+  row.style.setProperty("--d", String(depth));
+  li.appendChild(row);
+  if (kids.length) row.setAttribute("aria-expanded", "false");
+  li.setAttribute("aria-expanded", "false");
+  caret.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    toggleNode(li);
+  });
+  row.addEventListener("click", () => {
+    focusRow(row);
+    select(ci, { focus: true, reveal: false });
+    if (isNarrow()) closeDrawers();
+  });
+  row.addEventListener("dblclick", () => kids.length && toggleNode(li));
+  if (!treeRows.has(ci)) treeRows.set(ci, []);
+  treeRows.get(ci)!.push(row);
+  updateRowVisibility(ci, row);
+  return li;
+}
+
+function toggleNode(li: HTMLElement): void {
+  if (li.getAttribute("aria-expanded") === "true") collapseNode(li);
+  else expandNode(li);
+}
+
+function expandNode(li: HTMLElement): void {
+  const ci = Number(li.dataset.ci);
+  const kids = state.atlas!.children(ci, treeKind);
+  if (!kids.length) return;
+  if (!li.querySelector(":scope > ul")) {
+    const depth = Number(li.dataset.d) + 1;
+    const ul = el("ul", { role: "group" });
+    ul.style.setProperty("--d", String(depth));
+    for (const k of kids) ul.appendChild(treeNode(k, depth));
+    li.appendChild(ul);
+    markTree();
+  }
+  li.querySelector<HTMLElement>(":scope > ul")!.hidden = false;
+  li.setAttribute("aria-expanded", "true");
+  li.querySelector(":scope > .row")!.setAttribute("aria-expanded", "true");
+}
+
+function collapseNode(li: HTMLElement): void {
+  const ul = li.querySelector<HTMLElement>(":scope > ul");
+  if (!ul) return;
+  ul.hidden = true;
+  li.setAttribute("aria-expanded", "false");
+  li.querySelector(":scope > .row")!.setAttribute("aria-expanded", "false");
+  // Keep the keyboard focus visible when it was inside the branch just closed.
+  if (ul.contains(document.activeElement)) focusRow(li.querySelector<HTMLElement>(":scope > .row")!);
+}
+
+function focusRow(row: HTMLElement): void {
+  for (const r of $$('#tree .row[tabindex="0"]')) r.tabIndex = -1;
+  row.tabIndex = 0;
+  row.focus({ preventScroll: true });
+  row.scrollIntoView({ block: "nearest" });
+}
+
+/** Rows the user can see now, top to bottom (rows inside closed branches left out). */
+function visibleRows(): HTMLElement[] {
+  return $$("#tree .row").filter((r) => !r.closest("ul[hidden]"));
+}
+
+export function treeKey(ev: KeyboardEvent): void {
+  const row = (ev.target as HTMLElement).closest<HTMLElement>(".row");
+  if (!row || !state.atlas) return;
+  const li = row.parentElement!;
+  const ci = Number(li.dataset.ci);
+  const rows = visibleRows();
+  const i = rows.indexOf(row);
+  const open = li.getAttribute("aria-expanded") === "true";
+  const hasKids = row.hasAttribute("aria-expanded");
+  const go = (r: HTMLElement | undefined): void => {
+    if (r) focusRow(r);
+  };
+  switch (ev.key) {
+    case "ArrowDown": go(rows[i + 1]); break;
+    case "ArrowUp": go(rows[i - 1]); break;
+    case "Home": go(rows[0]); break;
+    case "End": go(rows[rows.length - 1]); break;
+    case "ArrowRight":
+      if (hasKids && !open) expandNode(li);
+      else if (hasKids) go(li.querySelector<HTMLElement>(":scope > ul > li > .row") ?? undefined);
+      break;
+    case "ArrowLeft":
+      if (open) collapseNode(li);
+      else go(li.parentElement?.closest("li")?.querySelector<HTMLElement>(":scope > .row") ?? undefined);
+      break;
+    case "Enter":
+    case " ":
+      select(ci, { focus: true, reveal: false });
+      break;
+    case "h":
+    case "H":
+      toggleConcept(ci);
+      break;
+    default:
+      return;
+  }
+  ev.preventDefault();
+}
+
+/** Rows of hidden structures are drawn faded. */
+function updateRowVisibility(ci: number, row: HTMLElement): void {
+  const els = state.atlas!.concepts[ci].el;
+  row.classList.toggle("dim", els.length > 0 && !els.some((e) => state.renderer.visible[e]));
+}
+
+export function refreshEyes(): void {
+  for (const [ci, rows] of treeRows) for (const r of rows) updateRowVisibility(ci, r);
+}
+
+function toggleConcept(ci: number): void {
+  const els = state.atlas!.concepts[ci].el;
+  if (els.some((e) => state.renderer.visible[e])) for (const e of els) state.userHidden[e] = 1;
+  else ensureVisible(els);
+  applyVisibility();
+}
+
+/** Highlight the selected row, and the guide lines of the branches that lead to it. */
+export function markTree(): void {
+  for (const r of $$("#tree .row.sel")) {
+    r.classList.remove("sel");
+    r.removeAttribute("aria-selected");
+  }
+  for (const li of $$("#tree li.trail")) li.classList.remove("trail");
+  for (const r of treeRows.get(state.selection) ?? []) {
+    r.classList.add("sel");
+    r.setAttribute("aria-selected", "true");
+    for (let li = r.parentElement?.parentElement?.closest("li"); li; li = li.parentElement?.closest("li")) li.classList.add("trail");
+  }
+}
+
+export function revealInTree(ci: number): void {
+  const path = state.atlas!.breadcrumb(ci, treeKind);
+  let scope: HTMLElement = $("#tree");
+  let last: HTMLElement | null = null;
+  for (const p of path) {
+    const li = scope.querySelector<HTMLElement>(`:scope > li[data-ci="${p}"]`);
+    if (!li) break;
+    last = li;
+    if (p !== ci && state.atlas!.children(p, treeKind).length) {
+      expandNode(li);
+      scope = li.querySelector<HTMLElement>(":scope > ul")!;
+    }
+  }
+  markTree();
+  if (last && !$('[data-pane="tree"]').hidden) {
+    const row = last.querySelector<HTMLElement>(":scope > .row")!;
+    for (const r of $$('#tree .row[tabindex="0"]')) r.tabIndex = -1;
+    row.tabIndex = 0;
+    row.scrollIntoView({ block: "nearest" });
+  }
+}
+
+export function setTreeKind(kind: TreeKind): void {
+  treeKind = kind;
+  for (const b of $$("[data-tree]")) b.classList.toggle("on", b.dataset.tree === kind);
+  buildTree();
+}

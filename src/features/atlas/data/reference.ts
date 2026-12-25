@@ -1,7 +1,7 @@
 // Checked descriptions for atlas structures (public/atlas/reference.json, built and reviewed with
 // tools/build-reference.mjs). Structures are matched by anatomical identifier at build time, never
 // by a live name search: "radius" or "atlas" on Wikipedia are not bones.
-import type { Locale } from "../core/types";
+import type { Locale } from "@/types/common.types";
 import { baseName } from "./model";
 
 export interface ReferenceArticle {

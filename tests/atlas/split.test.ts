@@ -1,17 +1,17 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { mirrorNameVi } from "../src/atlas/mirrorLink";
-import { Atlas, type AtlasIndex } from "../src/atlas/model";
-import { bendLinks, curve, pointOn, type Rect } from "../src/atlas/split/curves";
-import { DARK, LIT, TIED, darken, shades, towards } from "../src/atlas/split/hover";
-import { layoutLayers, outline, placeNames, routeLinks, spreadLabels, stackLayers, type Area, type Box, type Outline } from "../src/atlas/split/layout";
-import { LINKS } from "../src/atlas/split/links";
-import { MAX_LAYERS, planFor, straysOf, wallFor, type Plan } from "../src/atlas/split/plan";
-import { RECIPES, WALLS } from "../src/atlas/split/recipes";
-import { SPLIT_SOURCES } from "../src/atlas/split/sources";
-import { viName } from "../src/atlas/vi";
+import { mirrorNameVi } from "@/utils/mirrorLink";
+import { Atlas, type AtlasIndex } from "@/features/atlas/data/model";
+import { bendLinks, curve, pointOn, type Rect } from "@/features/atlas/split/curves";
+import { DARK, LIT, TIED, darken, shades, towards } from "@/features/atlas/split/hover";
+import { layoutLayers, outline, placeNames, routeLinks, spreadLabels, stackLayers, type Area, type Box, type Outline } from "@/features/atlas/split/layout";
+import { LINKS } from "@/features/atlas/split/links";
+import { MAX_LAYERS, planFor, straysOf, wallFor, type Plan } from "@/features/atlas/split/plan";
+import { RECIPES, WALLS } from "@/features/atlas/split/recipes";
+import { SPLIT_SOURCES } from "@/features/atlas/split/sources";
+import { viName } from "@/features/atlas/data/vi";
 
-const load = (id: string): Atlas => new Atlas(JSON.parse(readFileSync(new URL(`../public/atlas/${id}/index.json`, import.meta.url), "utf8")) as AtlasIndex);
+const load = (id: string): Atlas => new Atlas(JSON.parse(readFileSync(new URL(`../../public/atlas/${id}/index.json`, import.meta.url), "utf8")) as AtlasIndex);
 const male = load("bp3d43-lite");
 const female = load("hra-vhf-lite");
 const plan = (a: Atlas, id: string): Plan => {
@@ -103,8 +103,8 @@ describe("layers of a structure", () => {
   });
 
   it("credits its sources on the About page and in the notices", () => {
-    const about = readFileSync(new URL("../atlas.html", import.meta.url), "utf8");
-    const notices = readFileSync(new URL("../THIRD-PARTY-NOTICES.md", import.meta.url), "utf8");
+    const about = readFileSync(new URL("../../atlas.html", import.meta.url), "utf8");
+    const notices = readFileSync(new URL("../../THIRD-PARTY-NOTICES.md", import.meta.url), "utf8");
     expect(about).toContain('data-src-sex="split"');
     for (const text of ["OpenStax", "Bronchopulmonary_segment", "Liver_segment"]) {
       expect(about, text).toContain(text);

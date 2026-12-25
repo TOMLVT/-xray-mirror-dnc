@@ -1,30 +1,30 @@
 import * as THREE from "three";
-import type { AnatomyMeta, LayerKey, Locale, Settings, TrackingMetrics, Vec2, VlmCalibration } from "../core/types";
-import type { ViewTransform } from "../core/viewZoom";
-import { bodyRigWanted, LAYER_KEYS } from "../core/settings";
-import { structureName } from "../core/anatomy";
+import type { AnatomyMeta, LayerKey, Locale, Settings, TrackingMetrics, Vec2, VlmCalibration } from "@/types/common.types";
+import type { ViewTransform } from "./viewZoom";
+import { bodyRigWanted, LAYER_KEYS } from "@/services/settings";
+import { structureName } from "@/constants/anatomy";
 import { t } from "../i18n";
-import { ORGAN_SYSTEMS, ORGAN_SYSTEM_KEYS } from "../core/organs";
+import { ORGAN_SYSTEMS, ORGAN_SYSTEM_KEYS } from "@/constants/organs";
 import { BONES, FRAG, HAND_CONNECTIONS, VERT } from "./shaders";
-import { bodyDetection } from "../core/detection";
-import { pickOrganAtTip } from "../core/pointer";
+import { bodyDetection } from "../tracking/detection";
+import { pickOrganAtTip } from "../tracking/pointer";
 import { initialScreenFit, needsTranspose, updateScreenFit, type ScreenFitState } from "./fit";
 import type { AnatomyGeometries } from "./anatomyLoader";
 import { BodyRig } from "./BodyRig";
 import { fitSimilarity, HEAD_POSE_POINTS, POSE, POSE_CONNECTIONS, type P3, type RawLandmark } from "./bodyMath";
-import type { BodyMetrics, OrganTelemetry } from "../core/types";
+import type { BodyMetrics, OrganTelemetry } from "@/types/common.types";
 import {
   containmentRate,
   organConfidence,
   torsoMaskIoU,
   type NormPoint,
-} from "../core/telemetry";
+} from "@/services/telemetry";
 import type { BodyInput, BodyMask } from "./mask";
 import {
   loadPatientStudyFromFiles,
   loadPatientStudyFromUrl,
   type LoadedPatientStudy,
-} from "./patientLoader";
+} from "../patient/patientLoader";
 
 export type { BodyInput, BodyMask } from "./mask";
 

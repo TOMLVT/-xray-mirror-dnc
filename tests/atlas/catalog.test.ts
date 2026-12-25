@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { Catalog, NO_FILTER, SEGMENT_ROWS, VOLUME_COLUMNS, pictureUrl, segmentOf, sortConcepts, toCsv, volumeOf, type CatalogFile, type CatalogIndex, type CatalogTree } from "../src/atlas/catalog/data";
+import { Catalog, NO_FILTER, SEGMENT_ROWS, VOLUME_COLUMNS, pictureUrl, segmentOf, sortConcepts, toCsv, volumeOf, type CatalogFile, type CatalogIndex, type CatalogTree } from "@/features/atlas/catalog/data";
 
-const read = <T>(path: string): T => JSON.parse(readFileSync(new URL(`../public/atlas/${path}`, import.meta.url), "utf8")) as T;
+const read = <T>(path: string): T => JSON.parse(readFileSync(new URL(`../../public/atlas/${path}`, import.meta.url), "utf8")) as T;
 const index = read<CatalogIndex>("bp3d-catalog/index.json");
 const load = (id: string, tree: CatalogTree): Catalog => {
   const v = index.versions.find((x) => x.id === id)!;

@@ -1,8 +1,8 @@
 // The BodyParts3D catalogue page: filters in the sidebar, the models as a grid or table over the 3D view, and the
 // details of one model in the right panel. A model of version 4.3 can be shown on the 3D body itself.
-import type { Locale } from "../../core/types";
+import type { Locale } from "@/types/common.types";
 import { at, type AtlasKey } from "../i18n";
-import type { ViewerImage } from "../imageViewer";
+import type { ViewerImage } from "../imageViewer/imageViewer";
 import {
   NO_FILTER, SEGMENT_ROWS, SITE, SORT_KEYS, VOLUMES, VOLUME_COLUMNS,
   loadCatalog, loadIndex, pictureUrl, sortConcepts, spinUrl, stlUrl, toCsv,

@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ATLAS_GROUPS, HAND_STRUCTURE, STRUCTURES } from "../src/core/anatomy";
-import { NOT_IN_ATLAS, atlasHref, atlasQuery, mirrorEntry, structureKey } from "../src/atlas/mirrorLink";
-import { foldVi, viName } from "../src/atlas/vi";
-import { Atlas, baseName, elementColor, hash01, sectionPlane, shuffle, type AtlasIndex } from "../src/atlas/model";
+import { ATLAS_GROUPS, HAND_STRUCTURE, STRUCTURES } from "@/constants/anatomy";
+import { NOT_IN_ATLAS, atlasHref, atlasQuery, mirrorEntry, structureKey } from "@/utils/mirrorLink";
+import { foldVi, viName } from "@/features/atlas/data/vi";
+import { Atlas, baseName, elementColor, hash01, sectionPlane, shuffle, type AtlasIndex } from "@/features/atlas/data/model";
 
-const index = JSON.parse(readFileSync(new URL("../public/atlas/bp3d43-lite/index.json", import.meta.url), "utf8")) as AtlasIndex & {
+const index = JSON.parse(readFileSync(new URL("../../public/atlas/bp3d43-lite/index.json", import.meta.url), "utf8")) as AtlasIndex & {
   format: string;
   buffers: { codec: string };
 };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { initialScreenFit, needsTranspose, updateScreenFit } from "../src/engine/fit";
-import type { Vec2 } from "../src/core/types";
+import { initialScreenFit, needsTranspose, updateScreenFit } from "@/features/mirror/engine/fit";
+import type { Vec2 } from "@/types/common.types";
 
 const square = (scale: number, cx = 0, cy = 0): Vec2[] => [
   [cx - scale, cy - scale],

@@ -1,5 +1,5 @@
 // What the pointer brings out while a structure is apart: how bright each layer goes, and how it gets there.
-import type { Rgb } from "../model";
+import type { Rgb } from "../data/model";
 
 /** How dark a layer goes: not at all, a little (an arrow ties it to the one pointed at), or fully. */
 export const LIT = 0;

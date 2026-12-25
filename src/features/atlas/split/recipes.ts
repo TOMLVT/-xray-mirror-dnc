@@ -1,6 +1,6 @@
 // How each organ comes apart: its layers in the order anatomy describes them, which meshes belong to
 // each one, and textbook colours. Names are matched in lower case, so one recipe serves both atlases.
-import type { Rgb } from "../model";
+import type { Rgb } from "../data/model";
 import type { SplitSource } from "./sources";
 
 export interface Bi {

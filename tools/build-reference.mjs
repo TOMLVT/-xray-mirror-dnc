@@ -99,7 +99,7 @@ async function wiki(name, host, titles, size, params, pick) {
 
 // ---------- structures ----------
 const lower = (s) => s.toLowerCase().replace(/\s+/g, " ").trim();
-/** Same as baseName() in src/atlas/model.ts. */
+/** Same as baseName() in src/features/atlas/data/model.ts. */
 const base = (s) => lower(lower(s).replace(/\b(left|right)\b/g, " ").replace(/\(\s*\)/g, ""));
 const norm = (s) =>
   lower(

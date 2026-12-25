@@ -1,6 +1,6 @@
 // Full-screen picture viewer: zoom, pan, turn, flip, download, copy. Same look and moves as the
 // ImagePreviewDialog of the DNC admin site, written for plain DOM.
-import type { AtlasKey } from "./i18n";
+import type { AtlasKey } from "../i18n";
 
 export interface ViewerImage {
   src: string;

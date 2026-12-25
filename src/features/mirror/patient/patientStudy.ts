@@ -1,4 +1,4 @@
-import { ORGAN_BY_ID, ORGAN_SYSTEM_KEYS, type OrganSystemKey } from "./organs.js";
+import { ORGAN_BY_ID, ORGAN_SYSTEM_KEYS, type OrganSystemKey } from "@/constants/organs";
 import {
   isFiniteMatrix16,
   isFiniteVec3,

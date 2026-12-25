@@ -1,7 +1,7 @@
 // Clinical films: what happens inside the body. Turns the film's values (lung collapse, mediastinal
 // shift, heart rate ...) into movement and colour of the atlas meshes, and finds places on them.
-import type { Atlas, Rgb } from "../model";
-import type { AtlasGeometry, ElementFx } from "../renderer";
+import type { Atlas, Rgb } from "../data/model";
+import type { AtlasGeometry, ElementFx } from "../viewer/renderer";
 import { STRUCTURES } from "./cases";
 import { type Anchor, type Ecg, type FilmCase, type NumKey } from "./timeline";
 

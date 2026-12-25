@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ORGANS } from "../core/organs";
+import { ORGANS } from "@/constants/organs";
 import { merge, sweep } from "./bodyGeometry";
 
 /**

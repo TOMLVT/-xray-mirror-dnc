@@ -1,9 +1,8 @@
 // Clinical films: the player. Plays a case on the atlas's own 3D body,
 // step by step from start to finish. The panel beside it lists the steps and what each one rests on.
-import "./film.css";
-import type { Locale } from "../../core/types";
-import type { Atlas } from "../model";
-import type { AtlasGeometry, AtlasRenderer, Camera, RenderStyle } from "../renderer";
+import type { Locale } from "@/types/common.types";
+import type { Atlas } from "../data/model";
+import type { AtlasGeometry, AtlasRenderer, Camera, RenderStyle } from "../viewer/renderer";
 import { CASES, METHOD_SOURCES } from "./cases";
 import { Scene, conceptFor, layoutLabels, type Vec3 } from "./scene";
 import { SOURCES } from "./sources";

@@ -8,8 +8,8 @@ import {
   sanitizeSettings,
   saveSettings,
   STORAGE_KEY,
-} from "../src/core/settings";
-import type { Settings } from "../src/core/types";
+} from "@/services/settings";
+import type { Settings } from "@/types/common.types";
 
 function memoryStorage(initial: Record<string, string> = {}) {
   const data = new Map(Object.entries(initial));

@@ -1,4 +1,4 @@
-import type { OrganSystemKey } from "./organs.js";
+import type { OrganSystemKey } from "../constants/organs.js";
 
 export type LayerKey =
   | "skull" | "brain" | "muscles" | "eyes" | "outline" | "hands" | "body"
@@ -152,4 +152,11 @@ export interface BodyMetrics {
     reprojection: number | null;
     anatomical: number;
   };
+}
+
+/** Person-segmentation mask: one value per pixel, row by row. */
+export interface MaskLike {
+  data: ArrayLike<number>;
+  width: number;
+  height: number;
 }

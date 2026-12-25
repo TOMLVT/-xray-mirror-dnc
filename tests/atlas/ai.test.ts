@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildExplainMessages, normalizeExplanation, parseExplainRequest } from "../server/atlasAi";
+import { buildExplainMessages, normalizeExplanation, parseExplainRequest } from "../../server/atlasAi";
 
 describe("atlas AI explain", () => {
   it("validates and trims the request", () => {

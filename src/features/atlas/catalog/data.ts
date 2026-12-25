@@ -1,8 +1,8 @@
 // The BodyParts3D catalogue: what the source site (https://lifesciencedb.jp/bp3d/) lists for each data version, packed
 // by tools/build-bp3d-catalog.mjs. This file reads the packed form, filters, counts and sorts; it draws nothing.
 import { SEGMENTS, VOLUMES, segmentOf, volumeOf, type SegmentId } from "./rules.mjs";
-import { foldVi, viName } from "../vi";
-import { mirrorNameVi } from "../mirrorLink";
+import { foldVi, viName } from "../data/vi";
+import { mirrorNameVi } from "@/utils/mirrorLink";
 
 export { SEGMENTS, VOLUMES, segmentOf, volumeOf };
 export const SITE = "https://lifesciencedb.jp/bp3d/";

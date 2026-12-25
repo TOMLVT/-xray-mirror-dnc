@@ -7,7 +7,7 @@ import {
   panView,
   stageToContent,
   zoomViewAt,
-} from "../src/core/viewZoom";
+} from "@/features/mirror/engine/viewZoom";
 
 describe("stage zoom and pan", () => {
   it("keeps the point under the cursor fixed while zooming", () => {

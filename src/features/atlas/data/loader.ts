@@ -3,7 +3,7 @@
 // from the Open Anatomy Atlas site, which serves them with CORS.
 import { MeshoptDecoder } from "meshoptimizer/decoder";
 import type { AtlasIndex, GlossaryEntry } from "./model";
-import type { AtlasGeometry } from "./renderer";
+import type { AtlasGeometry } from "../viewer/renderer";
 
 export interface AtlasSource {
   id: string;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { packBits, parseSession, unpackBits, type AtlasSession } from "../src/atlas/session";
+import { packBits, parseSession, unpackBits, type AtlasSession } from "@/features/atlas/data/session";
 
 const hidden = new Uint8Array([1, 0, 0, 1, 0, 0, 0, 0, 1, 0]);
 const session: AtlasSession = {

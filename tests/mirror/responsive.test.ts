@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { applyCoverToLandmarks, coverCrop, mapCoverPoint } from "../src/core/cover";
-import { downsampleMask } from "../src/engine/mask";
+import { applyCoverToLandmarks, coverCrop, mapCoverPoint } from "@/features/mirror/tracking/cover";
+import { downsampleMask } from "@/features/mirror/engine/mask";
 
 describe("camera cover geometry", () => {
   it("leaves matching aspect ratios uncropped", () => {

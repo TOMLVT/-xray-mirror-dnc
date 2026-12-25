@@ -1,7 +1,7 @@
 import type { RawLandmark } from "./bodyMath";
 
 /** Body segmentation mask, already downsampled (values 0..1, row-major). */
-import type { CoverCrop } from "../core/cover";
+import type { CoverCrop } from "../tracking/cover";
 
 export interface BodyMask {
   data: Float32Array;

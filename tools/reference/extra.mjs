@@ -217,7 +217,7 @@ export const OWN = {
 
 /** Structure name without its side -> [text above or article title, true when the text is about exactly this]. */
 export const NAMES = {
-  // The most specific names the meshes now go by (src/atlas/specific.mjs).
+  // The most specific names the meshes now go by (src/features/atlas/data/specific.mjs).
   "body of sternum": ["body of sternum", true],
   "caudate lobe of liver": ["caudate lobe of liver", true],
   "papillary muscle of heart": ["papillary muscle", true],

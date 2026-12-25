@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { loadEnv, type Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 import { createAiMiddleware, type AiProxyEnv } from "./server/ai";
@@ -36,6 +37,9 @@ export default defineConfig(({ mode }) => {
 
   return {
     base: "./",
+    resolve: {
+      alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
+    },
     plugins: [aiProxyPlugin],
     build: {
       target: "es2022",

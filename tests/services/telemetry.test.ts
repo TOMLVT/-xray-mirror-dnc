@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { MaskLike } from "../src/core/detection";
+import type { MaskLike } from "@/types/common.types";
 import {
   TelemetryBuffer,
   containmentRate,
@@ -13,7 +13,7 @@ import {
   summarizeFrames,
   torsoMaskIoU,
   type FrameMetrics,
-} from "../src/core/telemetry";
+} from "@/services/telemetry";
 
 function frame(i: number, overrides: Partial<FrameMetrics> = {}): FrameMetrics {
   return {

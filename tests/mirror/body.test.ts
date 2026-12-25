@@ -13,12 +13,12 @@ import {
   PoseSmoother,
   type P3,
   type RawLandmark,
-} from "../src/engine/bodyMath";
-import { buildBodyGeometries, LIMB_REF } from "../src/engine/bodyGeometry";
-import { BodyRig } from "../src/engine/BodyRig";
-import { downsampleMask } from "../src/engine/mask";
-import { BODY_LABELS, STRUCTURES } from "../src/core/anatomy";
-import type { AnatomyMeta } from "../src/core/types";
+} from "@/features/mirror/engine/bodyMath";
+import { buildBodyGeometries, LIMB_REF } from "@/features/mirror/engine/bodyGeometry";
+import { BodyRig } from "@/features/mirror/engine/BodyRig";
+import { downsampleMask } from "@/features/mirror/engine/mask";
+import { BODY_LABELS, STRUCTURES } from "@/constants/anatomy";
+import type { AnatomyMeta } from "@/types/common.types";
 
 const W = 1000;
 const H = 1000;
@@ -169,7 +169,7 @@ describe("fitSimilarity (Horn)", () => {
   });
 
   it("uses the same head-local points as the face-mesh fit table", () => {
-    const meta = JSON.parse(readFileSync(new URL("../public/assets/anatomy/meta.json", import.meta.url), "utf8")) as AnatomyMeta;
+    const meta = JSON.parse(readFileSync(new URL("../../public/assets/anatomy/meta.json", import.meta.url), "utf8")) as AnatomyMeta;
     const byPose = new Map(HEAD_POSE_POINTS.map(([id, p]) => [id, p]));
     expect(byPose.get(POSE.nose)).toEqual(meta.fit["1"]);
     expect(byPose.get(POSE.leftEyeOuter)).toEqual(meta.fit["263"]);
@@ -340,7 +340,7 @@ describe("BodyRig", () => {
 
 describe("soft-tissue body shell and detection score", () => {
   it("builds organic body envelopes that stay symmetric and finite", async () => {
-    const { buildBodyShellGeometries } = await import("../src/engine/bodyGeometry");
+    const { buildBodyShellGeometries } = await import("@/features/mirror/engine/bodyGeometry");
     const shells = buildBodyShellGeometries();
     for (const [name, geo] of Object.entries(shells)) {
       const pos = geo.getAttribute("position");
@@ -357,7 +357,7 @@ describe("soft-tissue body shell and detection score", () => {
   });
 
   it("poses dark veil and blue rim shells for every tracked body segment", async () => {
-    const { BodyRig } = await import("../src/engine/BodyRig");
+    const { BodyRig } = await import("@/features/mirror/engine/BodyRig");
     const makeMat = () =>
       new THREE.ShaderMaterial({ uniforms: { uOrtho: { value: 0 }, uMode: { value: 0 }, uOpacity: { value: 1 }, uGain: { value: 1 }, uFeather: { value: 0 }, uClipOn: { value: 0 }, uCore: { value: 0.035 } } });
     const rig = new BodyRig(makeMat);

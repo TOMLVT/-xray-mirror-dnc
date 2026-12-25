@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { STRUCTURES } from "../src/core/anatomy.js";
-import { ORGAN_BY_ID } from "../src/core/organs.js";
-import type { AiAnalyzePayload } from "../src/core/ai.js";
+import { STRUCTURES } from "../src/constants/anatomy.js";
+import { ORGAN_BY_ID } from "../src/constants/organs.js";
+import type { AiAnalyzePayload } from "../src/features/mirror/api/ai.js";
 
 export interface AiProxyEnv {
   apiKey: string;

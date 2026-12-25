@@ -1,6 +1,6 @@
 """Supported organ ids, labels, systems, and segmentation-name aliases.
 
-The ids/labels/systems mirror ``src/core/organs.ts`` (the viewer contract).
+The ids/labels/systems mirror ``src/constants/organs.ts`` (the viewer contract).
 Everything in the patient pipeline is expressed in DICOM LPS millimetres.
 """
 

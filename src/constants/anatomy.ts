@@ -1,5 +1,6 @@
+// server/ and the Vercel functions load this file in plain Node: import with relative ".js" paths here, not "@/".
 import { ORGAN_SYSTEM_KEYS, ORGAN_SYSTEMS, ORGANS, organsOfSystem, type OrganSystemKey } from "./organs.js";
-import type { LayerKey, Locale } from "./types.js";
+import type { LayerKey, Locale } from "../types/common.types.js";
 
 export interface Bilingual {
   en: string;

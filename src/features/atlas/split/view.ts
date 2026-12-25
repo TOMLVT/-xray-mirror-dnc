@@ -4,10 +4,10 @@
 // spins each one in place and the arrangement stays.
 import { bendLinks, curve, drawCurve, pointOn, type Bend, type Rect } from "./curves";
 import { DARK, LIT, TIED, darken, shades, towards } from "./hover";
-import type { Locale } from "../../core/types";
+import type { Locale } from "@/types/common.types";
 import { at, categoryLabel, type AtlasKey } from "../i18n";
-import { elementColor, type Atlas, type Rgb } from "../model";
-import type { AtlasGeometry, AtlasRenderer } from "../renderer";
+import { elementColor, type Atlas, type Rgb } from "../data/model";
+import type { AtlasGeometry, AtlasRenderer } from "../viewer/renderer";
 import { layoutLayers, outline, placeNames, routeLinks, spreadLabels, stackLayers, type Area, type Outline, type Route, type Stack } from "./layout";
 import type { LinkKind } from "./links";
 import { wallFor, type Plan, type PlanLayer } from "./plan";

@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { CASES, STRUCTURES } from "../src/atlas/film/cases";
-import { layoutLabels, moved, resolve } from "../src/atlas/film/scene";
-import { SOURCES } from "../src/atlas/film/sources";
-import { Cycle, beatAt, ddxAt, nextFreeze, numAt, partOf, sourcesOf, stepAt, stepIndex, stepsOf, type Anchor, type Beat, type Text } from "../src/atlas/film/timeline";
-import { Atlas } from "../src/atlas/model";
+import { CASES, STRUCTURES } from "@/features/atlas/film/cases";
+import { layoutLabels, moved, resolve } from "@/features/atlas/film/scene";
+import { SOURCES } from "@/features/atlas/film/sources";
+import { Cycle, beatAt, ddxAt, nextFreeze, numAt, partOf, sourcesOf, stepAt, stepIndex, stepsOf, type Anchor, type Beat, type Text } from "@/features/atlas/film/timeline";
+import { Atlas } from "@/features/atlas/data/model";
 
-const atlases = ["bp3d43-lite", "hra-vhf-lite"].map((d) => new Atlas(JSON.parse(readFileSync(new URL(`../public/atlas/${d}/index.json`, import.meta.url), "utf8"))));
+const atlases = ["bp3d43-lite", "hra-vhf-lite"].map((d) => new Atlas(JSON.parse(readFileSync(new URL(`../../public/atlas/${d}/index.json`, import.meta.url), "utf8"))));
 
 /** Every bilingual text inside a case. */
 function texts(x: unknown, out: Text[] = []): Text[] {

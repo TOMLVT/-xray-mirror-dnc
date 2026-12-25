@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { Atlas, sectionPlane, type AtlasIndex } from "../src/atlas/model";
-import { edgeSides } from "../src/atlas/orientation";
+import { Atlas, sectionPlane, type AtlasIndex } from "@/features/atlas/data/model";
+import { edgeSides } from "@/features/atlas/viewer/orientation";
 
-const load = (id: string): Atlas => new Atlas(JSON.parse(readFileSync(new URL(`../public/atlas/${id}/index.json`, import.meta.url), "utf8")) as AtlasIndex);
+const load = (id: string): Atlas => new Atlas(JSON.parse(readFileSync(new URL(`../../public/atlas/${id}/index.json`, import.meta.url), "utf8")) as AtlasIndex);
 const names = (yaw: number, pitch = 0): string[] => {
   const e = edgeSides(yaw, pitch);
   return [e.left, e.right, e.top, e.bottom];

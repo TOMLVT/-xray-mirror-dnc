@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import { describe, expect, it } from "vitest";
-import { viName } from "../src/atlas/vi";
-import { findReference, moreText, referenceLinks, referenceText, type ReferenceData } from "../src/atlas/reference";
-import type { AtlasIndex } from "../src/atlas/model";
+import { viName } from "@/features/atlas/data/vi";
+import { findReference, moreText, referenceLinks, referenceText, type ReferenceData } from "@/features/atlas/data/reference";
+import type { AtlasIndex } from "@/features/atlas/data/model";
 
 const read = <T>(f: string): T => JSON.parse(fs.readFileSync(f, "utf8")) as T;
 const data = read<ReferenceData>("public/atlas/reference.json");
@@ -100,7 +100,7 @@ describe("atlas reference descriptions", () => {
     const n = (f: (a: (typeof data.articles)[number]) => unknown): number => data.articles.filter(f).length;
     const files = new Set(data.articles.flatMap((a) => (a.img ? [a.img.p] : [])));
     const gray = [...files].filter((p) => p.includes("File:Gray"));
-    const src = fs.readFileSync("src/atlas/i18n.ts", "utf8");
+    const src = ["en", "vi"].map((l) => fs.readFileSync(`src/features/atlas/locales/${l}.ts`, "utf8")).join("\n");
     const says = (key: string, ...values: number[]): void => {
       const lines = [...src.matchAll(new RegExp(`"asrc\\.${key}": "(.*)"`, "g"))].map((m) => m[1].replace(/(\d)[.,](\d{3})/g, "$1$2"));
       expect(lines, key).toHaveLength(2);

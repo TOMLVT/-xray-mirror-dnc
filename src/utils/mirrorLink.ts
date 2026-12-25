@@ -1,6 +1,6 @@
 // Bridges the X-ray mirror's bilingual structure dictionary and atlas names,
 // so each app can point at the same structure in the other.
-import { STRUCTURES, type StructureInfo } from "../core/anatomy";
+import { STRUCTURES, type StructureInfo } from "@/constants/anatomy";
 
 const PLURALS: Record<string, string> = {
   teeth: "tooth",

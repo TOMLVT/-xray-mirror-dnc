@@ -138,6 +138,7 @@ svg { flex: none; }
 .icon-btn:hover { background: var(--panel-2); }
 .icon-btn[aria-pressed="true"] { background: var(--film); color: var(--film-ink); border-color: var(--film); }
 .icon-btn.square { width: 32px; padding: 0; justify-content: center; }
+.tools .icon-btn.square { border-color: transparent; } /* theme and settings: bare icons, the hover fill marks the button */
 .mirror-link { border-color: var(--film); color: var(--film); }
 
 .mirror-link:hover { background: var(--film); color: var(--film-ink); }

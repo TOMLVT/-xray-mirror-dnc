@@ -4,7 +4,8 @@ import { type AtlasSession, packBits, parseSession, unpackBits } from "../data/s
 import { showInspector, updateActions } from "../ui/inspector";
 import { applyVisibility } from "../ui/layers";
 import { quizState, restoreQuiz } from "../ui/quiz";
-import { showTab, sideTab } from "../ui/sidebar";
+import { sideTab } from "../ui/sidebar";
+import { keepPage, viewLocked } from "../practice/controller";
 import { openNodes, reopenNodes, setTreeKind, treeKind } from "../ui/tree";
 import { planeKind, setPlane, updatePlane } from "../viewer/sections";
 import { paintMark, select } from "../viewer/selection";
@@ -27,28 +28,46 @@ export function readSession(): AtlasSession | null {
   return read(tabStore.get(key)) ?? read(store.get(key));
 }
 
+/** A session kept elsewhere, if it still fits the atlas that is loaded. */
+export const checkSession = (s: AtlasSession): AtlasSession | null =>
+  parseSession(JSON.stringify(s), sessionStamp(), state.atlas!.elements.length, state.atlas!.concepts.length);
+
 /** Save soon; many small changes (turning the body) become one write. */
 export function touchSession(): void {
   clearTimeout(sessionTimer);
   sessionTimer = window.setTimeout(saveSession, 400);
 }
 
+/** Save now: to the page of the open practice file, or as where exploring left off. */
 export function saveSession(): void {
   clearTimeout(sessionTimer);
+  const s = captureSession();
+  if (!s) return;
+  if (state.file) {
+    keepPage(s);
+    return;
+  }
+  const raw = JSON.stringify(s);
+  tabStore.set(SESSION_KEY + state.loaded!.source.id, raw);
+  store.set(SESSION_KEY + state.loaded!.source.id, raw);
+}
+
+/** The view as it stands; null while something other than the user decides what is shown. */
+export function captureSession(): AtlasSession | null {
   // A film moves the camera and hides layers for its own ends: keep what was saved before it.
-  if (!state.atlas || !state.loaded || state.mode === "film" || state.mode === "catalog") return;
+  if (!state.atlas || !state.loaded || viewLocked() || (state.mode !== "explore" && state.mode !== "quiz")) return null;
   // With the layers laid out the camera is theirs: keep the way of looking, and frame them anew.
   const { yaw, pitch, dist, target } = state.split.open ? { ...splitCamera, ...splitLook() } : state.renderer.goal;
   const scroll: Record<string, number> = { inspector: state.pendingScroll ?? $("#inspector").scrollTop };
   const tab = sideTab;
   // Only the open pane has a scroll position; hidden ones read as 0.
   scroll[tab] = $(`.pane[data-pane="${tab}"]`).scrollTop;
-  const s: AtlasSession = {
+  return {
     v: 1,
     stamp: sessionStamp(),
     sel: state.selection >= 0 ? state.atlas.concepts[state.selection].id : null,
     focused: state.focused,
-    cat: state.catOn,
+    cat: { ...state.catOn },
     hidden: packBits(state.userHidden),
     before: state.isolateSnap && { cat: state.isolateSnap.cat, hidden: packBits(state.isolateSnap.hidden) },
     isolated: state.isolateSnap && state.isolated >= 0 ? state.atlas.concepts[state.isolated].id : null,
@@ -63,9 +82,6 @@ export function saveSession(): void {
     mode: state.mode,
     quiz: state.mode === "quiz" ? quizState() : null,
   };
-  const raw = JSON.stringify(s);
-  tabStore.set(SESSION_KEY + state.loaded.source.id, raw);
-  store.set(SESSION_KEY + state.loaded.source.id, raw);
 }
 
 export function restoreSession(s: AtlasSession): void {
@@ -73,8 +89,6 @@ export function restoreSession(s: AtlasSession): void {
   // Switching atlas in the middle of a quiz stays in the quiz, starting over.
   const inQuiz = state.mode === "quiz";
   if (!inQuiz) {
-    // A page that is open stays, also when the other body is loaded from it.
-    if (!$("#sidebar").classList.contains("in-page")) showTab(s.tab);
     if (treeKind !== s.tree) setTreeKind(s.tree);
     const ci = s.sel ? a.findById(s.sel) : -1;
     if (ci >= 0) select(ci);

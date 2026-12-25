@@ -4,6 +4,7 @@ import { mirrorEntry } from "@/utils/mirrorLink";
 import { type AtlasSource, DEFAULT_SOURCE, fetchAtlas, type LoadedAtlas, sourceById } from "../data/loader";
 import { Atlas, elementColor, HIDDEN_BY_DEFAULT } from "../data/model";
 import type { AtlasKey } from "../i18n";
+import { fileFor, leaveFileFor, showFile } from "../practice/controller";
 import { showInspector } from "../ui/inspector";
 import { applyVisibility, buildLayers } from "../ui/layers";
 import { quizReset } from "../ui/quiz";
@@ -38,6 +39,7 @@ export function pickSource(): AtlasSource {
 
 export async function loadSource(source: AtlasSource): Promise<void> {
   saveSession(); // the atlas being left keeps its latest view
+  leaveFileFor(source.id);
   const token = ++loadToken;
   const title = tr(`src.${source.id}.title` as AtlasKey);
   updateSexSwitch(source.sex);
@@ -73,10 +75,12 @@ function useAtlas(data: LoadedAtlas): void {
   if (state.mode === "quiz") quizReset();
   const film = p.get("film") ?? (state.mode === "film" ? state.films.caseId : null);
   const inFilm = film !== null || state.mode === "film";
+  const file = fileFor(data.source.id); // the practice file waiting for this atlas
+  const atHome = state.mode === "home" && !file;
   // The catalogue does not depend on the atlas: it steps aside while the new one is put in place.
   const inCatalog = !inFilm && (state.mode === "catalog" || state.pendingCatalog !== null);
   const catalogAt = state.pendingCatalog;
-  if (state.mode === "film") setMode("explore");
+  if (state.mode === "film" || state.mode === "home") setMode("explore");
   else if (state.mode === "catalog") leaveCatalog(true);
   state.loaded = data;
   state.atlas = new Atlas(data.index);
@@ -113,7 +117,8 @@ function useAtlas(data: LoadedAtlas): void {
   // another structure opens that one instead.
   const last = readSession();
   const layers = p.get("layers");
-  if (last && (target < 0 || state.atlas.concepts[target].id === (last.layers != null ? last.isolated : last.sel))) restoreSession(last);
+  if (file) showFile(file);
+  else if (last && (target < 0 || state.atlas.concepts[target].id === (last.layers != null ? last.isolated : last.sel))) restoreSession(last);
   else if (target >= 0) select(target, { focus: true });
   else showInspector();
   if (layers && target >= 0 && !inFilm && state.mode === "explore" && !state.split.open) openSplit(target, Number(layers) - 1);
@@ -121,5 +126,6 @@ function useAtlas(data: LoadedAtlas): void {
   state.pendingCatalog = null;
   if (inFilm) openFilms(film);
   else if (inCatalog) openCatalog(catalogAt || null);
+  else if (atHome) setMode("home");
   writeHash();
 }

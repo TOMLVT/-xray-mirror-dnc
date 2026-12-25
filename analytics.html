@@ -13,6 +13,8 @@
 <script>
 try { document.documentElement.dataset.theme = localStorage.getItem("xr_theme") === "dark" ? "dark" : "light"; } catch (e) {}
 </script>
+<style>html[data-auth-pending] body { visibility: hidden; }</style>
+<script>document.documentElement.dataset.authPending = "1";</script>
 </head>
 <body class="analytics-page">
 <header class="an-top">
@@ -24,6 +26,7 @@ try { document.documentElement.dataset.theme = localStorage.getItem("xr_theme") 
     </div>
   </div>
   <div class="an-actions">
+    <div id="authUserSlot" class="auth-slot" data-auth-variant="header"></div>
     <a class="an-btn ghost" href="./index.html" data-i18n="an.back">← X-Ray Mirror</a>
     <div class="lang" role="group" aria-label="Language">
       <button type="button" data-lang="vi">VI</button>

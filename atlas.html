@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#eef2f6">
+<meta name="theme-color" content="#ffffff">
 <meta name="description" content="Anatomy, 3D human anatomy atlas: rotate the whole human body, peel it back layer by layer, click any structure to name it, cut CT-style sections and quiz yourself. Part of X-Ray Mirror.">
 <title>Anatomy · Atlas giải phẫu người 3D</title>
 <link rel="preload" href="./assets/fonts/MomoTrustSans.woff2" as="font" type="font/woff2" crossorigin>
@@ -15,21 +15,33 @@ try { var f = localStorage.getItem("xr_atlas_font"); if (f === "google" || f ===
 try { var t = localStorage.getItem("xr_atlas_theme"); document.documentElement.dataset.theme = t === "dark" || (t === "auto" && matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light"; } catch (e) {}
 try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null"); if (a) { var st = document.documentElement.style, d = document.documentElement.dataset.theme === "dark" ? a.dark : a.light; st.setProperty("--film", d.f); st.setProperty("--film-ink", d.i); st.setProperty("--film-strong", a.light.f); } } catch (e) {}
 </script>
+<style>html[data-auth-pending] body { visibility: hidden; }</style>
+<script>document.documentElement.dataset.authPending = "1";</script>
 </head>
 <body>
 <div id="app" data-left="closed" data-right="closed">
   <header class="topbar">
-    <button class="icon-btn square side-toggle" id="sideToggle" type="button" aria-controls="sidebar" aria-expanded="true">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/><path class="side-toggle-dir" d="M16.5 9.2L13.7 12l2.8 2.8"/></svg>
-    </button>
-    <a class="brand" href="./atlas.html" aria-label="Anatomy">
-      <img src="./assets/logo/dnc-logo.png" alt="" width="955" height="1024">
-    </a>
+    <div class="top-left">
+      <a class="brand" href="./atlas.html" data-i18n-title="practice.toList" aria-label="Files">
+        <img src="./assets/logo/dnc-logo.png" alt="" width="955" height="1024">
+      </a>
+      <button class="icon-btn only-narrow" id="btnPanels" type="button" aria-controls="sidebar" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+        <span data-i18n="tool.panels">Panels</span>
+      </button>
+      <div class="doc">
+        <div class="doc-line">
+          <span id="docName" class="doc-name"></span>
+          <button id="docMenu" class="mini-btn" type="button" aria-haspopup="menu" data-i18n-title="practice.fileMenu" aria-label="File menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>
+        </div>
+        <span id="docSub" class="doc-sub"></span>
+      </div>
+      <button class="icon-btn square side-toggle" id="sideToggle" type="button" aria-controls="sidebar" aria-expanded="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/><path class="side-toggle-dir" d="M16.5 9.2L13.7 12l2.8 2.8"/></svg>
+      </button>
+    </div>
 
-    <button class="icon-btn only-narrow" id="btnPanels" type="button" aria-controls="sidebar" aria-expanded="false">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
-      <span data-i18n="tool.panels">Panels</span>
-    </button>
+    <div id="homeHead" class="home-head"></div>
 
     <div class="search" role="search">
       <svg class="search-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
@@ -38,17 +50,24 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
     </div>
 
     <div class="tools">
+      <div id="authUserSlot" class="auth-slot" data-auth-variant="header"></div>
       <a class="icon-btn mirror-link" href="./index.html" hidden data-i18n-title="nav.mirrorTitle">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 10l4.55-2.27A1 1 0 0 1 21 8.6v6.78a1 1 0 0 1-1.45.9L15 14"/><rect x="3" y="6" width="12" height="12" rx="2"/></svg>
         <span data-i18n="nav.mirror">X-ray mirror</span>
       </a>
-      <button class="icon-btn square" id="themeToggle" type="button" aria-label="Switch theme">
-        <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
-        <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 14.2A8.4 8.4 0 0 1 9.8 3.8a8.4 8.4 0 1 0 10.4 10.4z"/></svg>
+      <div class="tool-group">
+        <button class="icon-btn square" id="themeToggle" type="button" aria-label="Switch theme">
+          <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 14.2A8.4 8.4 0 0 1 9.8 3.8a8.4 8.4 0 1 0 10.4 10.4z"/></svg>
+        </button>
+        <button id="btnSettings" class="icon-btn square" type="button" aria-haspopup="dialog" aria-controls="settingsDialog" data-i18n-title="set.open" aria-label="Settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+        </button>
+      </div>
+      <button id="btnPresent" class="icon-btn square" type="button" data-i18n-title="practice.present" aria-label="Present">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5l12 7.5-12 7.5z"/></svg>
       </button>
-      <button id="btnSettings" class="icon-btn square" type="button" aria-haspopup="dialog" aria-controls="settingsDialog" data-i18n-title="set.open" aria-label="Settings">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
-      </button>
+      <button id="btnShare" class="btn primary" type="button" aria-haspopup="menu"><span></span></button>
       <button class="icon-btn only-narrow" id="btnInfo" type="button" aria-controls="inspector" aria-expanded="false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>
         <span data-i18n="tool.info">Details</span>
@@ -58,38 +77,36 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
 
   <aside class="sidebar" id="sidebar">
     <nav class="side-menu" id="sideMenu">
+      <button class="side-item" data-tab="practice" type="button" aria-controls="sidePage">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5z"/><path d="M13.5 3v5.5H19"/></svg>
+        <span data-i18n="rail.practice">Practice</span>
+      </button>
       <button class="side-item" data-tab="layers" type="button" aria-controls="sidePage">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 12.2l9 5 9-5"/><path d="M3 16.4l9 5 9-5"/></svg>
-        <span data-i18n="tab.layers">Layers</span>
-        <svg class="side-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg>
+        <span data-i18n="rail.layers">Layers</span>
       </button>
       <button class="side-item" data-tab="tree" type="button" aria-controls="sidePage">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="5" rx="1.4"/><rect x="14" y="9.5" width="7" height="5" rx="1.4"/><rect x="14" y="16.5" width="7" height="5" rx="1.4"/><path d="M6.5 8v9.5a1.5 1.5 0 0 0 1.5 1.5h6M6.5 12H14"/></svg>
-        <span data-i18n="tab.tree">Structures</span>
-        <svg class="side-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg>
+        <span data-i18n="rail.tree">Structures</span>
       </button>
       <button class="side-item" data-tab="catalog" type="button" aria-controls="sidePage">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><path d="M17 13.2l3.5 1.9v3.9L17 20.9l-3.5-1.9v-3.9z"/></svg>
-        <span data-i18n="tab.catalog">Model library</span>
-        <svg class="side-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg>
+        <span data-i18n="rail.catalog">Model library</span>
       </button>
       <button class="side-item" data-tab="sections" type="button" aria-controls="sidePage">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10V6a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v4M6 14v4a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3v-4"/><path d="M2.5 12h19" stroke-dasharray="3 2.6"/></svg>
-        <span data-i18n="tab.sections">Sections</span>
-        <svg class="side-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg>
+        <span data-i18n="rail.sections">Sections</span>
       </button>
       <button class="side-item" data-tab="films" type="button" aria-controls="sidePage">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M10 9v6l5-3z"/></svg>
-        <span data-i18n="mode.film">Clinical films</span>
-        <svg class="side-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg>
+        <span data-i18n="rail.films">Clinical films</span>
       </button>
     </nav>
 
     <div class="side-page" id="sidePage" role="region" aria-labelledby="sideTitle">
-    <button id="sideBack" class="side-back" type="button" data-i18n-title="side.back">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5.5L8.5 12l6.5 6.5"/></svg>
-      <span id="sideTitle"></span>
-    </button>
+    <h2 id="sideTitle" class="side-title"></h2>
+
+    <section class="pane practice" id="practicePane" data-pane="practice" hidden></section>
 
     <section class="pane" data-pane="layers">
       <div class="view-modes" role="group" aria-labelledby="sexTitle">
@@ -161,9 +178,8 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
     </div>
   </aside>
   <script>
-  /* the sidebar as it was before a reload, set before first paint: folded or not, and the page that was open (main.ts takes over) */
+  /* the sidebar as it was before a reload, folded or not, set before first paint (main.ts takes over) */
   try { if (localStorage.getItem("xr_atlas_side_mini") === "1" && !matchMedia("(max-width: 900px)").matches) document.getElementById("app").classList.add("side-mini", "side-roomy"); } catch (e) {}
-  try { if (sessionStorage.getItem("xr_atlas_side_page")) document.getElementById("sidebar").classList.add("in-page"); } catch (e) {}
   </script>
 
   <main class="stage" id="stage">
@@ -172,6 +188,7 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
       <b class="om" data-edge="left"></b><b class="om" data-edge="right"></b><b class="om" data-edge="top"></b><b class="om" data-edge="bottom"></b>
     </div>
     <div id="pin" class="pin" hidden><span></span></div>
+    <div id="marks" class="marks"></div>
     <div id="hoverTip" class="hover-tip" hidden></div>
     <button id="splitHint" class="split-hint" type="button" hidden></button>
     <div id="loading" class="loading"><span id="loadingText">Loading atlas</span><div class="bar"><div id="loadingBar"></div></div></div>
@@ -193,6 +210,16 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
       </div>
       <button id="btnReset" class="nav-reset" type="button" data-i18n-title="tool.resetTitle" aria-label="Reset"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/></svg></button>
     </div>
+    <div id="fileTools" class="file-tools" role="toolbar"></div>
+    <div class="file-chip"><b id="chipName"></b><button id="chipShow" class="mini-btn" type="button" data-i18n-title="practice.showUi" aria-label="Show panels"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button></div>
+    <div id="presentBar" class="present-bar" role="toolbar" data-i18n-title="practice.present" aria-label="Present" hidden>
+      <button id="presentPrev" type="button" data-i18n-title="practice.prevPage" aria-label="Previous page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5.5L8.5 12l6.5 6.5"/></svg></button>
+      <span id="presentCount"></span>
+      <button id="presentNext" type="button" data-i18n-title="practice.nextPage" aria-label="Next page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
+      <b id="presentName"></b>
+      <button id="presentEnd" type="button" data-i18n-title="practice.endPresent" aria-label="End"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <section id="homeStage" class="home-stage" data-i18n-title="practice.title" aria-label="Practice files"></section>
     <section id="catalogStage" class="bp-stage" data-i18n-title="tab.catalog" aria-label="Model library" hidden></section>
     <div class="scrim" id="scrim" hidden></div>
   </main>
@@ -203,10 +230,12 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
     <nav class="tabs insp-tabs" role="tablist" aria-label="Mode">
       <button id="modeExplore" class="tab on" role="tab" aria-selected="true" type="button" data-i18n="mode.explore">Explore</button>
       <button id="modeQuiz" class="tab" role="tab" aria-selected="false" type="button" data-i18n="mode.quiz">Quiz</button>
-      <button id="modeFilm" class="tab" role="tab" aria-selected="false" type="button" data-i18n="mode.film" data-i18n-title="film.entryTitle">Clinical films</button>
+      <button id="modeFilm" class="tab" role="tab" aria-selected="false" type="button" data-i18n="mode.filmTab" data-i18n-title="film.entryTitle">Films</button>
+      <button id="zoomMenu" class="zoom-menu" type="button" aria-haspopup="menu" data-i18n-title="zoom.title" aria-label="Zoom"><span id="zoomValue">100%</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>
     </nav>
     <section id="film" class="film-panel" hidden></section>
     <section id="catalogDetail" class="bp-detail" hidden></section>
+    <div id="fileProps" class="file-props" hidden></div>
     <div id="inspectEmpty" class="empty">
       <div class="empty-hero">
         <p data-i18n="insp.emptyLead"></p>
@@ -477,6 +506,20 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
             <dt>+ −</dt><dd data-i18n="help.zoom">Zoom in or out</dd>
             <dt>1 2 3 4</dt><dd data-i18n="help.views">Front, back, left, right views</dd>
             <dt>Esc</dt><dd data-i18n="help.esc">Clear the selection</dd>
+            <dt>Shift 1</dt><dd data-i18n="nav3d.fit"></dd>
+            <dt>Shift 2</dt><dd data-i18n="zoom.selection"></dd>
+            <dt>Ctrl \</dt><dd data-i18n="practice.toggleUi"></dd>
+          </dl>
+        </div>
+        <div class="set-card block">
+          <b data-i18n="practice.title"></b>
+          <dl class="keys">
+            <dt>V · T · C</dt><dd data-i18n="help.tools"></dd>
+            <dt data-i18n="practice.space"></dt><dd data-i18n="help.hand"></dd>
+            <dt>Ctrl Z</dt><dd data-i18n="help.undo"></dd>
+            <dt>PgUp PgDn</dt><dd data-i18n="help.pages"></dd>
+            <dt>Enter · F2</dt><dd data-i18n="help.files"></dd>
+            <dt>Ctrl D · Del</dt><dd data-i18n="help.files2"></dd>
           </dl>
         </div>
       </section>

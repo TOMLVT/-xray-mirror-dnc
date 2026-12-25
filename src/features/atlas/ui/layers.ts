@@ -2,6 +2,8 @@
 
 import { $, $$, cssColor, el } from "../app/dom";
 import { catName, fmt, state, tr } from "../app/state";
+import { syncFileLayers } from "../practice/panel";
+import { syncToolbar } from "../practice/workspace";
 import { paintCatalogModel } from "../viewer/catalogMode";
 import { updateSlideRange } from "../viewer/stageNav";
 import { refreshEyes } from "./tree";
@@ -28,6 +30,8 @@ export function applyVisibility(): void {
   $("#btnShowHidden").hidden = !hidden;
   $(".pane-foot").hidden = !hidden && $("#mirrorToggleRow").hidden;
   refreshEyes();
+  syncFileLayers();
+  syncToolbar();
   for (const cb of $$<HTMLInputElement>("#layerList input")) cb.checked = state.catOn[cb.dataset.cat!] !== false;
 }
 

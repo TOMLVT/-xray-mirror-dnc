@@ -2,6 +2,7 @@
 
 import { el } from "../app/dom";
 import { state, tr } from "../app/state";
+import { labelMarks } from "../practice/marks";
 import { currentTheme } from "../ui/appearance";
 import { bothNames } from "../ui/names";
 import { shownEdges } from "./orientationMarks";
@@ -33,7 +34,7 @@ export function saveImage(): void {
   const px = out.width / Math.max(1, src.clientWidth);
   ctx.font = `600 ${Math.round(13 * px)}px ${face}`;
   ctx.lineWidth = px;
-  for (const m of state.split.marks()) {
+  for (const m of [...state.split.marks(), ...labelMarks()]) {
     ctx.fillStyle = ctx.strokeStyle = dark ? "#efe8da" : "#1d2733";
     if (m.line) {
       ctx.beginPath();
@@ -52,7 +53,7 @@ export function saveImage(): void {
       // The text breaks the line, as on screen.
       const w = ctx.measureText(m.text).width + 12 * px;
       ctx.save();
-      ctx.fillStyle = dark ? "#1e252e" : "#e7ecf1";
+      ctx.fillStyle = dark ? "#1e1e1e" : "#f5f5f5";
       ctx.fillRect(m.x * px - w / 2, (m.y - 9) * px, w, 18 * px);
       ctx.restore();
     }

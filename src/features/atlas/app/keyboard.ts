@@ -1,8 +1,9 @@
 /** Keyboard shortcuts. */
 
+import { practiceKey } from "../practice/workspace";
 import { quizNext } from "../ui/quiz";
 import { openSettings } from "../ui/settingsDialog";
-import { closeDrawers } from "../ui/sidebar";
+import { closeDrawers, isSideMini, toggleSideMini } from "../ui/sidebar";
 import { hideSelection, isolateSelection, restoreIsolation } from "../viewer/isolation";
 import { clearSelection, toggleFocus } from "../viewer/selection";
 import { closeSplit, splitBack, toggleSplit } from "../viewer/splitMode";
@@ -16,8 +17,16 @@ export function bindKeyboard(): void {
     const t = e.target as HTMLElement;
     if (t.matches?.("input, select, textarea") && (t as HTMLInputElement).type !== "radio" && (t as HTMLInputElement).type !== "checkbox") return;
     if (document.querySelector("dialog[open]")) return;
+    if (practiceKey(e)) {
+      e.preventDefault();
+      return;
+    }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key;
+    if (state.mode === "home") {
+      if (k === "?") openSettings("keys");
+      return;
+    }
     if (state.mode === "catalog") {
       if (state.catalog.key(e)) e.preventDefault();
       else if (k === "?") openSettings("keys");
@@ -31,6 +40,7 @@ export function bindKeyboard(): void {
     }
     if (k === "/") {
       e.preventDefault();
+      if (isSideMini()) toggleSideMini(); // the field is in the part that is folded away
       $("#search").focus();
     } else if (k === "?") openSettings("keys");
     else if (k === "Escape") {

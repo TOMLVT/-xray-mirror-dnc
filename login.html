@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="vi" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f8faff">
+<meta name="description" content="Đăng nhập X-Ray Mirror bằng tài khoản Google hoặc tài khoản khách.">
+<title>Đăng nhập · X-Ray Mirror</title>
+<link rel="icon" type="image/x-icon" href="./assets/logo/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="./assets/logo/dnc-favicon-32.png">
+<link rel="icon" type="image/png" sizes="64x64" href="./assets/logo/dnc-favicon.png">
+<link rel="apple-touch-icon" sizes="180x180" href="./assets/logo/dnc-logo-180.png">
+<style>
+  html, body { margin: 0; background: #f8faff; }
+  body { visibility: hidden; }
+  html[data-auth-ready] body { visibility: visible; }
+</style>
+</head>
+<body class="login-page">
+<div class="login-decor" aria-hidden="true">
+  <span class="login-blob login-blob-tr"></span>
+  <span class="login-blob login-blob-bl"></span>
+</div>
+
+<header class="login-top">
+  <div class="login-lang" role="group" aria-label="Language">
+    <button type="button" data-lang="vi">VI</button>
+    <button type="button" data-lang="en">EN</button>
+  </div>
+</header>
+
+<main class="login-shell">
+  <section class="login-card" aria-labelledby="loginHeading">
+    <div class="login-brand">
+      <img src="./assets/logo/dnc-logo.png" alt="DNC — Nam Can Tho University" width="955" height="1024">
+    </div>
+    <h1 id="loginHeading" data-i18n="loginTitle">Đăng nhập X-Ray Mirror</h1>
+    <p class="login-sub" id="loginSubtitle" data-i18n="loginSubtitle">Đăng nhập bằng tài khoản của bạn để tiếp tục sử dụng X-Ray Mirror.</p>
+
+    <!-- Google SSO + guest login -->
+    <div class="login-view" data-view="login">
+      <a id="googleLogin" class="login-btn login-btn-google" href="./login.html" role="button">
+        <span class="btn-icon" aria-hidden="true">
+          <svg viewBox="-3 0 262 262" xmlns="http://www.w3.org/2000/svg" width="22" height="22">
+            <path d="M255.878 133.451c0-10.734-.871-18.567-2.756-26.69H130.55v48.448h71.947c-1.45 12.04-9.283 30.172-26.69 42.356l-.244 1.622 38.755 30.023 2.685.268c24.659-22.774 38.875-56.282 38.875-96.027" fill="#4285F4"/>
+            <path d="M130.55 261.1c35.248 0 64.839-11.605 86.453-31.622l-41.196-31.913c-11.024 7.688-25.82 13.055-45.257 13.055-34.523 0-63.824-22.773-74.269-54.25l-1.531.13-40.298 31.187-.527 1.465C35.393 231.798 79.49 261.1 130.55 261.1" fill="#34A853"/>
+            <path d="M56.281 156.37c-2.756-8.123-4.351-16.827-4.351-25.82 0-8.994 1.595-17.697 4.206-25.82l-.073-1.73L15.26 71.312l-1.335.635C5.077 89.644 0 109.517 0 130.55s5.077 40.905 13.925 58.602l42.356-32.782" fill="#FBBC05"/>
+            <path d="M130.55 50.479c24.514 0 41.05 10.589 50.479 19.438l36.844-35.974C195.245 12.91 165.798 0 130.55 0 79.49 0 35.393 29.301 13.925 71.947l42.211 32.783c10.59-31.477 39.891-54.251 74.414-54.251" fill="#EB4335"/>
+          </svg>
+        </span>
+        <span id="googleLabel" data-i18n="loginWithGoogle">Đăng nhập với Google</span>
+      </a>
+
+      <button id="guestToggle" class="login-btn" type="button" aria-expanded="false" aria-controls="guestLoginPanel">
+        <span class="btn-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"/>
+            <circle cx="12" cy="9.2" r="3.1"/>
+            <path d="M6.4 18.2c1.1-2.3 3.1-3.5 5.6-3.5s4.5 1.2 5.6 3.5"/>
+          </svg>
+        </span>
+        <span data-i18n="loginWithGuest">Đăng nhập với khách</span>
+      </button>
+
+      <div id="guestLoginPanel" class="guest-panel" hidden>
+        <div class="guest-inner">
+          <p class="guest-note">
+            <span data-i18n="guestPrompt">Vui lòng</span>
+            <button type="button" id="registerLink" class="login-link inline-link" data-i18n="registerLink">đăng ký</button>
+            <span data-i18n="guestPromptSuffix">để tạo tài khoản khách mới, hoặc đăng nhập bằng thông tin của bạn.</span>
+          </p>
+
+          <label class="field" for="guestEmail">
+            <span data-i18n="guestEmailLabel">Email khách / tên đăng nhập</span>
+            <input id="guestEmail" type="email" inputmode="email" autocomplete="email" placeholder="Email khách hoặc tên đăng nhập" data-i18n-ph="guestEmailPlaceholder">
+          </label>
+          <span class="field-error" id="guestEmailError" hidden></span>
+
+          <label class="field" for="guestPassword">
+            <span data-i18n="guestPasswordLabel">Mật khẩu khách</span>
+            <span class="password-wrap">
+              <input id="guestPassword" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu khách" data-i18n-ph="guestPasswordPlaceholder">
+              <button type="button" id="togglePassword" class="password-toggle" aria-label="Hiện mật khẩu" aria-pressed="false">
+                <svg class="eye-on" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.6"/></svg>
+                <svg class="eye-off" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M10.6 6.2A9.8 9.8 0 0 1 12 6c6 0 9.5 6 9.5 6a17.6 17.6 0 0 1-3 3.7M6.7 7.4A17 17 0 0 0 2.5 12s3.5 6 9.5 6c1.3 0 2.5-.3 3.6-.7"/></svg>
+              </button>
+            </span>
+          </label>
+          <span class="field-error" id="guestPasswordError" hidden></span>
+
+          <div id="guestTurnstile" class="turnstile-slot"></div>
+          <span class="field-error turnstile-error" id="guestTurnstileError" hidden></span>
+
+          <div class="guest-actions">
+            <button id="guestSubmit" class="login-submit" type="button">
+              <span id="guestSubmitLabel" data-i18n="loginButton">Đăng nhập</span>
+            </button>
+            <button id="forgotLink" type="button" class="login-link" data-i18n="forgotPassword">Quên mật khẩu?</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Forgot password -->
+    <div class="login-view" data-view="forgot" hidden>
+      <label class="field" for="forgotEmail">
+        <span data-i18n="emailLabel">Email</span>
+        <input id="forgotEmail" type="email" inputmode="email" autocomplete="email" placeholder="Nhập email" data-i18n-ph="emailPlaceholder">
+      </label>
+      <span class="field-error" id="forgotEmailError" hidden></span>
+      <div id="forgotTurnstile" class="turnstile-slot"></div>
+      <span class="field-error turnstile-error" id="forgotTurnstileError" hidden></span>
+      <button id="forgotSubmit" class="login-submit login-submit-wide" type="button">
+        <span id="forgotSubmitLabel" data-i18n="sendResetLinkButton">Gửi liên kết đặt lại</span>
+      </button>
+      <button id="forgotBack" type="button" class="login-link login-back" data-i18n="backToLogin">Quay lại đăng nhập</button>
+    </div>
+
+    <!-- Guest registration -->
+    <div class="login-view" data-view="register" hidden>
+      <div class="field-row">
+        <label class="field" for="regFirstName">
+          <span data-i18n="firstName">Họ</span>
+          <input id="regFirstName" type="text" autocomplete="family-name" placeholder="Nhập họ của bạn" data-i18n-ph="firstNamePlaceholder">
+        </label>
+        <label class="field" for="regLastName">
+          <span data-i18n="lastName">Tên</span>
+          <input id="regLastName" type="text" autocomplete="given-name" placeholder="Nhập tên của bạn" data-i18n-ph="lastNamePlaceholder">
+        </label>
+      </div>
+      <span class="field-error" id="regNameError" hidden></span>
+
+      <label class="field" for="regEmail">
+        <span data-i18n="emailLabel">Email</span>
+        <input id="regEmail" type="email" inputmode="email" autocomplete="email" placeholder="Nhập email" data-i18n-ph="emailPlaceholder">
+      </label>
+      <span class="field-error" id="regEmailError" hidden></span>
+
+      <label class="field" for="regCountry">
+        <span data-i18n="country">Quốc gia</span>
+        <select id="regCountry"></select>
+      </label>
+      <span class="field-error" id="regCountryError" hidden></span>
+
+      <div id="regTurnstile" class="turnstile-slot"></div>
+      <span class="field-error turnstile-error" id="regTurnstileError" hidden></span>
+
+      <button id="regSubmit" class="login-submit login-submit-wide" type="button">
+        <span id="regSubmitLabel" data-i18n="registerButton">Đăng ký</span>
+      </button>
+      <button id="regBack" type="button" class="login-link login-back" data-i18n="backToLogin">Quay lại đăng nhập</button>
+    </div>
+
+    <div class="login-badge">
+      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" aria-hidden="true">
+        <path d="M12 3 5 6v5c0 4.6 3 8.6 7 10 4-1.4 7-5.4 7-10V6l-7-3Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+        <path d="m9.2 12 1.8 1.8 3.8-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span data-i18n="ssoProtectedSession">Phiên đăng nhập được bảo vệ bởi SSO</span>
+    </div>
+  </section>
+
+  <footer class="login-footer">
+    <span>© <span id="loginYear"></span> <span data-i18n="universityName">Trường Đại học Nam Cần Thơ</span></span>
+    <span class="login-footer-dot" aria-hidden="true">•</span>
+    <span>X-Ray Mirror</span>
+    <span class="login-footer-dot" aria-hidden="true">•</span>
+    <span class="login-footer-shield">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" aria-hidden="true">
+        <path d="M12 3 5 6v5c0 4.6 3 8.6 7 10 4-1.4 7-5.4 7-10V6l-7-3Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+        <path d="m9.2 12 1.8 1.8 3.8-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span data-i18n="privacyPolicy">Chính sách quyền riêng tư</span>
+    </span>
+  </footer>
+</main>
+
+<div id="loginToast" class="login-toast" role="status" aria-live="polite" hidden>
+  <span id="loginToastText"></span>
+  <button id="loginToastClose" class="login-toast-close" type="button" aria-label="Đóng">×</button>
+</div>
+
+<div id="loginBusy" class="login-busy" hidden>
+  <span class="spinner" aria-hidden="true"></span>
+  <span id="loginBusyText" data-i18n="loadingSession">Đang kiểm tra phiên đăng nhập…</span>
+</div>
+
+<script type="module" src="/src/features/auth/loginPage.ts"></script>
+</body>
+</html>

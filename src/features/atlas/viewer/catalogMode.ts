@@ -32,7 +32,7 @@ export function openCatalog(address: string | null = null): void {
     return;
   }
   if (state.mode !== "catalog") {
-    if (state.mode === "film") setMode("explore");
+    if (state.mode === "film" || state.mode === "home") setMode("explore");
     saveSession();
     if (state.mode === "quiz") quizXray(false);
     state.split.close(false);
@@ -40,8 +40,7 @@ export function openCatalog(address: string | null = null): void {
     beforeCatalog = { selection: state.mode === "explore" ? state.selection : -1, camera: { yaw, pitch, dist, target } };
     setMode("catalog");
   }
-  if (sideTab !== "catalog" || !$("#sidebar").classList.contains("in-page")) {
-    $("#sidebar").classList.add("in-page");
+  if (sideTab !== "catalog") {
     showTab("catalog");
     tabStore.set(PAGE_KEY, "catalog");
   }
@@ -53,9 +52,10 @@ export function leaveCatalog(resume = false): void {
   state.mode = "explore";
   state.catalog.close(resume);
   delete $("#app").dataset.catalog;
-  if (sideTab === "catalog") {
-    $("#sidebar").classList.remove("in-page");
-    tabStore.set(PAGE_KEY, "");
+  if (sideTab === "catalog" && !resume) {
+    const tab = state.file ? "practice" : "layers";
+    showTab(tab);
+    tabStore.set(PAGE_KEY, tab);
   }
   $("#hoverTip").hidden = true;
   state.renderer.selected.fill(0);

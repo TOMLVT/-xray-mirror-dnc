@@ -1,9 +1,12 @@
-/** The sidebar: a list of tools, each sliding its page in; drawers on narrow screens. */
+/** The sidebar: a rail of icons, and beside it the page of the one chosen; a drawer on narrow screens. */
 
 import { $, $$ } from "../app/dom";
 import { openFilms, setMode } from "../app/modes";
-import { state, tr } from "../app/state";
+import { isNarrow, state, tr } from "../app/state";
 import { MINI_KEY, PAGE_KEY, store, tabStore } from "../app/storage";
+import type { AtlasKey } from "../i18n";
+import { goHome } from "../practice/controller";
+import { renderPracticePane } from "../practice/panel";
 import { openCatalog } from "../viewer/catalogMode";
 import { revealInTree } from "./tree";
 
@@ -34,13 +37,22 @@ export function showTab(tab: string): void {
   if (!sideItem(tab)) return;
   sideTab = tab;
   for (const p of $$(".pane")) p.hidden = p.dataset.pane !== tab;
+  for (const b of $$(".side-item")) {
+    b.classList.toggle("on", b.dataset.tab === tab);
+    if (b.dataset.tab === tab) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  }
+  $("#sidebar").dataset.page = tab;
   nameSidePage();
+  if (tab === "practice") renderPracticePane();
   if (tab === "tree" && state.selection >= 0) revealInTree(state.selection);
 }
 
+const TITLES: Record<string, AtlasKey> = { practice: "practice.title", layers: "tab.layers", tree: "tab.tree", catalog: "tab.catalog", sections: "tab.sections", films: "mode.film" };
+
 /** The page's title, and the film list, which is written in the current language. */
 export function nameSidePage(): void {
-  $("#sideTitle").textContent = sideItem(sideTab)!.textContent!.trim();
+  $("#sideTitle").textContent = tr(TITLES[sideTab]);
   if (sideTab === "films") {
     state.films.renderMenu($("#filmMenu"), (id) => openFilms(id));
   }
@@ -48,6 +60,7 @@ export function nameSidePage(): void {
 
 /** The sidebar is folded down to its icons (never in the drawer of a narrow screen). */
 let sideMini = false;
+export const isSideMini = (): boolean => sideMini;
 /** Counts the moves, so one that was overtaken by the next does not settle the layout. */
 let sideMove = 0;
 
@@ -56,8 +69,7 @@ export function nameSideToggle(): void {
   btn.title = tr(sideMini ? "side.expand" : "side.collapse");
   btn.setAttribute("aria-label", btn.title);
   btn.setAttribute("aria-expanded", String(!sideMini));
-  // With only the icons left, their names come up on hover.
-  for (const b of $$(".side-item")) b.title = sideMini ? b.textContent!.trim() : "";
+  for (const b of $$(".side-item")) b.title = tr(TITLES[b.dataset.tab!]);
 }
 
 /**
@@ -97,19 +109,21 @@ export function toggleSideMini(): void {
   store.set(MINI_KEY, sideMini ? "1" : "");
 }
 
-export function openSidePage(tab: string): void {
-  if (state.mode === "catalog" && tab !== "catalog") setMode("explore");
-  $("#sidebar").classList.add("in-page");
-  showTab(tab);
-  tabStore.set(PAGE_KEY, tab);
-  if (sideMini) toggleSideMini();
-  $("#sideBack").focus({ preventScroll: true });
+/** Show the page of a tool; `focus` moves the keyboard there too. */
+export function openSidePage(tab: string, focus = true): void {
+  if (tab === "practice" && !state.file) {
+    goHome();
+    return;
+  }
+  if ((state.mode === "catalog" && tab !== "catalog") || state.mode === "film" || state.mode === "home") setMode("explore");
+  showSidePage(tab);
+  if (focus) sideItem(tab)!.focus({ preventScroll: true });
   if (tab === "catalog") openCatalog();
 }
 
-export function closeSidePage(): void {
-  if (state.mode === "catalog") setMode("explore");
-  $("#sidebar").classList.remove("in-page");
-  tabStore.set(PAGE_KEY, "");
-  sideItem(sideTab)!.focus({ preventScroll: true });
+/** The page itself, unfolding the sidebar for it. */
+export function showSidePage(tab: string): void {
+  showTab(tab);
+  tabStore.set(PAGE_KEY, tab);
+  if (sideMini && !isNarrow()) toggleSideMini();
 }

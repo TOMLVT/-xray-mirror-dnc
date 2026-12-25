@@ -3,6 +3,7 @@
 import { $, $$ } from "../app/dom";
 import { state, tr } from "../app/state";
 import { sectionPlane } from "../data/model";
+import { syncProps } from "../practice/props";
 
 export type PlaneKind = "none" | "axial" | "coronal" | "sagittal";
 export const planeKind = (): PlaneKind => ($$<HTMLInputElement>('input[name="plane"]').find((r) => r.checked)?.value as PlaneKind) ?? "none";
@@ -57,6 +58,7 @@ export function updatePlane(): void {
   if (kind === "none" || !state.atlas) {
     state.renderer.clip.on = false;
     val.textContent = "";
+    syncProps();
     state.renderer.requestRender();
     return;
   }
@@ -68,5 +70,6 @@ export function updatePlane(): void {
   const axis = { axial: 1, coronal: 2, sagittal: 0 }[kind];
   const pos = b[axis] + (b[axis + 3] - b[axis]) * t;
   val.textContent = `${(pos * 100).toFixed(1)} cm`;
+  syncProps();
   state.renderer.requestRender();
 }

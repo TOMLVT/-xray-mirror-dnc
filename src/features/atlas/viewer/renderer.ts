@@ -286,6 +286,11 @@ export class AtlasRenderer {
     requestAnimationFrame(loop);
   }
 
+  /** The colour behind the model: the page's, or near black as on a film. */
+  get ground(): Rgb {
+    return this.style === "film" ? [0.012, 0.02, 0.035] : this.background;
+  }
+
   get count(): number {
     return this.n;
   }
@@ -459,6 +464,20 @@ export class AtlasRenderer {
     this.animateTo({ ...to, yaw, pitch: 0.02, target: [...to.target] });
   }
 
+  /** How far off a box standing upright fills the height and width of the view, seen from a side. */
+  fitDistance(b: number[], yaw: number): number {
+    const aspect = Math.max(0.3, this.canvas.clientWidth / Math.max(1, this.canvas.clientHeight));
+    const hx = (b[3] - b[0]) / 2;
+    const hy = Math.max(0.01, (b[4] - b[1]) / 2);
+    const hz = (b[5] - b[2]) / 2;
+    const sy = Math.abs(Math.sin(yaw));
+    const cy = Math.abs(Math.cos(yaw));
+    const width = cy * hx + sy * hz; // half-width across the view
+    const depth = sy * hx + cy * hz; // half-depth along it: the near face sits this much closer
+    const tanV = Math.tan(this.camera.fov / 2);
+    return Math.max(hy / tanV, width / (tanV * aspect)) * 1.01 + depth;
+  }
+
   /** Orbit-camera goal so the box fills the view. */
   /**
    * Move the camera to show box b. By default the box's bounding sphere fits, so nothing leaves the
@@ -471,18 +490,7 @@ export class AtlasRenderer {
     const r = Math.max(0.01, Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2);
     const aspect = Math.max(0.3, this.canvas.clientWidth / Math.max(1, this.canvas.clientHeight));
     const fit = Math.min(this.camera.fov, 2 * Math.atan(Math.tan(this.camera.fov / 2) * aspect));
-    let dist = (r / Math.sin(fit / 2)) * 1.02;
-    if (tight) {
-      const hx = (b[3] - b[0]) / 2;
-      const hy = Math.max(0.01, (b[4] - b[1]) / 2);
-      const hz = (b[5] - b[2]) / 2;
-      const sy = Math.abs(Math.sin(this.camera.yaw));
-      const cy = Math.abs(Math.cos(this.camera.yaw));
-      const width = cy * hx + sy * hz; // half-width across the view
-      const depth = sy * hx + cy * hz; // half-depth along it: the near face sits this much closer
-      const tanV = Math.tan(this.camera.fov / 2);
-      dist = Math.max(hy / tanV, width / (tanV * aspect)) * 1.01 + depth;
-    }
+    const dist = tight ? this.fitDistance(b, this.camera.yaw) : (r / Math.sin(fit / 2)) * 1.02;
     const goal: Camera = { ...this.camera, dist, target: c };
     if (animate) this.animateTo(goal);
     else {
@@ -612,7 +620,7 @@ export class AtlasRenderer {
     this.resize();
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-    const bg = this.style === "film" ? [0.012, 0.02, 0.035] : this.background;
+    const bg = this.ground;
     gl.clearColor(bg[0], bg[1], bg[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     if (!this.n || !this.vao) return;
@@ -835,6 +843,27 @@ export class AtlasRenderer {
     gl.bindVertexArray(null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     return px;
+  }
+
+  /** Where the viewer stands, in metres. */
+  get viewer(): [number, number, number] {
+    return this.eye();
+  }
+
+  /** The line of sight through a place on the page (client coordinates). */
+  ray(clientX: number, clientY: number): { from: [number, number, number]; dir: [number, number, number] } {
+    const from = this.eye();
+    const r = this.canvas.getBoundingClientRect();
+    const tan = Math.tan(this.camera.fov / 2);
+    const x = (((clientX - r.left) / r.width) * 2 - 1) * tan * (this.canvas.width / Math.max(1, this.canvas.height));
+    const y = (1 - ((clientY - r.top) / r.height) * 2) * tan;
+    const { yaw, pitch } = this.camera;
+    const f = [-Math.cos(pitch) * Math.sin(yaw), -Math.sin(pitch), -Math.cos(pitch) * Math.cos(yaw)];
+    const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
+    const up = [-Math.sin(pitch) * Math.sin(yaw), Math.cos(pitch), -Math.sin(pitch) * Math.cos(yaw)];
+    const d = [0, 1, 2].map((a) => f[a] + right[a] * x + up[a] * y);
+    const k = 1 / Math.hypot(d[0], d[1], d[2]);
+    return { from, dir: [d[0] * k, d[1] * k, d[2] * k] };
   }
 
   /** World point -> CSS pixel position inside the canvas, or null when behind the camera. */

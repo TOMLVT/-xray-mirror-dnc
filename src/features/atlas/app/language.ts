@@ -3,6 +3,11 @@
 import { loadSettings, saveSettings } from "@/services/settings";
 import type { Locale } from "@/types/common.types";
 import { hasKey } from "../i18n";
+import { renderHome } from "../practice/home";
+import { renderMarks } from "../practice/marks";
+import { nameDocument, renderPracticePane } from "../practice/panel";
+import { syncProps } from "../practice/props";
+import { renderToolbar } from "../practice/workspace";
 import { applyThemeLabel } from "../ui/appearance";
 import { showInspector } from "../ui/inspector";
 import { applyVisibility, buildLayers } from "../ui/layers";
@@ -46,6 +51,12 @@ export function applyI18n(): void {
   if (state.films) {
     nameSidePage();
     nameSideToggle();
+    nameDocument();
+    renderToolbar();
+    renderPracticePane();
+    renderMarks();
+    syncProps();
+    renderHome();
   }
 }
 

@@ -47,7 +47,8 @@ export function showInspector(): void {
   $("#catalogDetail").hidden = !catalogOn;
   $("#film").hidden = !filmOn;
   const has = Boolean(state.atlas) && state.mode === "explore" && state.selection >= 0;
-  $("#inspectEmpty").hidden = quizOn || filmOn || catalogOn || has;
+  $("#inspectEmpty").hidden = quizOn || filmOn || catalogOn || has || state.file !== null;
+  $("#fileProps").hidden = state.mode !== "explore" || has || state.file === null;
   if (!has) $("#inspector").scrollTop = 0;
   $("#tag").hidden = !has;
   $("#wiki").hidden = !has;

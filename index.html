@@ -13,6 +13,8 @@
 <script>
 try { document.documentElement.dataset.theme = localStorage.getItem("xr_theme") === "dark" ? "dark" : "light"; } catch (e) {}
 </script>
+<style>html[data-auth-pending] body { visibility: hidden; }</style>
+<script>document.documentElement.dataset.authPending = "1";</script>
 </head>
 <body>
 <div class="wrap">
@@ -88,6 +90,8 @@ try { document.documentElement.dataset.theme = localStorage.getItem("xr_theme") 
         </button>
       </div>
     </header>
+
+    <div id="authUserSlot" class="auth-slot" data-auth-variant="sidebar"></div>
 
     <div class="panel status-panel">
       <span class="dot" id="statusDot" aria-hidden="true"></span>

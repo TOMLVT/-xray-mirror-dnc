@@ -1,6 +1,8 @@
 /** X-ray and film looks, and resetting the view. */
 
 import { $ } from "../app/dom";
+import { syncProps } from "../practice/props";
+import { syncToolbar } from "../practice/workspace";
 import { state } from "../app/state";
 import { store, VIEW_KEY } from "../app/storage";
 import { HIDDEN_BY_DEFAULT } from "../data/model";
@@ -49,6 +51,7 @@ export function setXray(on: boolean): void {
 }
 
 function saveView(): void {
+  if (state.file) return; // a page of a file has a look of its own
   store.set(VIEW_KEY, JSON.stringify({ xray: quiz.userXray, film: state.renderer.style === "film" }));
 }
 
@@ -80,4 +83,6 @@ export function updateModeSwitches(): void {
   for (const [id, on] of [["#btnBasic", !xray && !film], ["#btnXray", xray], ["#btnFilm", film]] as const) {
     $(id).setAttribute("aria-checked", on ? "true" : "false");
   }
+  syncToolbar();
+  syncProps();
 }

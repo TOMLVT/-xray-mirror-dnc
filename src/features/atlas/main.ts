@@ -6,11 +6,14 @@
 // app/ holds the page's state and life cycle, ui/ the panels, viewer/ the 3D view.
 
 // Later style sheets override earlier ones: keep this order.
+import { markAuthReady, requireAuth } from "@/features/auth/client";
+import { mountAuthUserSlot } from "@/features/auth/ui";
 import "./atlas.css";
 import "./film/film.css";
 import "./catalog/catalog.css";
 import "./split/split.css";
 import "./imageViewer/imageViewer.css";
+import "./practice/practice.css";
 import { hashParams, writeHash } from "./app/address";
 import { bindUI } from "./app/bindings";
 import { $, $$ } from "./app/dom";
@@ -25,6 +28,11 @@ import { sourceById } from "./data/loader";
 import { FilmPlayer } from "./film/player";
 import { ImageViewer } from "./imageViewer/imageViewer";
 import { type Arrangement, SplitView } from "./split/view";
+import { changedOutside, pendingFromAddress } from "./practice/controller";
+import { openHomeSection } from "./practice/home";
+import { placeMarks } from "./practice/marks";
+import { practiceStore } from "./practice/store";
+import { toast } from "./ui/toast";
 import { applyTheme, currentTheme, darkQuery, resolveTheme, themePref } from "./ui/appearance";
 import { positionPin, updateActions } from "./ui/inspector";
 import { applyVisibility } from "./ui/layers";
@@ -40,6 +48,7 @@ import { renderSplitCard, toggleSplit, updateSplitHint } from "./viewer/splitMod
 import { bindStage } from "./viewer/stageInput";
 import { bindStageNav, syncStageNav } from "./viewer/stageNav";
 import { loadView, setFilm, setXray, updateModeSwitches } from "./viewer/viewStyle";
+import { syncZoom } from "./viewer/zoom";
 
 function boot(): void {
   applyI18n();
@@ -96,6 +105,8 @@ function boot(): void {
     positionPin();
     syncOrientation();
     syncStageNav();
+    syncZoom();
+    placeMarks();
     if (state.mode === "film") state.films.overlay();
     state.split.draw();
     touchSession(); // whatever changes the picture is part of the view
@@ -152,9 +163,9 @@ function boot(): void {
   bindStage();
   bindUI();
   const page = tabStore.get(PAGE_KEY) ?? "";
-  $("#sidebar").classList.toggle("in-page", Boolean(sideItem(page)));
-  showTab(sideItem(page) ? page : sideTab);
+  showTab(sideItem(page) && page !== "practice" ? page : sideTab);
   const linked = hashParams();
+  const file = pendingFromAddress();
   if (linked.has("catalog")) state.pendingCatalog = linked.get("catalog");
   else if (page === "catalog" && !linked.has("s") && !linked.has("film")) state.pendingCatalog = "";
   nameSideToggle();
@@ -170,7 +181,10 @@ function boot(): void {
       if (ci >= 0) select(ci, { focus: true });
     });
   }
-  void loadSource(pickSource());
+  const plain = !linked.has("s") && !linked.has("q") && !linked.has("film") && !linked.has("catalog");
+  if (!file && plain && (linked.has("files") || linked.has("file") || page === "practice")) openHomeSection(linked.get("files"));
+  practiceStore.listen(changedOutside, () => toast(tr("practice.notKept")));
+  void loadSource(sourceById(file?.source) ?? pickSource());
   (window as unknown as { __atlasDebug: unknown }).__atlasDebug = {
     get atlas() {
       return state.atlas;
@@ -182,4 +196,13 @@ function boot(): void {
   };
 }
 
-boot();
+async function start(): Promise<void> {
+  const user = await requireAuth();
+  if (!user) return;
+  await practiceStore.load(user.id);
+  markAuthReady();
+  mountAuthUserSlot(user);
+  boot();
+}
+
+void start();

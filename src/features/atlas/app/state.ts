@@ -11,8 +11,9 @@ import type { ImageViewer } from "../imageViewer/imageViewer";
 import type { SplitView } from "../split/view";
 import type { AtlasRenderer } from "../viewer/renderer";
 import { storage } from "./storage";
+import type { PracticeFile } from "../practice/model";
 
-export type Mode = "explore" | "quiz" | "film" | "catalog";
+export type Mode = "explore" | "quiz" | "film" | "catalog" | "home";
 
 interface AtlasState {
   settings: Settings;
@@ -26,6 +27,9 @@ interface AtlasState {
   catalog: CatalogView;
   /** Full-screen picture viewer, made when the first picture is opened. */
   viewer: ImageViewer | null;
+
+  /** The practice file being worked on; null while exploring freely. */
+  file: PracticeFile | null;
 
   atlas: Atlas | null;
   loaded: LoadedAtlas | null;
@@ -54,6 +58,7 @@ const initial: Omit<AtlasState, "renderer" | "split" | "films" | "catalog"> = {
   locale: storage?.getItem(STORAGE_KEY) ? settings.locale : "vi",
   mode: "explore",
   viewer: null,
+  file: null,
   atlas: null,
   loaded: null,
   catOn: {},

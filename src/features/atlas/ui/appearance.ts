@@ -33,9 +33,9 @@ export function applyThemeLabel(): void {
 
 export function applyTheme(theme: "light" | "dark"): void {
   document.documentElement.dataset.theme = theme;
-  document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!.content = theme === "dark" ? "#1e252e" : "#eef2f6";
+  document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!.content = theme === "dark" ? "#2c2c2c" : "#ffffff";
   if (state.renderer) {
-    state.renderer.background = theme === "dark" ? [0.118, 0.145, 0.18] : [0.905, 0.925, 0.945];
+    state.renderer.background = theme === "dark" ? [0.1176, 0.1176, 0.1176] : [0.9608, 0.9608, 0.9608]; // --stage
     state.renderer.requestRender();
   }
   state.split?.repaint();
@@ -80,7 +80,7 @@ const ACCENTS: { id: string; light: string; dark: string }[] = [
   { id: "cyan", light: "#0A84C6", dark: "#64D2FF" },
   { id: "graphite", light: "#5E6B7A", dark: "#98A2AE" },
 ];
-const DEFAULT_ACCENT = "cyan";
+const DEFAULT_ACCENT = "blue";
 
 function accentPref(): string {
   const v = store.get(ACCENT_KEY);

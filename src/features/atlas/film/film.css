@@ -1,11 +1,11 @@
 /* Clinical films: overlay on the 3D view and lesson panel. The overlay is always
    dark, like the film look underneath it; the panel follows the app's theme. */
 
-/* The picture gets the sidebar's room while the films are open. */
-#app[data-film] { grid-template-columns: 0 minmax(0, 1fr) var(--insp-w, 400px); }
-#app[data-film] .sidebar, #app[data-film] .side-resizer, #app[data-film] .stage-nav, #app[data-film] #btnPanels, #app[data-film] #btnInfo { display: none; }
-#app[data-film] .side-toggle { display: none; }
-@media (min-width: 901px) { #app[data-film] .search { margin-left: 0; } }
+/* The picture gets the room of the sidebar's page while the films are open; the rail of icons leads back out. */
+#app[data-film] { --side-col: var(--side-mini); grid-template-columns: var(--side-col) minmax(0, 1fr) var(--insp-w, 400px); }
+#app[data-film] .sidebar, #app[data-film] .top-left { width: var(--side-mini); }
+#app[data-film] .side-resizer, #app[data-film] .stage-nav, #app[data-film] #btnPanels, #app[data-film] #btnInfo { display: none; }
+@media (max-width: 900px) { #app[data-film] .sidebar { display: none; } #app[data-film] .top-left { width: auto; } }
 
 .film-hud { position: absolute; inset: 0; z-index: 3; pointer-events: none; color: #eef3f8; --bad: #ff8d7a; --ok: #7fe0a0; --hint: #ffd95c; }
 .film-hud::after { content: ""; position: absolute; inset: 0; pointer-events: none; border: 3px solid transparent; transition: border-color 0.2s; }

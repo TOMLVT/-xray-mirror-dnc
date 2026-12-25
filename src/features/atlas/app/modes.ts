@@ -1,8 +1,11 @@
 /** Switching between Explore, Quiz, Clinical films and the model library. */
 
+import { nameDocument } from "../practice/panel";
+import { renderHome } from "../practice/home";
+import { setTool } from "../practice/tools";
 import { showInspector } from "../ui/inspector";
 import { quiz, quizReset, quizXray } from "../ui/quiz";
-import { closeDrawers, openDrawer } from "../ui/sidebar";
+import { closeDrawers, openDrawer, showTab, sideTab } from "../ui/sidebar";
 import { markTree } from "../ui/tree";
 import { leaveCatalog } from "../viewer/catalogMode";
 import { paintMark } from "../viewer/selection";
@@ -12,13 +15,20 @@ import { $ } from "./dom";
 import { saveSession } from "./sessionStore";
 import { isNarrow, type Mode, state } from "./state";
 
+/** The page of the sidebar to go back to after the films. */
+let tabBefore = "layers";
+
 export function setMode(m: Mode): void {
   if (state.mode === "film" && m !== "film") {
     state.films.close();
     delete $("#app").dataset.film;
+    if (sideTab === "films" && m !== "home") showTab(tabBefore);
   }
+  if (state.mode === "home" && m !== "home") delete $("#app").dataset.home;
   if (state.mode === "catalog" && m !== "catalog") leaveCatalog();
-  if (m !== "explore") state.split.close(false);
+  // The list of files only lies over the model; the other pages use it.
+  if (m !== "explore" && m !== "home") state.split.close(false);
+  if (m !== "explore") setTool("select");
   state.mode = m;
   for (const [id, own] of [["#modeExplore", "explore"], ["#modeQuiz", "quiz"], ["#modeFilm", "film"]] as const) {
     $(id).classList.toggle("on", m === own);
@@ -36,16 +46,23 @@ export function setMode(m: Mode): void {
     markTree();
     closeDrawers();
     $("#app").dataset.film = "";
+    tabBefore = sideTab;
+    showTab("films");
   } else if (m === "catalog") {
     state.selection = -1;
     state.renderer.selected.fill(0);
     markTree();
     closeDrawers();
+  } else if (m === "home") {
+    closeDrawers();
+    $("#app").dataset.home = "";
+    renderHome();
   } else {
     paintMark();
     setXray(quiz.userXray);
   }
   showInspector();
+  nameDocument();
   writeHash();
 }
 

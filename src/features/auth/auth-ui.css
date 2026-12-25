@@ -1,0 +1,157 @@
+/* Signed-in user shown in the page headers (mirror sidebar, atlas topbar, analytics topbar). */
+.auth-slot {
+  --au-fg: var(--fg, var(--bone, #122033));
+  --au-dim: var(--dim, var(--muted, #56667d));
+  --au-bg: var(--panel, #ffffff);
+  --au-lo: var(--panel-lo, var(--panel-2, #eef4fb));
+  --au-line: var(--line, #d5e0ee);
+  --au-accent: var(--accent, var(--film, #0f78c8));
+  --au-accent-ink: var(--accent-ink, var(--film-ink, #ffffff));
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  color: var(--au-fg);
+}
+.auth-slot[data-auth-variant="sidebar"] { display: block; }
+
+.xr-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  overflow: hidden;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--au-accent);
+  color: var(--au-accent-ink);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  user-select: none;
+}
+.xr-avatar img { width: 100%; height: 100%; min-height: 0; object-fit: cover; object-position: 50% 25%; display: block; }
+.xr-avatar.has-photo { background: var(--au-lo); box-shadow: 0 0 0 1px var(--au-line); }
+
+.xr-account { position: relative; min-width: 0; }
+.xr-account-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  max-width: 220px;
+  padding: 4px 10px 4px 4px;
+  border: 1px solid var(--au-line);
+  border-radius: 999px;
+  background: var(--au-lo);
+  color: var(--au-fg);
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+.xr-account-btn:hover,
+.xr-account-btn[aria-expanded="true"] { border-color: var(--au-accent); }
+.xr-account-text { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; line-height: 1.15; text-align: left; }
+.xr-account-name {
+  font-size: 13px;
+  font-weight: 600;
+  max-width: 150px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.xr-account-role { font-size: 10.5px; color: var(--au-dim); }
+.xr-account-caret { width: 14px; height: 14px; flex: none; stroke: var(--au-dim); fill: none; stroke-width: 2; transition: transform 0.15s ease; }
+.xr-account-btn[aria-expanded="true"] .xr-account-caret { transform: rotate(180deg); }
+
+.xr-account-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  width: 270px;
+  max-width: calc(100vw - 24px);
+  padding: 12px;
+  border: 1px solid var(--au-line);
+  border-radius: 16px;
+  background: var(--au-bg);
+  color: var(--au-fg);
+  box-shadow: 0 16px 38px rgba(15, 35, 60, 0.2);
+  z-index: 80;
+}
+.xr-account-head { display: flex; align-items: center; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--au-line); }
+.xr-account-head .xr-avatar { width: 40px; height: 40px; font-size: 14px; }
+.xr-account-id { min-width: 0; }
+.xr-account-id b { display: block; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.xr-account-id span { display: block; margin-top: 2px; font-size: 12px; color: var(--au-dim); overflow-wrap: anywhere; }
+.xr-account-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--au-line);
+  background: var(--au-lo);
+  color: var(--au-dim);
+  font-size: 11px;
+  font-weight: 600;
+}
+.xr-account-logout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  margin-top: 10px;
+  min-height: 36px;
+  padding: 8px 12px;
+  border: 1px solid var(--au-line);
+  border-radius: 10px;
+  background: var(--au-lo);
+  color: var(--au-fg);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.12s ease, color 0.12s ease, background-color 0.12s ease;
+}
+.xr-account-logout:hover { border-color: var(--au-accent); color: var(--au-accent); }
+.xr-account-logout:disabled { opacity: 0.65; cursor: default; }
+.xr-account-logout svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Full-width card under the mirror sidebar's brand header. */
+.xr-user-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid var(--au-line);
+  border-radius: 14px;
+  background: var(--au-bg);
+  color: var(--au-fg);
+  min-width: 0;
+}
+.xr-user-card .xr-avatar { width: 36px; height: 36px; font-size: 13px; }
+.xr-user-meta { flex: 1; min-width: 0; line-height: 1.25; }
+.xr-user-name { display: block; font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.xr-user-email { display: block; margin-top: 2px; font-size: 11.5px; color: var(--au-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.xr-user-role { display: inline-flex; margin-top: 4px; padding: 1px 7px; border-radius: 999px; background: var(--au-lo); border: 1px solid var(--au-line); font-size: 10.5px; font-weight: 600; color: var(--au-dim); }
+.xr-user-logout {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--au-line);
+  border-radius: 10px;
+  background: var(--au-lo);
+  color: var(--au-dim);
+  cursor: pointer;
+  transition: border-color 0.12s ease, color 0.12s ease;
+}
+.xr-user-logout:hover { border-color: var(--au-accent); color: var(--au-accent); }
+.xr-user-logout svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+@media (max-width: 760px) {
+  .auth-slot[data-auth-variant="header"] .xr-account-btn { padding: 4px; max-width: 40px; justify-content: center; }
+  .auth-slot[data-auth-variant="header"] .xr-account-text,
+  .auth-slot[data-auth-variant="header"] .xr-account-caret { display: none; }
+}

@@ -15,7 +15,7 @@ interface Pane {
 }
 
 export const PANES: Pane[] = [
-  { cssVar: "--side-w", handle: "#sideResizer", panel: "#sidebar", key: SIDE_KEY, min: 220, max: 600, dir: 1 },
+  { cssVar: "--side-w", handle: "#sideResizer", panel: "#sidebar", key: SIDE_KEY, min: 288, max: 600, dir: 1 },
   { cssVar: "--insp-w", handle: "#inspResizer", panel: "#inspector", key: INSP_KEY, min: 280, max: 820, dir: -1 },
 ];
 

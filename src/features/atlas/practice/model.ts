@@ -1,0 +1,292 @@
+/**
+ * Practice files: each one is a workspace of its own on the 3D model, as a design file is in Figma. A file has pages;
+ * a page keeps a view of the model (what is shown, the cut, the look, the camera) and the marks put on it.
+ * No DOM and no storage in here.
+ */
+
+import type { AtlasSession, SessionCamera } from "../data/session";
+
+export interface Look {
+  xray: boolean;
+  film: boolean;
+}
+
+/** Something pinned to the surface of the model. */
+export interface Mark {
+  id: string;
+  kind: "note" | "label";
+  /** Mesh it sits on (source key, e.g. FJ1228), so it hides along with it. */
+  mesh: string;
+  /** Structure it names (labels follow the interface language). */
+  concept: string;
+  /** Place on the model in metres, and the way the surface faces there. */
+  at: [number, number, number];
+  normal: [number, number, number];
+  /** A note's words; a label's own text, or "" for the structure's name. */
+  text: string;
+  /** Where a label stands from its place, in pixels. */
+  off: [number, number];
+  made: number;
+}
+
+export interface PracticePage {
+  id: string;
+  name: string;
+  /** Null until the page has been looked at: the whole body, as the atlas opens. */
+  session: AtlasSession | null;
+  look: Look;
+  marks: Mark[];
+  /** What was made on the other body, by atlas: meshes and places only mean something on their own one. */
+  kept?: Record<string, Pick<PracticePage, "session" | "marks">>;
+}
+
+export interface PracticeFile {
+  v: 1;
+  id: string;
+  /** Account the file belongs to: people share computers. */
+  owner: string;
+  name: string;
+  /** Atlas the file is shown on. */
+  source: string;
+  created: number;
+  edited: number;
+  viewed: number;
+  starred: boolean;
+  /** When it was put in the trash; null when it is not. */
+  trashed: number | null;
+  pages: PracticePage[];
+  active: string;
+  /** Picture of the active page, as a data address. */
+  thumb: string;
+  /** Starting point still to be laid out on the first opening. */
+  template?: string;
+}
+
+export const newId = (): string => {
+  const b = crypto.getRandomValues(new Uint8Array(9));
+  return Array.from(b, (x) => (x % 36).toString(36)).join("") + Date.now().toString(36);
+};
+
+export const newPage = (name: string): PracticePage => ({ id: newId(), name, session: null, look: { xray: false, film: false }, marks: [] });
+
+export function newFile(owner: string, name: string, source: string, pageName: string, now = Date.now()): PracticeFile {
+  const page = newPage(pageName);
+  return { v: 1, id: newId(), owner, name, source, created: now, edited: now, viewed: now, starred: false, trashed: null, pages: [page], active: page.id, thumb: "" };
+}
+
+export const activePage = (f: PracticeFile): PracticePage => f.pages.find((p) => p.id === f.active) ?? f.pages[0];
+
+/** "Heart", "Heart 2", "Heart 3": the first of these not taken yet. */
+export function freeName(base: string, taken: Iterable<string>): string {
+  const used = new Set(taken);
+  if (!used.has(base)) return base;
+  const stem = base.replace(/ \d+$/, "");
+  for (let n = 2; ; n++) if (!used.has(`${stem} ${n}`)) return `${stem} ${n}`;
+}
+
+const copyPage = (p: PracticePage, name: string): PracticePage => ({ ...structuredClone(p), id: newId(), name, marks: p.marks.map((m) => ({ ...structuredClone(m), id: newId() })) });
+
+export function duplicatePage(f: PracticeFile, id: string): PracticePage | null {
+  const i = f.pages.findIndex((p) => p.id === id);
+  if (i < 0) return null;
+  const copy = copyPage(f.pages[i], freeName(f.pages[i].name, f.pages.map((p) => p.name)));
+  f.pages.splice(i + 1, 0, copy);
+  return copy;
+}
+
+/** Take a page out; the last one stays. The page beside it becomes the active one. */
+export function removePage(f: PracticeFile, id: string): boolean {
+  const i = f.pages.findIndex((p) => p.id === id);
+  if (i < 0 || f.pages.length < 2) return false;
+  f.pages.splice(i, 1);
+  if (f.active === id) f.active = f.pages[Math.min(i, f.pages.length - 1)].id;
+  return true;
+}
+
+/** Put page `id` where page `to` is. */
+export function movePage(f: PracticeFile, id: string, to: string): boolean {
+  const from = f.pages.findIndex((p) => p.id === id);
+  const at = f.pages.findIndex((p) => p.id === to);
+  if (from < 0 || at < 0 || from === at) return false;
+  f.pages.splice(at, 0, ...f.pages.splice(from, 1));
+  return true;
+}
+
+export function duplicateFile(f: PracticeFile, name: string, now = Date.now()): PracticeFile {
+  const pages = f.pages.map((p) => copyPage(p, p.name));
+  const active = pages[Math.max(0, f.pages.findIndex((p) => p.id === f.active))].id;
+  return { ...f, id: newId(), name, pages, active, created: now, edited: now, viewed: now, starred: false, trashed: null };
+}
+
+/** Put the file on another atlas. What each page has on the one being left waits there until the file comes back to it. */
+export function changeSource(f: PracticeFile, source: string): void {
+  if (f.source === source) return;
+  for (const p of f.pages) {
+    const { [source]: back, ...rest } = p.kept ?? {};
+    p.kept = { ...rest, [f.source]: { session: p.session, marks: p.marks } };
+    p.session = back?.session ?? null;
+    p.marks = back?.marks ?? [];
+  }
+  f.source = source;
+}
+
+/** The layers a page not yet looked at on this body starts with: those shown on the body it came from. */
+export function startLayers(p: PracticePage, layers: Record<string, boolean>): Record<string, boolean> {
+  const from = Object.values(p.kept ?? {}).find((k) => k.session)?.session;
+  if (p.session || !from) return layers;
+  const cat = from.before?.cat ?? from.cat;
+  // A layer only this body has (the reproductive organs) goes with the organs.
+  return Object.fromEntries(Object.entries(layers).map(([k, on]) => [k, cat[k] ?? (on && cat.organ !== false)]));
+}
+
+// ---- lists ----
+
+export type SortKey = "viewed" | "edited" | "name";
+
+const fold = (s: string): string =>
+  s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
+
+/** The files to list: matching every word typed (accents do not matter), in the order asked for. */
+export function listFiles(files: readonly PracticeFile[], { query = "", sort = "viewed" as SortKey, locale = "vi" } = {}): PracticeFile[] {
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  const hit = files.filter((f) => {
+    const text = fold([f.name, ...f.pages.map((p) => p.name)].join(" "));
+    return words.every((w) => text.includes(w));
+  });
+  return hit.sort((a, b) => (sort === "name" ? a.name.localeCompare(b.name, locale, { numeric: true }) : b[sort] - a[sort]));
+}
+
+/** "43 minutes ago", in the interface language; null for less than a minute. */
+export function timeAgo(then: number, now: number, locale: string): string | null {
+  const s = Math.max(0, (now - then) / 1000);
+  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+  const steps: [number, number, Intl.RelativeTimeFormatUnit][] = [
+    [3600, 60, "minute"],
+    [86400, 3600, "hour"],
+    [604800, 86400, "day"],
+    [2629800, 604800, "week"],
+    [31557600, 2629800, "month"],
+  ];
+  if (s < 60) return null;
+  for (const [below, unit, name] of steps) if (s < below) return rtf.format(-Math.floor(s / unit), name);
+  return rtf.format(-Math.floor(s / 31557600), "year");
+}
+
+// ---- undo ----
+
+/** What undo brings back: everything on a page but its name. */
+export type PageState = Pick<PracticePage, "session" | "look" | "marks">;
+
+export const pageState = (p: PracticePage): PageState => structuredClone({ session: p.session, look: p.look, marks: p.marks });
+
+/** Says whether two states of a page differ in what was made, not merely in where one looks from. */
+export function contentKey(p: PageState): string {
+  const s = p.session;
+  return JSON.stringify([s && [s.cat, s.hidden, s.isolated ?? null, s.layers ?? null, s.mirrored, s.plane], p.look, p.marks]);
+}
+
+const DEPTH = 100;
+
+export class History {
+  private past: PageState[] = [];
+  private future: PageState[] = [];
+  constructor(private now: PageState) {}
+
+  get canUndo(): boolean {
+    return this.past.length > 0;
+  }
+  get canRedo(): boolean {
+    return this.future.length > 0;
+  }
+
+  /** Take note of the page as it is now. True when something was made or changed since the last time. */
+  note(next: PageState): boolean {
+    const changed = contentKey(next) !== contentKey(this.now);
+    if (changed) {
+      this.past.push(this.now);
+      if (this.past.length > DEPTH) this.past.shift();
+      this.future = [];
+    }
+    this.now = next;
+    return changed;
+  }
+
+  /** The present state without anything having been made: a page laid out again. */
+  rebase(now: PageState): void {
+    this.now = now;
+  }
+
+  undo(): PageState | null {
+    return this.step(this.past, this.future);
+  }
+  redo(): PageState | null {
+    return this.step(this.future, this.past);
+  }
+
+  private step(from: PageState[], to: PageState[]): PageState | null {
+    const s = from.pop();
+    if (!s) return null;
+    to.push(this.now);
+    this.now = s;
+    return structuredClone(s);
+  }
+}
+
+/** The same state seen from another place: undo does not move the camera. */
+export function seenFrom(s: PageState, camera: SessionCamera): PageState {
+  return s.session ? { ...s, session: { ...s.session, camera } } : s;
+}
+
+// ---- files on disk ----
+
+export const EXPORT_FORMAT = "dnc-anatomy-practice/1";
+
+export function exportFiles(files: readonly PracticeFile[]): string {
+  return JSON.stringify({ format: EXPORT_FORMAT, files: files.map(({ owner: _owner, ...rest }) => rest) });
+}
+
+type Obj = Record<string, unknown>;
+const isObj = (x: unknown): x is Obj => typeof x === "object" && x !== null && !Array.isArray(x);
+const num = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
+const str = (x: unknown, max: number): x is string => typeof x === "string" && x.length <= max;
+const vec = (x: unknown, n: number): boolean => Array.isArray(x) && x.length === n && x.every(num);
+
+const NAME_MAX = 200;
+export const TEXT_MAX = 2000;
+const THUMB = /^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/=]*$/;
+
+const markOk = (m: unknown): m is Mark =>
+  isObj(m) && str(m.id, 64) && (m.kind === "note" || m.kind === "label") && str(m.mesh, 200) && str(m.concept, 200) &&
+  vec(m.at, 3) && vec(m.normal, 3) && str(m.text, TEXT_MAX) && vec(m.off, 2) && num(m.made);
+
+// The session is checked against the atlas when the page is opened (parseSession).
+const madeOk = (p: unknown): boolean => isObj(p) && (p.session === null || isObj(p.session)) && Array.isArray(p.marks) && p.marks.every(markOk);
+const pageOk = (p: unknown): p is PracticePage =>
+  isObj(p) && str(p.id, 64) && str(p.name, NAME_MAX) && madeOk(p) && (p.kept === undefined || (isObj(p.kept) && Object.values(p.kept).every(madeOk))) &&
+  isObj(p.look) && typeof p.look.xray === "boolean" && typeof p.look.film === "boolean";
+
+/** A stored or imported file, or null when it is damaged. */
+export function parseFile(x: unknown): PracticeFile | null {
+  const ok =
+    isObj(x) && x.v === 1 && str(x.id, 64) && str(x.name, NAME_MAX) && str(x.source, 64) &&
+    [x.created, x.edited, x.viewed].every(num) && typeof x.starred === "boolean" && (x.trashed === null || num(x.trashed)) &&
+    Array.isArray(x.pages) && x.pages.length > 0 && x.pages.every(pageOk) && str(x.active, 64) &&
+    typeof x.thumb === "string" && (x.thumb === "" || THUMB.test(x.thumb)) && (x.template === undefined || str(x.template, 64));
+  return ok ? (x as unknown as PracticeFile) : null;
+}
+
+/** Files read from disk become the reader's own, under new ids. Null when the text is not such a file at all. */
+export function importFiles(text: string, owner: string, now = Date.now()): PracticeFile[] | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isObj(raw) || raw.format !== EXPORT_FORMAT || !Array.isArray(raw.files)) return null;
+  const files = raw.files.map(parseFile);
+  if (!files.length || files.some((f) => !f)) return null;
+  return (files as PracticeFile[]).map((f) => ({ ...duplicateFile(f, f.name, now), owner, starred: f.starred, created: f.created, edited: f.edited }));
+}
+
+export const cleanName = (s: string): string => s.replace(/\s+/g, " ").trim().slice(0, NAME_MAX);

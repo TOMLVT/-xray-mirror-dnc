@@ -9,6 +9,30 @@
     },
     "api/ai/explain.ts": {
       "maxDuration": 60
+    },
+    "api/browser-auth/google/start.ts": {
+      "maxDuration": 30
+    },
+    "api/browser-auth/exchange.ts": {
+      "maxDuration": 30
+    },
+    "api/browser-auth/session.ts": {
+      "maxDuration": 30
+    },
+    "api/browser-auth/refresh.ts": {
+      "maxDuration": 30
+    },
+    "api/browser-auth/logout.ts": {
+      "maxDuration": 30
+    },
+    "api/browser-auth/guest/login.ts": {
+      "maxDuration": 30
+    },
+    "api/browser-auth/guest/register.ts": {
+      "maxDuration": 30
+    },
+    "api/browser-auth/forgot-password.ts": {
+      "maxDuration": 30
     }
   },
   "redirects": [
@@ -16,6 +40,16 @@
       "source": "/",
       "destination": "/atlas.html",
       "permanent": false
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/callback",
+      "destination": "/callback.html"
+    },
+    {
+      "source": "/login",
+      "destination": "/login.html"
     }
   ]
 }

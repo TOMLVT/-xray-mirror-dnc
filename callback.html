@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="vi" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f8faff">
+<meta name="description" content="Đang hoàn tất đăng nhập X-Ray Mirror.">
+<title>Đang hoàn tất đăng nhập · X-Ray Mirror</title>
+<link rel="icon" type="image/x-icon" href="./assets/logo/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="./assets/logo/dnc-favicon-32.png">
+<link rel="icon" type="image/png" sizes="64x64" href="./assets/logo/dnc-favicon.png">
+<link rel="apple-touch-icon" sizes="180x180" href="./assets/logo/dnc-logo-180.png">
+<style>
+  html, body { margin: 0; background: #f8faff; }
+  body { visibility: hidden; }
+  html[data-auth-ready] body { visibility: visible; }
+</style>
+</head>
+<body class="login-page callback-page">
+<div class="login-decor" aria-hidden="true">
+  <span class="login-blob login-blob-tr"></span>
+  <span class="login-blob login-blob-bl"></span>
+</div>
+<main class="login-shell">
+  <section class="login-card callback-card" role="status" aria-live="polite">
+    <div class="login-brand">
+      <img src="./assets/logo/dnc-logo.png" alt="DNC — Nam Can Tho University" width="955" height="1024">
+    </div>
+    <div id="callbackSpinner" class="callback-spinner"><span class="spinner" aria-hidden="true"></span></div>
+    <h1 data-i18n="callbackTitle">Đang hoàn tất đăng nhập</h1>
+    <p class="login-sub" id="callbackSubtitle" data-i18n="callbackSubtitle">Hệ thống đang xác nhận tài khoản và mở trang của bạn.</p>
+    <div id="callbackError" class="callback-error" hidden>
+      <p id="callbackErrorText"></p>
+      <a id="callbackBack" class="login-btn callback-back" href="./login.html">
+        <span data-i18n="callbackBack">Quay lại trang đăng nhập</span>
+      </a>
+    </div>
+  </section>
+</main>
+<script type="module" src="/src/features/auth/callbackPage.ts"></script>
+</body>
+</html>

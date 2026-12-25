@@ -2,6 +2,9 @@
 
 import { $ } from "../app/dom";
 import { state } from "../app/state";
+import { noteOpen, placeMark, selectedMark, selectMark } from "../practice/marks";
+import { panning, placing } from "../practice/tools";
+import { stageMenu } from "../practice/workspace";
 import { bothNames } from "../ui/names";
 import { quizPick } from "../ui/quiz";
 import { clearSelection, select, unmark, visibleBox } from "./selection";
@@ -12,7 +15,7 @@ export function bindStage(): void {
   const canvas = $<HTMLCanvasElement>("#viewport");
   const pointers = new Map<number, { x: number; y: number }>();
   // Left drag: sideways spins the body 360°, up/down slides it under the fixed view centre.
-  // Right drag or Shift+drag: tilt to look from above or below.
+  // Right drag or Shift+drag: tilt to look from above or below. Middle drag, or the hand: move the picture.
   let drag: { x: number; y: number; btn: number; tilt: boolean; moved: boolean; axis: "h" | "v" | "both" | null; pan: boolean; layer: number } | null = null;
   let pinch: { dist: number; mx: number; my: number } | null = null;
   let hoverTimer = 0;
@@ -40,11 +43,11 @@ export function bindStage(): void {
     }
     // With the layers laid out: a drag on one takes it along, one beside them (or with the middle button) moves over
     // them, and one with the right button or Shift turns them. A layer looked at on its own turns with any drag on it.
-    const plain = state.split.open && e.button === 0 && !e.shiftKey;
+    const plain = state.split.open && e.button === 0 && !e.shiftKey && !panning();
     const under = plain ? state.renderer.pick(e.clientX, e.clientY) : -1;
     const s = canvas.getBoundingClientRect();
     const layer = plain && state.split.active < 0 ? state.split.layerUnder(under, e.clientX - s.left, e.clientY - s.top) : -1;
-    const pan = state.split.open && (e.button === 1 || (plain && (state.split.active < 0 || under < 0)));
+    const pan = e.button === 1 || (e.button === 0 && panning()) || (plain && (state.split.active < 0 || under < 0));
     if (e.button === 1) e.preventDefault(); // no autoscroll
     drag = { x: e.clientX, y: e.clientY, btn: e.button, tilt: e.button !== 0 || e.shiftKey || state.split.open, moved: false, axis: null, pan, layer };
     updateSlideRange();
@@ -75,7 +78,8 @@ export function bindStage(): void {
       drag.x = e.clientX;
       drag.y = e.clientY;
       if (drag.layer >= 0) state.split.carry(dx, dy);
-      else if (drag.pan) state.split.moveBy(dx, dy);
+      else if (drag.pan && state.split.open) state.split.moveBy(dx, dy);
+      else if (drag.pan) state.renderer.pan(dx, dy);
       else if (drag.tilt) state.renderer.tilt(dx, dy);
       else {
         // Lock to the axis the gesture starts along, so a sideways spin doesn't drift up or down.
@@ -110,7 +114,7 @@ export function bindStage(): void {
           return;
         }
         // Resting the pointer on an isolated structure takes it apart, until it is put back by hand.
-        if (splitReady()) splitTimer = window.setTimeout(() => splitReady() && !drag && openSplit(state.isolated), 260);
+        if (splitReady() && !placing() && !panning()) splitTimer = window.setTimeout(() => splitReady() && !drag && openSplit(state.isolated), 260);
         const ci = state.atlas.conceptOf(i);
         tip.textContent = (state.mode === "catalog" && state.catalog.elementName(state.atlas.elements[i].k)) || bothNames(ci);
         tip.style.left = `${x - r.left}px`;
@@ -133,6 +137,18 @@ export function bindStage(): void {
     if (pointers.size < 2) pinch = null;
     canvas.classList.remove("dragging");
     if (pointers.size > 0) return;
+    if (drag && !drag.moved && drag.btn === 2 && e.type === "pointerup" && state.atlas) stageMenu(state.renderer.pick(e.clientX, e.clientY), { x: e.clientX, y: e.clientY });
+    const put = placing();
+    if (put && state.mode === "explore") {
+      if (drag && !drag.moved && drag.btn === 0 && e.type === "pointerup") placeMark(put, state.renderer.pick(e.clientX, e.clientY), e.clientX, e.clientY);
+      drag = null;
+      return;
+    }
+    if (drag && !drag.moved && drag.btn === 0 && panning()) {
+      drag = null;
+      return;
+    }
+    if (drag && !drag.moved && (noteOpen() || selectedMark())) selectMark(null); // a click beside a note puts it away
     if (drag && !drag.moved && drag.btn === 0 && state.atlas && e.type === "pointerup") {
       const i = state.renderer.pick(e.clientX, e.clientY);
       const now = performance.now();
@@ -165,7 +181,7 @@ export function bindStage(): void {
   canvas.addEventListener("pointerup", end);
   canvas.addEventListener("pointercancel", end);
   canvas.addEventListener("dblclick", (e) => {
-    if (state.mode !== "explore" || !state.atlas || state.split.open) return;
+    if (state.mode !== "explore" || !state.atlas || state.split.open || panning() || placing()) return;
     const i = state.renderer.pick(e.clientX, e.clientY);
     if (i >= 0) select(state.atlas.conceptOf(i), { focus: true });
     else state.renderer.frame(visibleBox(), true, true);

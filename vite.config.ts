@@ -3,6 +3,7 @@ import { loadEnv, type Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 import { createAiMiddleware, type AiProxyEnv } from "./server/ai";
 import { handleAtlasExplain } from "./server/atlasAi";
+import { createBrowserAuthMiddleware, resolveAuthEnv } from "./server/auth";
 
 const DEFAULT_BASE_URL = "https://llm.ttpmsandbox.us.kg/v1";
 const DEFAULT_MODEL = "dnc-llm";
@@ -25,6 +26,26 @@ export default defineConfig(({ mode }) => {
     analyzeMiddleware(req, res, next);
   };
 
+  const authMiddleware = createBrowserAuthMiddleware(resolveAuthEnv(env));
+  // /callback and /login are the same public URLs as on Vercel (rewrites there).
+  const cleanPageUrls = (req: { url?: string }, _res: unknown, next: () => void) => {
+    const [path, query = ""] = (req.url ?? "").split("?");
+    if (path === "/callback" || path === "/login") {
+      req.url = `${path}.html${query ? `?${query}` : ""}`;
+    }
+    next();
+  };
+  const authProxyPlugin: Plugin = {
+    name: "xray-auth-proxy",
+    configureServer(server) {
+      server.middlewares.use(cleanPageUrls);
+      server.middlewares.use(authMiddleware);
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(cleanPageUrls);
+      server.middlewares.use(authMiddleware);
+    },
+  };
   const aiProxyPlugin: Plugin = {
     name: "xray-ai-proxy",
     configureServer(server) {
@@ -40,13 +61,13 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
     },
-    plugins: [aiProxyPlugin],
+    plugins: [authProxyPlugin, aiProxyPlugin],
     build: {
       target: "es2022",
       sourcemap: false,
       chunkSizeWarningLimit: 1200,
       rollupOptions: {
-        input: ["index.html", "analytics.html", "atlas.html"],
+        input: ["index.html", "atlas.html", "analytics.html", "login.html", "callback.html"],
       },
     },
     test: {

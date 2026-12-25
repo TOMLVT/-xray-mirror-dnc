@@ -2,6 +2,7 @@
 
 import type { Locale } from "@/types/common.types";
 import type { TreeKind } from "../data/model";
+import { bindPractice } from "../practice/workspace";
 import { explainWithAi } from "../ui/aiExplain";
 import { currentTheme, setThemePref } from "../ui/appearance";
 import { updateActions } from "../ui/inspector";
@@ -10,7 +11,7 @@ import { quiz, quizFinish, quizNext, quizReset, quizStart } from "../ui/quiz";
 import { bindSearch } from "../ui/search";
 import { bindSettings, openSettings, showSettingsSection, toggleSources } from "../ui/settingsDialog";
 import { currentSex, setSex } from "../ui/sexSwitch";
-import { closeDrawers, closeSidePage, openDrawer, openSidePage, setSideMini, toggleSideMini } from "../ui/sidebar";
+import { closeDrawers, openDrawer, openSidePage, setSideMini, toggleSideMini } from "../ui/sidebar";
 import { revealInTree, setTreeKind, treeKey } from "../ui/tree";
 import { isolateSelection } from "../viewer/isolation";
 import type { ViewName } from "../viewer/renderer";
@@ -18,6 +19,7 @@ import { planeHeight, type PlaneKind, planeKind, setPlane, updatePlane } from ".
 import { paintMark, toggleFocus } from "../viewer/selection";
 import { openSplit, toggleSplit, updateSplitHint } from "../viewer/splitMode";
 import { resetAll, setFilm, setXray } from "../viewer/viewStyle";
+import { bindZoom } from "../viewer/zoom";
 import { bindHashChange } from "./address";
 import { $, $$ } from "./dom";
 import { bindKeyboard } from "./keyboard";
@@ -67,7 +69,6 @@ export function bindUI(): void {
   $("#scrim").addEventListener("click", closeDrawers);
 
   for (const b of $$(".side-item")) b.addEventListener("click", () => openSidePage(b.dataset.tab!));
-  $("#sideBack").addEventListener("click", closeSidePage);
   $("#sideToggle").addEventListener("click", toggleSideMini);
   window.matchMedia("(max-width: 900px)").addEventListener("change", (e) => setSideMini(!e.matches && store.get(MINI_KEY) === "1", false));
   $("#tree").addEventListener("keydown", treeKey);
@@ -95,6 +96,8 @@ export function bindUI(): void {
   $("#aiBtn").addEventListener("click", () => void explainWithAi());
 
   bindSearch();
+  bindZoom();
+  bindPractice();
 
   $("#quizStart").addEventListener("click", quizStart);
   $("#quizNext").addEventListener("click", quizNext);

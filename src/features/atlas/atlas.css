@@ -208,9 +208,9 @@ svg { flex: none; }
 .tabs { display: flex; border-bottom: 1px solid var(--line); }
 .tab { flex: none; border: 0; border-radius: 6px; background: none; padding: 6px 10px; color: var(--muted); font-size: 13px; white-space: nowrap; }
 .tab:hover { color: var(--bone); }
-.tab.on { color: var(--bone); background: var(--panel-2); font-weight: 600; }
+.tab.on { color: var(--bone); font-weight: 500; }
 /* Explore / Quiz tabs across the top of the right panel, flush with its edges and kept in view while it scrolls */
-.insp-tabs { position: sticky; top: -16px; z-index: 3; flex: none; align-items: center; gap: 2px; margin: -16px -16px 0; padding: 4px 8px 10px; background: var(--panel); }
+.insp-tabs { position: sticky; top: -16px; z-index: 3; flex: none; align-items: center; gap: 2px; margin: -16px -16px 0; padding: 4px 8px 10px 6px; background: var(--panel); }
 .zoom-menu { flex: none; display: flex; align-items: center; gap: 2px; margin-left: auto; padding: 6px 4px 6px 8px; border: 0; border-radius: 6px; background: none; font-size: 13px; font-variant-numeric: tabular-nums; }
 .zoom-menu:hover { background: var(--panel-2); }
 .zoom-menu svg { width: 14px; height: 14px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -353,9 +353,10 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--film); }
 
 .tag {
   container: tag / inline-size; position: relative; background: var(--paper); color: var(--ink); border-radius: 6px 6px 6px 22px;
-  padding: 20px 18px 16px 30px; box-shadow: var(--shadow); flex: none;
+  /* a hairline and a shadow shorter than the gap below: the white picture that follows would cut a longer one off */
+  padding: 19px 17px 15px 29px; border: 1px solid color-mix(in srgb, var(--ink) 12%, var(--paper)); box-shadow: 0 1px 3px rgb(0 0 0 / 0.06); flex: none;
 }
-.tag-hole { position: absolute; left: 11px; top: 22px; width: 9px; height: 9px; border-radius: 50%; background: var(--panel); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5); }
+.tag-hole { position: absolute; left: 10px; top: 21px; width: 9px; height: 9px; border-radius: 50%; background: var(--panel); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5); }
 .tag h2 { font: 600 22px/1.2 var(--sans); margin: 0 0 4px; overflow-wrap: anywhere; }
 .tag-local { margin: -2px 0 4px; font: 600 16px/1.3 var(--sans); color: color-mix(in srgb, var(--film-strong) 82%, #000); }
 .tag-latin { margin: -2px 0 4px; font: italic 15px var(--sans); color: var(--ink); }

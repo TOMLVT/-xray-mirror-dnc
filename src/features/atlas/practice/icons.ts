@@ -13,6 +13,7 @@ const P = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   again: '<path d="M19.5 9A8 8 0 0 0 5 8M4.5 15A8 8 0 0 0 19 16"/><path d="M19.8 4.5V9h-4.5M4.2 19.5V15h4.5"/>',
+  reset: '<path d="M4.6 8.2A8.3 8.3 0 1 1 3.7 12"/><path d="M4.2 3.9v4.6h4.6"/>',
   caret: '<path d="M7 10l5 5 5-5"/>',
   next: '<path d="M9 5.5l6.5 6.5L9 18.5"/>',
   prev: '<path d="M15 5.5L8.5 12l6.5 6.5"/>',

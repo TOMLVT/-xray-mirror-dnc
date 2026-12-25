@@ -20,6 +20,7 @@ export const VI: Record<keyof typeof EN, string> = {
   "view.leftTitle": "Nhìn từ bên trái người bệnh (3)",
   "view.rightTitle": "Nhìn từ bên phải người bệnh (4)",
   "view.from": "Nhìn từ",
+  "view.start": "Về góc nhìn ban đầu",
   "view.group": "Nhìn từ một phía của người bệnh",
   "side.R": "Phải",
   "side.L": "Trái",

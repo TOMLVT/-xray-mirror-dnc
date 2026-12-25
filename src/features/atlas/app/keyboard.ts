@@ -8,6 +8,7 @@ import { hideSelection, isolateSelection, restoreIsolation } from "../viewer/iso
 import { clearSelection, toggleFocus } from "../viewer/selection";
 import { closeSplit, splitBack, toggleSplit } from "../viewer/splitMode";
 import { updateSlideRange, wakeStageNav } from "../viewer/stageNav";
+import { backToStart } from "../viewer/startView";
 import { resetAll, setFilm, setXray } from "../viewer/viewStyle";
 import { $ } from "./dom";
 import { state } from "./state";
@@ -59,6 +60,7 @@ export function bindKeyboard(): void {
     else if (k === "a" || k === "A") resetAll();
     else if (k === "x" || k === "X") setXray(!state.renderer.xray);
     else if (k === "r" || k === "R") setFilm(state.renderer.style !== "film");
+    else if (k === "0") backToStart();
     else if (k >= "1" && k <= "4") state.renderer.view((["front", "back", "left", "right"] as const)[Number(k) - 1]);
     else if (k === "Enter" && state.mode === "quiz" && !$("#quizNext").hidden) quizNext();
     else if (k === "+" || k === "=") {

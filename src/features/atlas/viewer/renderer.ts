@@ -484,14 +484,14 @@ export class AtlasRenderer {
    * view while it turns. `tight` fits the box as seen from the current side instead: a standing body
    * then fills the height of the view, head to feet.
    */
-  frame(b: number[] | null, animate = true, tight = false): void {
+  frame(b: number[] | null, animate = true, tight = false, from: { yaw: number; pitch: number } = this.camera): void {
     if (!b) return;
     const c: [number, number, number] = [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2];
     const r = Math.max(0.01, Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2);
     const aspect = Math.max(0.3, this.canvas.clientWidth / Math.max(1, this.canvas.clientHeight));
     const fit = Math.min(this.camera.fov, 2 * Math.atan(Math.tan(this.camera.fov / 2) * aspect));
-    const dist = tight ? this.fitDistance(b, this.camera.yaw) : (r / Math.sin(fit / 2)) * 1.02;
-    const goal: Camera = { ...this.camera, dist, target: c };
+    const dist = tight ? this.fitDistance(b, from.yaw) : (r / Math.sin(fit / 2)) * 1.02;
+    const goal: Camera = { ...this.camera, yaw: from.yaw, pitch: from.pitch, dist, target: c };
     if (animate) this.animateTo(goal);
     else {
       Object.assign(this.camera, goal);

@@ -230,8 +230,12 @@ export function nameDocument(): void {
   $("#docName").textContent = state.mode === "home" ? tr("practice.title") : f ? f.name : tr("practice.free");
   $("#docSub").textContent = state.mode === "home" ? tr("app.title") : sex;
   $("#chipName").textContent = f?.name ?? tr("practice.free");
-  $("#btnShare span").textContent = tr(f ? "practice.share" : "practice.keep");
-  $("#btnShare").title = tr(f ? "practice.shareTitle" : "practice.keepTitle");
+  // In a file a bare icon like its neighbours; elsewhere a button that says what it makes.
+  const share = $("#btnShare");
+  share.className = f ? "icon-btn square" : "btn primary";
+  share.setAttribute("aria-label", tr(f ? "practice.share" : "practice.keep"));
+  share.querySelector("span")!.textContent = tr(f ? "practice.share" : "practice.keep");
+  share.title = tr(f ? "practice.shareTitle" : "practice.keepTitle");
   document.title = f ? `${f.name} · ${tr("app.title")}` : `${tr("app.title")} · ${tr("app.sub")}`;
 }
 

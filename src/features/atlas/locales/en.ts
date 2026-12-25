@@ -18,6 +18,7 @@ export const EN = {
   "view.leftTitle": "View from the patient's left (3)",
   "view.rightTitle": "View from the patient's right (4)",
   "view.from": "View from",
+  "view.start": "Back to the starting view",
   "view.group": "View from one side of the patient",
   "side.R": "Right",
   "side.L": "Left",

@@ -10,6 +10,7 @@ import { hideSelection, isolateSelection } from "../viewer/isolation";
 import { saveImage } from "../viewer/saveImage";
 import { focusSelection, select } from "../viewer/selection";
 import { planOf, toggleSplit } from "../viewer/splitMode";
+import { backToStart } from "../viewer/startView";
 import { resetAll } from "../viewer/viewStyle";
 import { zoomTo, zoomToFit } from "../viewer/zoom";
 import { createFromView, goHome, presenting, redo, setPresenting, turnPage, undo } from "./controller";
@@ -63,6 +64,7 @@ export function renderToolbar(): void {
         ]),
       ),
     ]),
+    button("reset", `${tr("view.start")} (0)`, { id: "toolStart" }, backToStart),
     el("hr"),
     looks,
   );
@@ -185,7 +187,7 @@ export function practiceKey(e: KeyboardEvent): boolean {
     if (["ArrowRight", "ArrowDown", "PageDown", "Enter", " "].includes(e.key)) turn(1);
     else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace"].includes(e.key)) turn(-1);
     else if (e.key === "Escape") present(false);
-    else if (!["+", "-", "=", "_", "1", "2", "3", "4"].includes(e.key)) return true; // the rest would change the page
+    else if (!["+", "-", "=", "_", "0", "1", "2", "3", "4"].includes(e.key)) return true; // the rest would change the page
     else return false;
     return true;
   }

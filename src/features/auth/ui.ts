@@ -50,28 +50,20 @@ function roleText(user: AuthUser, key: (name: AuthTextKey) => string): string {
   return role || key("roleMember");
 }
 
-function logoutIcon(): SVGSVGElement {
+function lineIcon(d: string, className?: string): SVGSVGElement {
   const NS = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("aria-hidden", "true");
+  if (className) svg.classList.add(className);
   const path = document.createElementNS(NS, "path");
-  path.setAttribute("d", "M10 5H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9");
+  path.setAttribute("d", d);
   svg.appendChild(path);
   return svg;
 }
 
-function caretIcon(): SVGSVGElement {
-  const NS = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(NS, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("aria-hidden", "true");
-  svg.classList.add("xr-account-caret");
-  const path = document.createElementNS(NS, "path");
-  path.setAttribute("d", "M6 9l6 6 6-6");
-  svg.appendChild(path);
-  return svg;
-}
+const logoutIcon = (): SVGSVGElement => lineIcon("M10 5H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9");
+const caretIcon = (): SVGSVGElement => lineIcon("M6 9l6 6 6-6", "xr-account-caret");
 
 function renderSidebarCard(slot: HTMLElement, user: AuthUser, locale: ReturnType<typeof readAuthLocale>): void {
   const t = (name: AuthTextKey) => authT(locale, name);
@@ -148,16 +140,13 @@ function renderHeaderMenu(slot: HTMLElement, user: AuthUser, locale: ReturnType<
   headName.textContent = user.fullName;
   const headEmail = document.createElement("span");
   headEmail.textContent = user.email;
-  const badge = document.createElement("span");
-  badge.className = "xr-account-badge";
-  badge.textContent = roleText(user, t);
-  idBox.append(headName, headEmail, badge);
+  idBox.append(headName, headEmail);
   head.appendChild(idBox);
   menu.appendChild(head);
 
   const logout = document.createElement("button");
   logout.type = "button";
-  logout.className = "xr-account-logout";
+  logout.className = "xr-account-item danger";
   logout.setAttribute("role", "menuitem");
   logout.appendChild(logoutIcon());
   const logoutLabel = document.createElement("span");
@@ -169,25 +158,41 @@ function renderHeaderMenu(slot: HTMLElement, user: AuthUser, locale: ReturnType<
     logout.disabled = true;
     void logoutAndRedirect();
   });
-  menu.appendChild(logout);
 
   const close = () => {
     menu.hidden = true;
     trigger.setAttribute("aria-expanded", "false");
   };
+  // The picture may stand anywhere in a narrow header: slide the menu back in from the window's edge.
+  const keepInWindow = () => {
+    const margin = 12;
+    const left = root.getBoundingClientRect().left + menu.offsetLeft;
+    const most = document.documentElement.clientWidth - margin - menu.offsetWidth;
+    const shift = Math.max(margin, Math.min(left, most)) - left;
+    menu.style.translate = shift ? `${shift}px 0` : "";
+  };
+  const leave = () => {
+    close();
+    trigger.focus();
+  };
+
+  const group = document.createElement("div");
+  group.className = "xr-account-group";
+  group.setAttribute("role", "none");
+  group.appendChild(logout);
+  menu.appendChild(group);
+
   trigger.addEventListener("click", (event) => {
     event.stopPropagation();
     const willOpen = menu.hidden;
     menu.hidden = !willOpen;
     trigger.setAttribute("aria-expanded", String(willOpen));
+    if (willOpen) keepInWindow();
   });
   menu.addEventListener("click", (event) => event.stopPropagation());
   document.addEventListener("click", () => close());
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !menu.hidden) {
-      close();
-      trigger.focus();
-    }
+    if (event.key === "Escape" && !menu.hidden) leave();
   });
 
   root.append(trigger, menu);

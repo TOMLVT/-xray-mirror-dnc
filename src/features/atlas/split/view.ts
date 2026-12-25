@@ -530,12 +530,12 @@ export class SplitView {
   }
 
   /** Turn the body the way the stack steps back, from the side of it that faces the viewer. */
-  private pose(): void {
+  private pose(from?: number): void {
     if (!this.stacks) return;
     const g = this.host.renderer.goal;
     const quarter = Math.PI / 2;
     // From a view it leans to already, keep to the same side.
-    const base = Math.round((g.yaw - (this.leaning() ? TILT_YAW : 0)) / quarter) * quarter;
+    const base = Math.round((from ?? g.yaw - (this.leaning() ? TILT_YAW : 0)) / quarter) * quarter;
     this.posed = [base + TILT_YAW, TILT_PITCH];
   }
 
@@ -804,9 +804,13 @@ export class SplitView {
     this.rearrange();
   }
 
-  /** Back to the view and the size the layers opened in. */
-  refit(): void {
-    this.pose();
+  /** Back to the view and the size the layers opened in; with an angle, seen from that side again. */
+  refit(yaw?: number): void {
+    this.pose(yaw);
+    if (yaw !== undefined && !(this.stacked && this.posed)) {
+      const { renderer: r } = this.host;
+      r.animateTo({ ...r.goal, yaw, pitch: 0.05 }); // laying the layers out anew keeps this angle
+    }
     this.rearrange();
   }
 

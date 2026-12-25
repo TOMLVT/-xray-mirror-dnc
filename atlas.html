@@ -67,7 +67,7 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
       <button id="btnPresent" class="icon-btn square" type="button" data-i18n-title="practice.present" aria-label="Present">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5l12 7.5-12 7.5z"/></svg>
       </button>
-      <button id="btnShare" class="btn primary" type="button" aria-haspopup="menu"><span></span></button>
+      <button id="btnShare" class="btn primary" type="button" aria-haspopup="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14.5V3.2M8.2 6.8L12 3l3.8 3.8M8.5 10H7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-1.5"/></svg><span></span></button>
       <button class="icon-btn only-narrow" id="btnInfo" type="button" aria-controls="inspector" aria-expanded="false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>
         <span data-i18n="tool.info">Details</span>
@@ -245,7 +245,7 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
         <li><span class="tip-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg></span><div><b data-i18n="tip.layers.t"></b><span data-i18n="tip.layers.d"></span></div></li>
         <li><span class="tip-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12h16" stroke-dasharray="2 2"/></svg></span><div><b data-i18n="tip.sections.t"></b><span data-i18n="tip.sections.d"></span></div></li>
         <li><span class="tip-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17M5 8.5c2.5 1.2 11.5 1.2 14 0M5 15.5c2.5-1.2 11.5-1.2 14 0"/></svg></span><div><b data-i18n="tip.xray.t"></b><span data-i18n="tip.xray.d"></span></div><kbd>X</kbd></li>
-        <li><span class="tip-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11.5l2.2 2.2L15.5 9.4"/><rect x="4" y="4" width="16" height="16" rx="3"/></svg></span><div><b data-i18n="tip.quiz.t"></b><span data-i18n="tip.quiz.d"></span></div></li>
+        <li class="tip-quiz"><span class="tip-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11.5l2.2 2.2L15.5 9.4"/><rect x="4" y="4" width="16" height="16" rx="3"/></svg></span><div><b data-i18n="tip.quiz.t"></b><span data-i18n="tip.quiz.d"></span></div></li>
       </ul>
       <section class="quick">
         <h3 data-i18n="insp.quick">Quick start</h3>
@@ -504,6 +504,7 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
             <dt>← →</dt><dd data-i18n="help.spin">Spin the body</dd>
             <dt>↑ ↓</dt><dd data-i18n="help.slide">Move up or down the body</dd>
             <dt>+ −</dt><dd data-i18n="help.zoom">Zoom in or out</dd>
+            <dt>0</dt><dd data-i18n="view.start">Back to the starting view</dd>
             <dt>1 2 3 4</dt><dd data-i18n="help.views">Front, back, left, right views</dd>
             <dt>Esc</dt><dd data-i18n="help.esc">Clear the selection</dd>
             <dt>Shift 1</dt><dd data-i18n="nav3d.fit"></dd>

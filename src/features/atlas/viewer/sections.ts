@@ -38,6 +38,14 @@ function facePlane(kind: PlaneKind): void {
   } else if (kind !== "none") state.renderer.view(kind === "sagittal" ? "left" : "front");
 }
 
+/** Turn back to the usual side of the section on screen, with all of it in view. */
+export function refacePlane(): void {
+  const kind = planeKind();
+  if (!state.atlas || kind === "none") return;
+  if (kind === "axial") facePlane(kind);
+  else state.renderer.frame(state.atlas.index.bbox, true, true, { yaw: kind === "sagittal" ? Math.PI / 2 : 0, pitch: 0.02 });
+}
+
 export function setPlane(kind: PlaneKind): void {
   if (kind !== "none") state.split.close(false); // a cut goes through the body as it is, not through loose layers
   for (const r of $$<HTMLInputElement>('input[name="plane"]')) r.checked = r.value === kind;

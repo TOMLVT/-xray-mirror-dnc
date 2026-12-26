@@ -5,8 +5,10 @@ import { state, tr } from "../app/state";
 import { icon } from "../practice/icons";
 import { markText, pageMarks, showMark } from "../practice/marks";
 import { inlineEdit } from "../ui/inlineEdit";
-import { board, commit, hideItems, itemColor, itemName, items, lockItems, meshColor, partOn, partsOf, pick, renameItem, repaint, togglePart } from "./board";
-import { boardMenu } from "./menu";
+import { board, commit, flows, flowTitle, hideItems, itemColor, itemName, items, lockItems, meshColor, partOn, partsOf, pick, pickFlow, removeFlow, renameItem, repaint, togglePart } from "./board";
+import { editBoardFlowLabel } from "./flows";
+import { boardMenu, flowMenu } from "./menu";
+import type { FlowConnector } from "./flowModel";
 import { type BoardItem, membersOf, moveBeside, tops } from "./model";
 
 /** Things whose parts are listed under them. */
@@ -34,7 +36,57 @@ export function boardLayers(pane: HTMLElement): void {
   };
   for (const it of tops(list)) add(it, null);
   pane.appendChild(ul);
+  const flowList = flows();
+  if (flowList.length) {
+    pane.appendChild(el("div", { class: "board-flow-head", text: tr("flow.list", { n: flowList.length }) }));
+    const ful = el("ul", { class: "file-layers board-layers board-flows-list", role: "listbox", "aria-label": tr("flow.title") });
+    for (const f of [...flowList].reverse()) ful.appendChild(flowRow(f));
+    pane.appendChild(ful);
+  }
   showPickedRows();
+}
+
+function flowRow(f: FlowConnector): HTMLElement {
+  const title = flowTitle(f);
+  const ic = el("i", { class: "layer-ic", html: icon("flow") });
+  if (f.color) ic.style.setProperty("--flow-c", f.color);
+  const del = el("button", { type: "button", class: "mini-btn", title: tr("flow.delete"), "aria-label": tr("flow.delete"), html: icon("trash") });
+  del.addEventListener("click", (e) => {
+    e.stopPropagation();
+    removeFlow(f.id);
+  });
+  const li = el("li", { "data-flow-row": f.id, role: "option", tabindex: "0", title }, [
+    el("div", { class: "layer-name" }, [ic, el("span", { text: title })]),
+    del,
+  ]);
+  li.addEventListener("click", () => pickFlow(f.id));
+  li.addEventListener("dblclick", (e) => {
+    if (!(e.target as HTMLElement).closest("button")) editBoardFlowLabel(f.id);
+  });
+  li.addEventListener("pointerenter", () => {
+    board.hoverFlow = f.id;
+    repaint();
+  });
+  li.addEventListener("pointerleave", () => {
+    if (board.hoverFlow === f.id) {
+      board.hoverFlow = null;
+      repaint();
+    }
+  });
+  li.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    pickFlow(f.id);
+    flowMenu(f, { x: e.clientX, y: e.clientY });
+  });
+  li.addEventListener("keydown", (e) => {
+    if (e.target !== li) return;
+    if (e.key === "Enter" || e.key === " ") pickFlow(f.id);
+    else if (e.key === "Delete" || e.key === "Backspace") removeFlow(f.id);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  return li;
 }
 
 const small = (ic: "eye" | "eyeOff" | "lock" | "unlock", label: string, on: boolean, run: () => void): HTMLElement => {
@@ -186,6 +238,11 @@ export function showPickedRows(): void {
     li.classList.toggle("sel", on);
     li.setAttribute("aria-selected", String(on));
   }
-  const first = $("#practicePane").querySelector<HTMLElement>("[data-item-row].sel");
+  for (const li of $$("#practicePane [data-flow-row]")) {
+    const on = board.pickedFlow === li.dataset.flowRow;
+    li.classList.toggle("sel", on);
+    li.setAttribute("aria-selected", String(on));
+  }
+  const first = $("#practicePane").querySelector<HTMLElement>("[data-item-row].sel, [data-flow-row].sel");
   if (first && !document.activeElement?.closest("#practicePane")) first.scrollIntoView({ block: "nearest" });
 }

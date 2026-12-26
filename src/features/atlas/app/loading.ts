@@ -11,7 +11,7 @@ import { applyVisibility, buildLayers } from "../ui/layers";
 import { quizReset } from "../ui/quiz";
 import { updateSexSwitch } from "../ui/sexSwitch";
 import { updateStatus } from "../ui/status";
-import { buildTree } from "../ui/tree";
+import { buildTree, restoreTreeState } from "../ui/tree";
 import { leaveCatalog, openCatalog } from "../viewer/catalogMode";
 import { setPlane } from "../viewer/sections";
 import { select } from "../viewer/selection";
@@ -104,6 +104,7 @@ function useAtlas(data: LoadedAtlas): void {
   $<HTMLInputElement>("#mirrorToggle").checked = true;
   buildLayers();
   buildTree();
+  restoreTreeState();
   applyVisibility();
   setPlane("none");
   updateStatus();

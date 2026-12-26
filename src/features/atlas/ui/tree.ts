@@ -2,6 +2,7 @@
 
 import { $, $$, cssColor, el } from "../app/dom";
 import { catName, fmt, isNarrow, state, tr } from "../app/state";
+import { store, tabStore, TREE_STATE_KEY } from "../app/storage";
 import { addOrgan, board } from "../board/board";
 import { bindDragOut } from "../board/dragOut";
 import { overBoard, putOnBoard, sizeOnBoard } from "../board/shelf";
@@ -17,6 +18,107 @@ import { toast } from "./toast";
 
 export let treeKind: TreeKind = "partof";
 const treeRows = new Map<number, HTMLElement[]>();
+let restoringTree = false;
+let treeScrollTimer = 0;
+let treeScrollBound = false;
+
+interface SavedTreeState {
+  kind: TreeKind;
+  open: Partial<Record<TreeKind, string[]>>;
+  scroll: Partial<Record<TreeKind, number>>;
+}
+
+function treeStorageKey(): string | null {
+  const id = state.loaded?.source.id;
+  return id ? TREE_STATE_KEY + id : null;
+}
+
+function readSavedTree(): SavedTreeState | null {
+  const key = treeStorageKey();
+  if (!key) return null;
+  const raw = tabStore.get(key) ?? store.get(key);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<SavedTreeState>;
+    const kind: TreeKind = parsed.kind === "isa" ? "isa" : "partof";
+    return {
+      kind,
+      open: parsed.open && typeof parsed.open === "object" ? parsed.open : {},
+      scroll: parsed.scroll && typeof parsed.scroll === "object" ? parsed.scroll : {},
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveTreeState(): void {
+  if (restoringTree || query || !state.atlas) return;
+  const key = treeStorageKey();
+  if (!key) return;
+  const prev = readSavedTree() ?? { kind: treeKind, open: {}, scroll: {} };
+  const ids = openNodes()
+    .map((ci) => state.atlas!.concepts[ci]?.id)
+    .filter((id): id is string => Boolean(id));
+  prev.kind = treeKind;
+  prev.open[treeKind] = ids;
+  const p = pane();
+  if (!p.hidden) prev.scroll[treeKind] = Math.round(p.scrollTop);
+  const raw = JSON.stringify(prev);
+  tabStore.set(key, raw);
+  store.set(key, raw);
+}
+
+/** Restore the saved tree kind, expanded branches, and scroll position after loading an atlas. */
+export function restoreTreeState(): void {
+  if (!state.atlas) return;
+  if (!treeScrollBound) {
+    treeScrollBound = true;
+    pane().addEventListener(
+      "scroll",
+      () => {
+        if (restoringTree || query || pane().hidden) return;
+        clearTimeout(treeScrollTimer);
+        treeScrollTimer = window.setTimeout(saveTreeState, 150);
+      },
+      { passive: true },
+    );
+  }
+  const saved = readSavedTree();
+  if (!saved) return;
+  restoringTree = true;
+  try {
+    if (saved.kind !== treeKind) {
+      treeKind = saved.kind;
+      for (const b of $$("[data-tree]")) {
+        const on = b.dataset.tree === treeKind;
+        b.classList.toggle("on", on);
+        b.setAttribute("aria-selected", String(on));
+      }
+      buildTree();
+    }
+    const ids = saved.open[treeKind];
+    if (Array.isArray(ids)) {
+      const open = new Set<number>();
+      for (const id of ids) {
+        const ci = state.atlas.findById(id);
+        if (ci >= 0) open.add(ci);
+      }
+      // Collapse any default-expanded roots that the user had closed.
+      for (const li of $$("#tree > li[aria-expanded=true]")) {
+        if (!open.has(Number(li.dataset.ci))) collapseNode(li);
+      }
+      reopenNodes(open);
+    }
+    const y = saved.scroll[treeKind];
+    if (typeof y === "number" && y > 0) {
+      requestAnimationFrame(() => {
+        pane().scrollTop = y;
+      });
+    }
+  } finally {
+    restoringTree = false;
+  }
+}
 
 const CHEVRON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg>';
 
@@ -241,6 +343,7 @@ export function bindTreeDrag(): void {
 function toggleNode(li: HTMLElement): void {
   if (li.getAttribute("aria-expanded") === "true") collapseNode(li);
   else expandNode(li);
+  saveTreeState();
 }
 
 function expandNode(li: HTMLElement): void {
@@ -300,11 +403,11 @@ export function treeKey(ev: KeyboardEvent): void {
     case "Home": go(rows[0]); break;
     case "End": go(rows[rows.length - 1]); break;
     case "ArrowRight":
-      if (hasKids && !open) expandNode(li);
+      if (hasKids && !open) { expandNode(li); saveTreeState(); }
       else if (hasKids) go(li.querySelector<HTMLElement>(":scope > ul > li > .row") ?? undefined);
       break;
     case "ArrowLeft":
-      if (open) collapseNode(li);
+      if (open) { collapseNode(li); saveTreeState(); }
       else go(li.parentElement?.closest("li")?.querySelector<HTMLElement>(":scope > .row") ?? undefined);
       break;
     case "Enter":
@@ -389,4 +492,27 @@ export function setTreeKind(kind: TreeKind): void {
   }
   if (before) before = { open: new Set(), scroll: 0 }; // they were of the other tree
   buildTree();
+  if (!restoringTree && state.atlas) {
+    const saved = readSavedTree();
+    const ids = saved?.open[kind];
+    if (Array.isArray(ids)) {
+      restoringTree = true;
+      try {
+        const open = new Set<number>();
+        for (const id of ids) {
+          const ci = state.atlas.findById(id);
+          if (ci >= 0) open.add(ci);
+        }
+        for (const li of $$("#tree > li[aria-expanded=true]")) {
+          if (!open.has(Number(li.dataset.ci))) collapseNode(li);
+        }
+        reopenNodes(open);
+        const y = saved?.scroll[kind];
+        if (typeof y === "number") pane().scrollTop = y;
+      } finally {
+        restoringTree = false;
+      }
+    }
+    saveTreeState();
+  }
 }

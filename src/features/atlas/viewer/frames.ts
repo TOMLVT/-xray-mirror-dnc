@@ -19,9 +19,11 @@ import {
   roomFor, selectClones, selectedCloneId, selectedClones,
 } from "./clones";
 import { FRONT, frameRect, hugRect, memberRect, onPlane, reframe, type StageClone, type StageFrame, tidyMembers, withNewIds } from "./cloneModel";
+import type { FlowConnector } from "../board/flowModel";
 import { cameraBasis } from "./renderer";
 import { clearSelection, unmark } from "./selection";
-import { frameById, membersOf, picked, setStage, stageClones, stageFrames, toPage, toWorld, wayOnPage } from "./stagePage";
+import { stageFlowDropTarget } from "./stageFlows";
+import { frameById, membersOf, picked, setStage, stageClones, stageFlows, stageFrames, toPage, toWorld, wayOnPage } from "./stagePage";
 
 /** Room between a frame and its cards, and between the cards, in pixels as seen when it is made. */
 const PAD = 20;
@@ -41,10 +43,23 @@ interface FrameDom {
   rect: Rect | null;
 }
 const doms = new Map<string, FrameDom>();
+let hoveredFrameId: string | null = null;
+let dropFrameId: string | null = null;
+
+export const frameScreenRect = (id: string): Rect | null => doms.get(id)?.rect ?? null;
+export const hoveredFrame = (): string | null => hoveredFrameId;
+export function setHoverFrame(id: string | null): void {
+  if (hoveredFrameId === id) return;
+  hoveredFrameId = id;
+  for (const [fid, d] of doms) d.root.classList.toggle("hover", fid === id);
+  state.renderer?.requestRender();
+}
 
 /** Light up the frame that what is being dragged would go into. */
 export function setDropFrame(id: string | null): void {
-  for (const [fid, d] of doms) d.root.classList.toggle("drop", fid === id);
+  dropFrameId = id;
+  const flowTarget = stageFlowDropTarget();
+  for (const [fid, d] of doms) d.root.classList.toggle("drop", fid === id || fid === flowTarget);
 }
 
 function makeDom(id: string): FrameDom {
@@ -93,6 +108,8 @@ export function syncFrames(): void {
     d.root.style.height = `${h.toFixed(1)}px`;
     d.root.style.zIndex = String(n - list.length); // the later over the earlier, all under the cards
     d.root.classList.toggle("on", picked.frame === f.id);
+    d.root.classList.toggle("hover", hoveredFrameId === f.id);
+    d.root.classList.toggle("drop", dropFrameId === f.id || stageFlowDropTarget() === f.id);
     if (d.title.textContent !== f.name) d.title.textContent = d.title.title = f.name;
     const size = `${Math.round(w)} × ${Math.round(h)}`;
     if (d.dim.textContent !== size) d.dim.textContent = size;
@@ -412,7 +429,7 @@ function showWhole(f: StageFrame): void {
 
 // ---- what is picked, whatever it is ----
 
-export const anyPicked = (): boolean => picked.clones.size > 0 || picked.frame !== null;
+export const anyPicked = (): boolean => picked.clones.size > 0 || picked.frame !== null || picked.flow !== null;
 
 /** Move the frame or all the cards that are picked. */
 export function movePicked(dx: number, dy: number): void {
@@ -427,6 +444,12 @@ export function removeFrame(id: string): void {
   commitClones();
 }
 export function removePicked(): void {
+  if (picked.flow) {
+    setStage(stageClones(), stageFrames(), stageFlows().filter((f) => f.id !== picked.flow));
+    picked.flow = null;
+    commitClones();
+    return;
+  }
   if (picked.frame) removeFrame(picked.frame);
   else removeClones(new Set(picked.clones));
 }
@@ -447,23 +470,29 @@ export function focusPicked(): void {
 }
 
 /** A copied frame with its cards, or several cards. A single card has a clipboard of its own (see clones.ts). */
-let copied: { source: string; clones: StageClone[]; frames: StageFrame[] } | null = null;
+let copied: { source: string; clones: StageClone[]; frames: StageFrame[]; flows: FlowConnector[] } | null = null;
 let copies = 0;
 export const forgetCopied = (): void => void (copied = null);
 export const canPasteSet = (): boolean => copied !== null && copied.source === state.loaded?.source.id;
 
 /** The frame or the several cards that are picked, on their own; null when it is a single card or nothing. */
-function takePicked(): { clones: StageClone[]; frames: StageFrame[] } | null {
+function takePicked(): { clones: StageClone[]; frames: StageFrame[]; flows: FlowConnector[] } | null {
   const f = selectedFrame();
-  if (f) return structuredClone({ clones: membersOf(f.id), frames: [f] });
+  if (f) {
+    const members = membersOf(f.id);
+    const ids = new Set([f.id, ...members.map((c) => c.id)]);
+    return structuredClone({ clones: members, frames: [f], flows: stageFlows().filter((fl) => ids.has(fl.from) && ids.has(fl.to)) });
+  }
   const cards = selectedClones();
   if (cards.length < 2) return null;
+  const ids = new Set(cards.map((c) => c.id));
   return {
     clones: cards.map((c) => {
       const { frame: _frame, at: _at, ...rest } = structuredClone(c);
       return { ...rest, pos: [...pagePos(c)] };
     }),
     frames: [],
+    flows: structuredClone(stageFlows().filter((fl) => ids.has(fl.from) && ids.has(fl.to))),
   };
 }
 
@@ -476,13 +505,13 @@ export function copySet(): boolean {
   return true;
 }
 
-function putSet(set: { clones: StageClone[]; frames: StageFrame[] }, by: readonly number[]): void {
+function putSet(set: { clones: StageClone[]; frames: StageFrame[]; flows: FlowConnector[] }, by: readonly number[]): void {
   if (!roomFor(set.clones.length)) return;
-  const { clones, frames } = withNewIds(set.clones, set.frames, newId);
+  const { clones, frames, flows } = withNewIds(set.clones, set.frames, newId, set.flows);
   for (const x of [...clones, ...frames]) x.pos = [x.pos[0] + by[0], x.pos[1] + by[1], x.pos[2] + by[2]];
   const names = stageFrames().map((f) => f.name);
   for (const f of frames) f.name = freeName(f.name, names);
-  setStage([...stageClones(), ...clones], [...stageFrames(), ...frames]);
+  setStage([...stageClones(), ...clones], [...stageFrames(), ...frames], [...stageFlows(), ...flows]);
   if (frames.length) selectFrame(frames[0].id);
   else selectClones(clones.map((c) => c.id));
   commitClones();

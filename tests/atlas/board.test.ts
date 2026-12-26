@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   align, type Board, boardOk, cardFor, cardRect, fitOnCard, type FrameItem, frameBox, pullBox, setFrameBox, tops, withMembers, distribute, fitView, freePlace, meets, moveBeside, newBoard, normalDegrees, type OrganItem, pullFactor, type Rect, reorder, snap, spin, tidy, turnedBox, zoomAt,
 } from "../../src/features/atlas/board/model";
+import {
+  autoFlowPorts, buildFlowPath, cloneFlowsForIds, computeEdgeSlots, flowOk, makeFlow, nearestFlowPort, portAnchor, previewFlow, pruneFlows,
+} from "../../src/features/atlas/board/flowModel";
 import { boxFrom, drawnAt, outline, placeOn, sightThrough } from "../../src/features/atlas/board/shape";
 import type { Atlas } from "../../src/features/atlas/data/model";
 import { activePage, changeSource, contentKey, newFile, pageState, parseFile } from "../../src/features/atlas/practice/model";
@@ -198,5 +201,85 @@ describe("a board in a practice file", () => {
     expect(p.board).toEqual<Board>(newBoard());
     changeSource(f, "bp3d43-lite");
     expect(p.board!.items.length).toBe(1);
+  });
+});
+
+describe("Figma-style flow connectors on a board", () => {
+  const rA: Rect = { l: 0, t: 0, r: 100, b: 100 };
+  const rB: Rect = { l: 260, t: 20, r: 360, b: 120 };
+  const rC: Rect = { l: 10, t: 240, r: 110, b: 340 };
+
+  it("picks clean automatic ports and respects pinned ports", () => {
+    expect(autoFlowPorts(rA, rB)).toEqual({ fromPort: "right", toPort: "left" });
+    expect(autoFlowPorts(rB, rA)).toEqual({ fromPort: "left", toPort: "right" });
+    expect(autoFlowPorts(rA, rC)).toEqual({ fromPort: "bottom", toPort: "top" });
+    expect(autoFlowPorts(rA, rB, "top", "bottom")).toEqual({ fromPort: "top", toPort: "bottom" });
+  });
+
+  it("anchors ports on edges, snaps to the nearest port, and spreads shared edges without crossing", () => {
+    expect(portAnchor(rA, "right")).toEqual([100, 50]);
+    expect(portAnchor(rA, "top", 10)).toEqual([60, 0]);
+    expect(nearestFlowPort(rA, [96, 48]).port).toBe("right");
+    expect(nearestFlowPort(rA, [50, 4]).port).toBe("top");
+
+    const topTarget: Rect = { l: 260, t: -80, r: 360, b: 20 };
+    const botTarget: Rect = { l: 260, t: 160, r: 360, b: 260 };
+    const slots = computeEdgeSlots([
+      { id: "f1", from: "a", to: "bot", fromPort: "right", toPort: "left", fromRect: rA, toRect: botTarget },
+      { id: "f2", from: "a", to: "top", fromPort: "right", toPort: "left", fromRect: rA, toRect: topTarget },
+    ]);
+    // Top target gets the upper (negative) slot offset so the two lines do not cross.
+    expect(slots.get("f2")!.from).toBeLessThan(slots.get("f1")!.from);
+  });
+
+  it("builds valid SVG paths for curved, elbow, and straight routes with arrowheads", () => {
+    const a = portAnchor(rA, "right");
+    const b = portAnchor(rB, "left");
+    const curved = buildFlowPath(a, "right", b, "left", "curved", "end", 2);
+    expect(curved.line).toMatch(/^M.+C/);
+    expect(curved.headEnd).toMatch(/^M.+Z$/);
+    expect(curved.headStart).toBe("");
+
+    const elbow = buildFlowPath(a, "right", b, "left", "elbow", "both", 2);
+    expect(elbow.line).toMatch(/^M/);
+    expect(elbow.headEnd).toMatch(/^M.+Z$/);
+    expect(elbow.headStart).toMatch(/^M.+Z$/);
+
+    const straight = buildFlowPath(a, "right", b, "left", "straight", "none", 2);
+    expect(straight.line).toMatch(/^M.+L/);
+    expect(straight.headEnd).toBe("");
+    expect(straight.headStart).toBe("");
+
+    const prev = previewFlow(a, "right", [220, 60]);
+    expect(prev.line).toMatch(/^M/);
+    expect(prev.head).toBe("");
+
+    const defaultFl = makeFlow("fl0", "a", "b");
+    expect(defaultFl.width).toBe(1);
+    expect(defaultFl.arrow).toBe("none");
+  });
+
+  it("validates, clones with remapped IDs, prunes, and tracks flows in undo history", () => {
+    const fl = makeFlow("fl1", "a", "b", { fromPort: "right", toPort: "left", label: "Máu giàu oxy", color: "#d8402f", route: "elbow", style: "animated", arrow: "both", width: 3 });
+    expect(flowOk(fl)).toBe(true);
+    expect(flowOk({ ...fl, from: "a", to: "a" })).toBe(false);
+    expect(flowOk({ ...fl, color: "red" })).toBe(false);
+    expect(flowOk({ ...fl, route: "zigzag" })).toBe(false);
+    expect(flowOk({ ...fl, width: 20 })).toBe(false);
+
+    const cloned = cloneFlowsForIds([fl, makeFlow("fl2", "a", "c")], new Map([["a", "a2"], ["b", "b2"]]), () => "fl_new");
+    expect(cloned).toHaveLength(1);
+    expect(cloned[0]).toMatchObject({ id: "fl_new", from: "a2", to: "b2", label: "Máu giàu oxy" });
+
+    expect(pruneFlows([fl, makeFlow("fl2", "a", "gone")], new Set(["a", "b"]))).toHaveLength(1);
+
+    const f = newFile("me", "Sơ đồ", "bp3d43-lite", "Trang 1", 1, true);
+    const p = activePage(f);
+    p.board!.items.push(organ({ id: "a" }), organ({ id: "b" }));
+    const before = contentKey(pageState(p));
+    p.board!.flows = [fl];
+    expect(boardOk(p.board)).toBe(true);
+    expect(contentKey(pageState(p))).not.toBe(before);
+    expect(parseFile(JSON.parse(JSON.stringify(f)))?.pages[0].board?.flows).toHaveLength(1);
   });
 });

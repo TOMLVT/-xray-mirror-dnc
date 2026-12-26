@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildCloneTransform, cloneOk, cloneWorldBox, frameOk, frameRect, hugRect, memberRect, onPlane, reframe, type StageClone, type StageFrame, tidyMembers, faced, facedModel, holdStill, unfaced, writeFacing } from "@/features/atlas/viewer/cloneModel";
 import { cameraBasis, zoomCameraAt, type Camera } from "@/features/atlas/viewer/renderer";
 import { changeSource, duplicatePage, exportFiles, History, importFiles, newFile, pageState, parseFile, restoreState } from "@/features/atlas/practice/model";
+import { makeFlow } from "@/features/atlas/board/flowModel";
 
 function applyMat4(m: Float32Array, p: readonly [number, number, number]): [number, number, number] {
   return [
@@ -210,6 +211,7 @@ describe("frames that gather cards", () => {
     const history = new History(pageState(page));
     page.clones = [card("a", [0.1, 0])];
     page.frames = [frame()];
+    page.flows = [makeFlow("fl1", "f1", "a", { label: "Luồng 1", route: "curved" })];
     expect(history.note(pageState(page))).toBe(true);
     page.frames[0].name = "Tiêu hóa";
     expect(history.note(pageState(page))).toBe(true);
@@ -217,20 +219,29 @@ describe("frames that gather cards", () => {
     const [read] = importFiles(exportFiles([file]), "u2", 2000)!;
     expect(read.pages[0].frames![0].name).toBe("Tiêu hóa");
     expect(read.pages[0].clones![0].frame).toBe(read.pages[0].frames![0].id);
+    expect(read.pages[0].flows).toHaveLength(1);
+    expect(read.pages[0].flows![0].from).toBe(read.pages[0].frames![0].id);
+    expect(read.pages[0].flows![0].to).toBe(read.pages[0].clones![0].id);
 
     const dup = duplicatePage(file, page.id)!;
     expect(dup.frames![0].id).not.toBe("f1");
     expect(dup.clones![0].frame).toBe(dup.frames![0].id);
+    expect(dup.flows).toHaveLength(1);
+    expect(dup.flows![0].from).toBe(dup.frames![0].id);
+    expect(dup.flows![0].to).toBe(dup.clones![0].id);
 
     changeSource(file, "hra-vhf-lite");
     expect(page.frames).toBeUndefined();
+    expect(page.flows).toBeUndefined();
     changeSource(file, "bp3d43-lite");
     expect(page.frames).toHaveLength(1);
+    expect(page.flows).toHaveLength(1);
 
     restoreState(page, history.undo()!);
     expect(page.frames![0].name).toBe("Khung 1");
     restoreState(page, history.undo()!);
     expect(page.frames).toBeUndefined();
     expect(page.clones).toBeUndefined();
+    expect(page.flows).toBeUndefined();
   });
 });

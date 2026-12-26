@@ -19,6 +19,7 @@ import {
   align, type AlignTo, type Board, type BoardItem, type BoardView, cardFor, cardRect, clampZoom, frameBox, distribute, fitView, freePlace, MAX_ITEMS, moved, type OrderTo,
   type OrganItem, type Pt, type Rect, reorder, spin, type TextItem, tidy, tops, turnedBox, union, withMembers, zoomAt,
 } from "./model";
+import { cloneFlowsForIds, DEFAULT_FLOW, type FlowConnector, makeFlow, MAX_FLOWS, pruneFlows } from "./flowModel";
 import { boardFrames, settle } from "./frames";
 import { drawOverlay, hideOverlay } from "./overlay";
 import { refreshBoardProps, showBoardProps } from "./props";
@@ -40,6 +41,9 @@ export const board = {
   busy: false,
   picked: new Set<string>(),
   hover: null as string | null,
+  /** Selected and hovered flow connector IDs on the board. */
+  pickedFlow: null as string | null,
+  hoverFlow: null as string | null,
   /** The structure that any drag on it turns, after a double click. */
   turning: null as string | null,
 };
@@ -48,7 +52,9 @@ export const board = {
 let drawn: OrganItem[] = [];
 
 export const items = (): BoardItem[] => board.data?.items ?? [];
+export const flows = (): FlowConnector[] => board.data?.flows ?? [];
 export const itemById = (id: string | null | undefined): BoardItem | undefined => (id ? items().find((i) => i.id === id) : undefined);
+export const flowById = (id: string | null | undefined): FlowConnector | undefined => (id ? flows().find((f) => f.id === id) : undefined);
 export const pickedItems = (): BoardItem[] => items().filter((i) => board.picked.has(i.id));
 /** Those of the picked ones that may be moved and changed. */
 const free = (): BoardItem[] => pickedItems().filter((i) => !i.locked);
@@ -60,6 +66,8 @@ export const pickedOrgans = (): OrganItem[] => pickedItems().filter((i): i is Or
 export function openBoard(data: Board): void {
   board.data = data;
   board.picked = new Set([...board.picked].filter((id) => data.items.some((i) => i.id === id)));
+  if (board.pickedFlow && !(data.flows ?? []).some((f) => f.id === board.pickedFlow)) board.pickedFlow = null;
+  board.hoverFlow = null;
   board.turning = null;
   $("#app").dataset.paper = "";
   resumeBoard();
@@ -70,6 +78,8 @@ export function closeBoard(): void {
   delete $("#app").dataset.paper;
   board.data = null;
   board.picked.clear();
+  board.pickedFlow = null;
+  board.hoverFlow = null;
   syncToolbar();
 }
 
@@ -79,7 +89,7 @@ export function suspendBoard(): void {
   if (!board.on) return;
   stopGlide();
   board.on = board.busy = false;
-  board.hover = board.turning = null;
+  board.hover = board.turning = board.hoverFlow = null;
   delete $("#app").dataset.board;
   state.renderer.scene = null;
   state.renderer.panels = [];
@@ -265,13 +275,98 @@ export const itemCss = (it: OrganItem): string => cssColor(itemColor(it));
 export function pick(ids: Iterable<string>): void {
   const next = new Set(ids);
   if (board.turning && !next.has(board.turning)) board.turning = null;
-  const same = next.size === board.picked.size && [...next].every((id) => board.picked.has(id));
+  const flowCleared = board.pickedFlow !== null;
+  board.pickedFlow = null;
+  const same = !flowCleared && next.size === board.picked.size && [...next].every((id) => board.picked.has(id));
   board.picked = next;
   if (same) return;
   showPickedRows();
   showBoardProps();
   if (board.inBody) paintInBody();
   repaint();
+}
+
+/** Pick a single flow connector (or null to clear). Clears any item selection. */
+export function pickFlow(id: string | null): void {
+  const next = id && flowById(id) ? id : null;
+  const hadItems = board.picked.size > 0;
+  if (next === board.pickedFlow && !hadItems) return;
+  board.picked.clear();
+  board.turning = null;
+  board.pickedFlow = next;
+  showPickedRows();
+  showBoardProps();
+  repaint();
+}
+
+/** Display title for a flow connector (its label, or "From → To"). */
+export function flowTitle(f: FlowConnector): string {
+  if (f.label.trim()) return f.label.trim();
+  const a = itemById(f.from);
+  const b = itemById(f.to);
+  return `${a ? itemName(a) : "?"} → ${b ? itemName(b) : "?"}`;
+}
+
+/** Create and select a new flow connector between two items on the board. */
+export function addFlow(
+  from: string,
+  to: string,
+  opts: Partial<Omit<FlowConnector, "id" | "from" | "to">> = {},
+): FlowConnector | null {
+  if (!board.data || from === to || !itemById(from) || !itemById(to)) return null;
+  const list = board.data.flows ?? [];
+  if (list.length >= MAX_FLOWS) {
+    toast(tr("flow.full", { n: MAX_FLOWS }));
+    return null;
+  }
+  const f = makeFlow(newId(), from, to, { ...DEFAULT_FLOW, ...opts });
+  board.data.flows = [...list, f];
+  pickFlow(f.id);
+  commit();
+  return f;
+}
+
+/** Update properties on a flow connector. */
+export function updateFlow(id: string, patch: Partial<Omit<FlowConnector, "id">>, keep = true): void {
+  const f = flowById(id);
+  if (!f) return;
+  Object.assign(f, patch);
+  if (keep) {
+    commit();
+    showBoardProps();
+  } else {
+    board.busy = true;
+    repaint();
+  }
+}
+
+/** Reverse a flow connector's direction and swap its pinned ports. */
+export function flipFlow(id: string): void {
+  const f = flowById(id);
+  if (!f) return;
+  [f.from, f.to] = [f.to, f.from];
+  const fp = f.fromPort;
+  const tp = f.toPort;
+  if (tp) f.fromPort = tp;
+  else delete f.fromPort;
+  if (fp) f.toPort = fp;
+  else delete f.toPort;
+  commit();
+  showBoardProps();
+}
+
+/** Delete a flow connector by ID. */
+export function removeFlow(id: string | null = board.pickedFlow): void {
+  if (!board.data || !id || !board.data.flows?.length) return;
+  const next = board.data.flows.filter((f) => f.id !== id);
+  if (next.length === board.data.flows.length) return;
+  if (next.length) board.data.flows = next;
+  else delete board.data.flows;
+  if (board.pickedFlow === id) board.pickedFlow = null;
+  if (board.hoverFlow === id) board.hoverFlow = null;
+  showPickedRows();
+  showBoardProps();
+  commit();
 }
 /** Everything that is neither hidden nor locked; what is in a frame goes with it. */
 export const pickAll = (): void => pick(tops(items().filter((i) => !i.hidden && !i.locked)).map((i) => i.id));
@@ -463,6 +558,13 @@ export function removeItems(ids: ReadonlySet<string> = new Set(free().map((i) =>
   if (!board.data || !ids.size) return;
   ids = new Set(withMembers(items(), items().filter((i) => ids.has(i.id))).map((i) => i.id)); // a frame goes with what is in it
   board.data.items = board.data.items.filter((i) => !ids.has(i.id));
+  if (board.data.flows?.length) {
+    const keptIds = new Set(board.data.items.map((i) => i.id));
+    const keptFlows = pruneFlows(board.data.flows, keptIds);
+    if (keptFlows.length) board.data.flows = keptFlows;
+    else delete board.data.flows;
+    if (board.pickedFlow && !keptFlows.some((f) => f.id === board.pickedFlow)) board.pickedFlow = null;
+  }
   const marks = pageMarks();
   for (let i = marks.length - 1; i >= 0; i--) if (marks[i].item && ids.has(marks[i].item!)) marks.splice(i, 1);
   pick([...board.picked].filter((id) => !ids.has(id)));
@@ -472,17 +574,23 @@ export function removeItems(ids: ReadonlySet<string> = new Set(free().map((i) =>
 interface Copied {
   source: string;
   items: BoardItem[];
+  flows: FlowConnector[];
   marks: Mark[];
 }
 let clipboard: Copied | null = null;
 let pasted = 0;
 export const canPaste = (): boolean => clipboard !== null && clipboard.source === state.file?.source;
 
-const take = (list: readonly BoardItem[]): Copied => ({
-  source: state.file!.source,
-  items: structuredClone(withMembers(items(), list)),
-  marks: structuredClone(pageMarks().filter((m) => withMembers(items(), list).some((i) => i.id === m.item))),
-});
+const take = (list: readonly BoardItem[]): Copied => {
+  const all = withMembers(items(), list);
+  const idSet = new Set(all.map((i) => i.id));
+  return {
+    source: state.file!.source,
+    items: structuredClone(all),
+    flows: structuredClone(flows().filter((f) => idSet.has(f.from) && idSet.has(f.to))),
+    marks: structuredClone(pageMarks().filter((m) => idSet.has(m.item ?? ""))),
+  };
+};
 
 /** Put copies down, this far from what they are copies of; they are picked. */
 function putCopies(from: Copied, dx: number, dy: number): boolean {
@@ -498,6 +606,12 @@ function putCopies(from: Copied, dx: number, dy: number): boolean {
   const under = board.data.items.findLastIndex((i) => i.kind === "frame") + 1;
   board.data.items.splice(under, 0, ...made.filter((i) => i.kind === "frame"));
   board.data.items.push(...made.filter((i) => i.kind !== "frame"));
+  const clonedFlows = cloneFlowsForIds(from.flows, ids, newId);
+  if (clonedFlows.length) {
+    const existing = board.data.flows ?? [];
+    const roomFlows = Math.max(0, MAX_FLOWS - existing.length);
+    if (roomFlows > 0) board.data.flows = [...existing, ...clonedFlows.slice(0, roomFlows)];
+  }
   settle(loose);
   for (const m of from.marks) pageMarks().push({ ...structuredClone(m), id: newId(), item: ids.get(m.item!) });
   pick(loose.map((i) => i.id));
@@ -515,7 +629,7 @@ export function copyConceptToBoard(concept: string): void {
   if (!state.file) return;
   const it = organOnCard(concept, PUT_SIZE);
   if (!it) return;
-  clipboard = { source: state.file.source, items: [it], marks: [] };
+  clipboard = { source: state.file.source, items: [it], flows: [], marks: [] };
   pasted = 0;
 }
 export function paste(at?: Pt): void {

@@ -6,6 +6,7 @@ import { renderHome } from "../practice/home";
 import { setTool } from "../practice/tools";
 import { setCommentsOpen } from "../ui/comments";
 import { showInspector } from "../ui/inspector";
+import { setInfoOpen } from "../ui/structureInfo";
 import { quiz, quizReset, quizXray } from "../ui/quiz";
 import { closeDrawers, openDrawer, showTab, sideTab } from "../ui/sidebar";
 import { markTree } from "../ui/tree";
@@ -32,6 +33,7 @@ export function setMode(m: Mode): void {
   if (m !== "explore" && m !== "home") state.split.close(false);
   if (m !== "explore") {
     setCommentsOpen(false);
+    setInfoOpen(false);
     setTool("select");
     suspendBoard();
   }

@@ -6,7 +6,7 @@ import { board } from "../board/board";
 import { frameInBody } from "../board/inBody";
 import { noteOpen, placeMark, selectedMark, selectMark } from "../practice/marks";
 import { presenting } from "../practice/controller";
-import { framing, panning, placing, setTool } from "../practice/tools";
+import { connecting, framing, panning, placing, setTool } from "../practice/tools";
 import { stageMenu } from "../practice/workspace";
 import { handleCommentCanvasClick, isCommentPinning } from "../ui/comments";
 import { bothNames } from "../ui/names";
@@ -21,7 +21,8 @@ import {
   setHoverClone,
   setStagePointer,
 } from "./clones";
-import { drawFrame, dropInFrame, focusFrame, frameAtScreen, movePicked, moveFrameBy, selectFrame, setDropFrame, showBand } from "./frames";
+import { drawFrame, dropInFrame, focusFrame, frameAtScreen, movePicked, moveFrameBy, selectFrame, setDropFrame, setHoverFrame, showBand } from "./frames";
+import { findStageFlowSource, isStageFlowDragging, startStageFlowDrag } from "./stageFlows";
 import { clearSelection, select, unmark, visibleBox } from "./selection";
 import { openSplit, splitBack, splitReady } from "./splitMode";
 import { picked, stageClones } from "./stagePage";
@@ -89,6 +90,13 @@ export function bindStage(): void {
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
   canvas.addEventListener("pointerdown", (e) => {
     canvas.focus({ preventScroll: true });
+    if (e.button === 0 && connecting() && !presenting && !state.split.open && state.mode === "explore" && !board.inBody) {
+      const src = findStageFlowSource(e.clientX, e.clientY);
+      if (src) {
+        startStageFlowDrag(e, { kind: "new", fromId: src.id, fromPort: src.port, fromTool: true });
+        return;
+      }
+    }
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     canvas.setPointerCapture(e.pointerId);
     clearTimeout(splitTimer);
@@ -208,10 +216,11 @@ export function bindStage(): void {
     hoverTimer = window.setTimeout(
       () => {
         hoverTimer = 0;
-        if (!state.atlas || drag) return;
+        if (!state.atlas || drag || isStageFlowDragging()) return;
         const { x, y } = hoverAt;
         if (framing()) {
           setHoverClone(null);
+          setHoverFrame(null);
           canvas.style.cursor = "";
           $("#hoverTip").hidden = true;
           return;
@@ -221,16 +230,18 @@ export function bindStage(): void {
         const tip = $("#hoverTip");
         const r = canvas.getBoundingClientRect();
         if (state.split.open) state.split.over(i, x - r.left, y - r.top);
+        const underEl = document.elementFromPoint(x, y) as HTMLElement | null;
+        const portNode = underEl?.closest<HTMLElement>("[data-stage-port-node]")?.dataset.stagePortNode ?? null;
         const hoverClone =
           !state.split.open && state.mode === "explore" && !board.inBody
-            ? hit?.kind === "extra"
-              ? cloneAt(hit.index)
-              : cloneAtScreen(x, y)
+            ? (portNode ? stageClones().find((c) => c.id === portNode) ?? null : null) ??
+              (hit?.kind === "extra" ? cloneAt(hit.index) : cloneAtScreen(x, y))
             : null;
         setHoverClone(hoverClone?.id ?? null);
         if (hoverClone) {
+          setHoverFrame(null);
           const ci = state.atlas.findById(hoverClone.concept);
-          canvas.style.cursor = placing() || panning() ? "" : "move";
+          canvas.style.cursor = placing() || panning() || connecting() ? "" : "move";
           if (ci >= 0) {
             tip.textContent = `${bothNames(ci)} (${tr("clone.badge")})`;
             tip.style.left = `${x - r.left}px`;
@@ -239,8 +250,11 @@ export function bindStage(): void {
           } else tip.hidden = true;
           return;
         }
-        const onFrame = !state.split.open && state.mode === "explore" && !board.inBody && !placing() && frameAtScreen(x, y) !== null;
-        canvas.style.cursor = placing() || panning() ? "" : onFrame ? "default" : i >= 0 ? TURN_CURSOR : "";
+        const hoverFr = !state.split.open && state.mode === "explore" && !board.inBody && !placing() ? frameAtScreen(x, y) : null;
+        const frameIdHover = portNode && !hoverClone ? portNode : hoverFr?.id ?? null;
+        setHoverFrame(frameIdHover);
+        const onFrame = frameIdHover !== null;
+        canvas.style.cursor = placing() || panning() || connecting() ? "" : onFrame ? "default" : i >= 0 ? TURN_CURSOR : "";
         if (i < 0 || onFrame) {
           tip.hidden = true;
           return;
@@ -263,6 +277,7 @@ export function bindStage(): void {
     clearTimeout(splitTimer);
     state.split.setHover(-1);
     setHoverClone(null);
+    setHoverFrame(null);
     canvas.style.cursor = "";
     $("#hoverTip").hidden = true;
   });

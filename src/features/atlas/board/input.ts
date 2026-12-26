@@ -3,12 +3,13 @@
 import { noMenu } from "../app/dom";
 import { state } from "../app/state";
 import { noteOpen, placeOnBoard, selectedMark, selectMark } from "../practice/marks";
-import { framing, panning, placing, setTool } from "../practice/tools";
+import { connecting, framing, panning, placing, setTool } from "../practice/tools";
 import { bothNames } from "../ui/names";
 import {
   addText, board, boxOf, boxOfAll, commit, duplicatePicked, fitBoard, grow, itemById, items, localBox, lookOnly, panBy, pick, pickedItems, repaint, setTurning, shape,
   stopGlide, toBoard, under, zoomBoard,
 } from "./board";
+import { findFlowSource, isEditingFlowLabel, isFlowDragging, startBoardFlowDrag } from "./flows";
 import { drawBoardFrame, fitFrame, frameAt, settle } from "./frames";
 import { boardMenu } from "./menu";
 import { type BoardItem, fitOnCard, type FrameItem, frameBox, meets, normalDegrees, type OrganItem, type Pt, pullBox, pullFactor, type Rect, setFrameBox, snap, spin, tops, withMembers } from "./model";
@@ -258,11 +259,13 @@ function hover(e: PointerEvent): void {
   if (hoverTimer || e.pointerType === "touch") return;
   hoverTimer = window.setTimeout(() => {
     hoverTimer = 0;
-    if (!board.on || act || panning() || framing()) return;
+    if (!board.on || act || isFlowDragging() || panning() || framing()) return;
     const { x, y } = last;
-    const named = itemAt(document.elementFromPoint(x, y));
-    const hit = named ? null : under(x, y);
-    const id = named ?? (hit && !hit.item.locked ? hit.item.id : null);
+    const underEl = document.elementFromPoint(x, y) as HTMLElement | null;
+    const portNode = underEl?.closest<HTMLElement>("[data-port-node]")?.dataset.portNode ?? null;
+    const named = portNode ? null : itemAt(underEl);
+    const hit = portNode || named ? null : under(x, y);
+    const id = portNode ?? named ?? (hit && !hit.item.locked ? hit.item.id : null);
     if (id !== board.hover) {
       board.hover = id;
       repaint();
@@ -289,10 +292,18 @@ export function bindBoard(): void {
   box.addEventListener("contextmenu", (e) => e.preventDefault());
   box.addEventListener("pointerdown", (e) => {
     const t = e.target as HTMLElement;
-    if (!board.on || t.closest(".bd-card button, .inline-edit, .editing")) return;
-    if (typing()) (document.activeElement as HTMLElement | null)?.blur();
+    if (!board.on || t.closest(".bd-card button, .inline-edit, .editing, .bd-port, .bd-flow-handle, .bd-flow-pill, .bd-flow-bar, .bd-flow-edit, .bd-flow-hit")) return;
+    if (typing() || isEditingFlowLabel()) (document.activeElement as HTMLElement | null)?.blur();
     e.preventDefault(); // no text is marked, and no autoscroll
     box.focus({ preventScroll: true });
+    if (e.button === 0 && connecting() && !lookOnly()) {
+      const r = box.getBoundingClientRect();
+      const src = findFlowSource(e.clientX - r.left, e.clientY - r.top);
+      if (src) {
+        startBoardFlowDrag(e, { kind: "new", fromId: src.item.id, fromPort: src.port, fromTool: true });
+        return;
+      }
+    }
     box.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     stopGlide();

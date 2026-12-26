@@ -4,6 +4,7 @@ import { $, el } from "../app/dom";
 import { state, tr } from "../app/state";
 import { saveImage } from "../viewer/saveImage";
 import { setFilm, setXray } from "../viewer/viewStyle";
+import { restoreZoomMenu } from "../viewer/zoom";
 import type { ViewName } from "../viewer/renderer";
 import { board } from "../board/board";
 import { showBoardProps } from "../board/props";
@@ -78,6 +79,7 @@ export function syncProps(): void {
   const box = $("#fileProps");
   const f = state.file;
   if (!f) {
+    restoreZoomMenu();
     box.textContent = "";
     return;
   }
@@ -85,6 +87,7 @@ export function syncProps(): void {
     showBoardProps();
     return;
   }
+  restoreZoomMenu();
   if (box.contains(document.activeElement) && (document.activeElement as HTMLInputElement).type === "range") {
     const slide = box.querySelector<HTMLInputElement>("#propPlane");
     if (slide) $("#propPlaneVal").textContent = $("#planePosVal").textContent;

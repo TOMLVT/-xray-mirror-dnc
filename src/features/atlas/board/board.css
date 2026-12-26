@@ -12,10 +12,12 @@
 [data-tool="select"] .board-layer { cursor: grab; } [data-tool="select"] .board-layer.over { cursor: move; } [data-tool="select"] .board-layer.over-frame { cursor: default; }
 [data-tool="select"] .board-layer.dragging { cursor: grabbing; }
 [data-tool="hand"] .board-layer { cursor: grab; } [data-tool="hand"] .board-layer.dragging { cursor: grabbing; }
-[data-tool="label"] .board-layer { cursor: text; } [data-tool="note"] .board-layer { cursor: crosshair; } [data-tool="frame"] .board-layer { cursor: crosshair; }
+[data-tool="label"] .board-layer { cursor: text; } [data-tool="note"] .board-layer { cursor: crosshair; } [data-tool="frame"] .board-layer { cursor: crosshair; } [data-tool="flow"] .board-layer { cursor: crosshair; }
+.board-layer.flow-connecting { cursor: crosshair !important; }
 .bd-cards .stage-frame.hover { border-color: color-mix(in srgb, var(--film) 55%, transparent); } .bd-cards .stage-frame.hover .stage-frame-head { color: var(--film); }
+.bd-cards .bd-card.flow-drop { border-color: var(--film); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--film) 42%, transparent), 0 0 0 4px color-mix(in srgb, var(--film) 20%, transparent), 0 14px 32px -10px rgb(0 122 255 / 0.22); }
 .board-layer > * , .bd-outs > div, .bd-guides i, .bd-name, .bd-text { position: absolute; }
-.bd-cards, .bd-words, .bd-guides, .bd-outs { inset: 0; pointer-events: none; }
+.bd-cards, .bd-words, .bd-guides, .bd-outs, .bd-flows, .bd-flow-labels, .bd-flow-ports { inset: 0; pointer-events: none; }
 .bd-cards { isolation: isolate; } /* the cards lie over each other as the structures do */
 .bd-frame:not(.one-card) .bd-edge, .bd-frame.card :is(.bd-spin, .bd-orbit) { display: none; }
 
@@ -76,7 +78,7 @@
 .board-layers .drop-over { border-top-color: var(--film) !important; } .board-layers .drop-under { border-bottom-color: var(--film) !important; }
 
 /* ---------- the right panel ---------- */
-.picked-head { display: flex; align-items: flex-start; gap: 8px; padding: 12px 11px 12px 16px; }
+.picked-head { display: flex; align-items: center; gap: 8px; padding: 12px 11px 12px 16px; }
 .picked-head > div:first-child { flex: 1; min-width: 0; }
 .picked-head h2 { margin: 0; overflow-wrap: anywhere; font: 600 15px/1.4 var(--sans); }
 .picked-head small { display: block; color: var(--muted); font-size: 12.5px; }
@@ -178,3 +180,134 @@ dialog.new-file { width: min(620px, 94vw); padding: 20px; border-radius: 16px; }
 .body-pic i { position: absolute; left: 6px; top: 6px; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 6px; background: var(--panel); color: var(--film); }
 .body-pic svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .prop .body-list + .btn { margin-top: 12px; }
+
+/* ---------- Figma / FigJam-style flow connectors ---------- */
+.bd-flows { width: 100%; height: 100%; overflow: visible; }
+.bd-flow-g { --flow-c: var(--film); }
+.bd-flow-g.reconnecting { opacity: 0.28; }
+.bd-flow-halo { fill: none; stroke: color-mix(in srgb, var(--flow-c) 24%, transparent); stroke-linecap: round; stroke-linejoin: round; opacity: 0; transition: opacity 0.14s ease; }
+.bd-flow-g.hover .bd-flow-halo, .bd-flow-g.on .bd-flow-halo { opacity: 1; }
+.bd-flow-line { fill: none; stroke: var(--flow-c); stroke-linecap: round; stroke-linejoin: round; transition: stroke-opacity 0.14s ease; }
+.bd-flow-line.dashed { stroke-dasharray: 7 5; }
+.bd-flow-line.animated { stroke-dasharray: 7 5; animation: bd-flow-march 0.85s linear infinite; }
+.bd-flow-head { fill: var(--flow-c); stroke: none; }
+.bd-flow-hit { fill: none; stroke: transparent; stroke-width: 16; stroke-linecap: round; pointer-events: stroke; cursor: pointer; }
+.bd-flow-preview { fill: none; stroke: var(--film); stroke-width: 1; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 6 4; animation: bd-flow-march 0.55s linear infinite; }
+.bd-flow-preview-head { fill: var(--film); stroke: none; }
+@keyframes bd-flow-march { to { stroke-dashoffset: -12; } }
+@media (prefers-reduced-motion: reduce) { .bd-flow-line.animated, .bd-flow-preview { animation: none; } }
+
+.bd-flow-pill {
+  --flow-c: var(--film);
+  position: absolute; left: 0; top: 0; max-width: 220px; padding: 3px 10px; border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--flow-c) 38%, var(--glass-edge, rgb(255 255 255 / 0.92)));
+  background: var(--glass, linear-gradient(rgb(255 255 255 / 0.92), rgb(248 251 255 / 0.88)));
+  color: var(--glass-ink, var(--bd-ink));
+  font: 500 12px/1.35 var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  pointer-events: auto; cursor: pointer;
+  -webkit-backdrop-filter: blur(16px) saturate(180%); backdrop-filter: blur(16px) saturate(180%);
+  box-shadow: inset 0 1px 0 var(--glass-shine, #fff), 0 0 0 0.5px rgb(15 23 42 / 0.1), 0 3px 10px -2px rgb(15 23 42 / 0.16);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
+}
+.bd-flow-pill[hidden] { display: none; }
+.bd-flow-pill:hover, .bd-flow-pill.hover, .bd-flow-pill.on {
+  border-color: var(--flow-c);
+  box-shadow: inset 0 1px 0 var(--glass-shine, #fff), 0 0 0 3px color-mix(in srgb, var(--flow-c) 22%, transparent), 0 6px 16px -4px rgb(15 23 42 / 0.22);
+}
+
+.bd-flow-edit {
+  --flow-c: var(--film);
+  position: absolute; transform: translate(-50%, -50%); min-width: 170px; max-width: 280px; height: 30px; padding: 0 12px;
+  border-radius: 999px; border: 1.5px solid var(--flow-c); outline: none;
+  background: var(--panel); color: var(--bone); font: 500 12.5px/1 var(--sans); text-align: center;
+  pointer-events: auto; user-select: text; -webkit-user-select: text;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--flow-c) 22%, transparent), 0 10px 26px -6px rgb(15 23 42 / 0.26);
+}
+
+.bd-port {
+  position: absolute; width: 12px; height: 12px; padding: 0; border-radius: 50%;
+  transform: translate(-50%, -50%);
+  border: 2px solid #fff; background: var(--film);
+  box-shadow: 0 0 0 1px rgb(15 23 42 / 0.18), 0 2px 6px color-mix(in srgb, var(--film) 40%, transparent);
+  pointer-events: auto; cursor: crosshair; opacity: 0.92;
+  transition: transform 0.14s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.14s ease, opacity 0.14s ease;
+}
+.bd-port::after { content: ""; position: absolute; inset: -7px; border-radius: 50%; }
+.bd-port:hover, .bd-port.active, .bd-port.snap {
+  opacity: 1; transform: translate(-50%, -50%) scale(1.38);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--film) 26%, transparent), 0 3px 10px color-mix(in srgb, var(--film) 48%, transparent);
+}
+[data-theme="dark"] .bd-port, .stage.film .bd-port { border-color: #1c222b; }
+
+.bd-flow-handle {
+  --flow-c: var(--film);
+  position: absolute; width: 13px; height: 13px; padding: 0; border-radius: 50%;
+  transform: translate(-50%, -50%);
+  border: 2.5px solid var(--flow-c); background: #fff;
+  box-shadow: 0 1px 5px rgb(15 23 42 / 0.28);
+  pointer-events: auto; cursor: grab;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+.bd-flow-handle::after { content: ""; position: absolute; inset: -8px; border-radius: 50%; }
+.bd-flow-handle:hover { transform: translate(-50%, -50%) scale(1.28); box-shadow: 0 0 0 4px color-mix(in srgb, var(--flow-c) 24%, transparent), 0 2px 8px rgb(15 23 42 / 0.3); }
+.bd-flow-handle:active { cursor: grabbing; }
+.bd-flow-handle[hidden] { display: none; }
+
+/* Compact Figma-style floating toolbar for a selected flow */
+.bd-flow-bar {
+  position: absolute; left: 0; top: 0; z-index: 4; display: flex; align-items: center; gap: 3px; padding: 4px 6px;
+  border-radius: 12px; pointer-events: auto;
+  color: var(--bar-ink, var(--bone)); background: var(--bar-glass, var(--panel));
+  -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%);
+  box-shadow: var(--bar-edge, 0 0 0 0.5px rgb(0 0 0 / 0.1), 0 6px 20px -6px rgb(15 23 42 / 0.24));
+}
+.bd-flow-bar[hidden] { display: none; }
+.bd-flow-bar > button {
+  width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 7px;
+  background: none; color: inherit; cursor: pointer; transition: background-color 0.14s ease, color 0.14s ease;
+}
+.bd-flow-bar > button:hover { background: var(--bar-hover, var(--panel-2)); color: var(--film); }
+.bd-flow-bar > button.danger:hover { background: rgb(220 38 38 / 0.12); color: #dc2626; }
+.bd-flow-bar > button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.bd-fb-sep { width: 1px; height: 18px; margin: 0 3px; background: var(--bar-line, var(--line)); flex: none; }
+.bd-fb-swatches { display: flex; align-items: center; gap: 5px; padding: 0 4px; }
+.bd-fb-dot {
+  --dot: var(--film);
+  width: 15px; height: 15px; padding: 0; border-radius: 50%; border: 1.5px solid rgb(255 255 255 / 0.85);
+  background: var(--dot); cursor: pointer; box-shadow: 0 0 0 0.5px rgb(15 23 42 / 0.2);
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.bd-fb-dot:hover { transform: scale(1.18); }
+.bd-fb-dot.on { box-shadow: 0 0 0 2px var(--dot); transform: scale(1.16); }
+
+/* Flow properties in right inspector & layers list */
+.flow-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 8px; }
+.flow-swatch {
+  --dot: var(--film);
+  width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 2px solid transparent;
+  background: var(--dot); cursor: pointer; box-shadow: 0 0 0 1px rgb(15 23 42 / 0.14);
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.flow-swatch:hover { transform: scale(1.12); }
+.flow-swatch.on { border-color: var(--panel); box-shadow: 0 0 0 2px var(--dot); transform: scale(1.1); }
+.flow-end-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.flow-end-row > span { flex: 0 0 34px; color: var(--muted); font-size: 12.5px; }
+.flow-end-btn {
+  flex: 1; min-width: 0; height: 30px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--panel-2); color: var(--bone); font: 500 12.5px/1 var(--sans); text-align: left;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
+}
+.flow-end-btn:hover { border-color: var(--film); color: var(--film); }
+.flow-end-row select {
+  flex: 0 0 86px; height: 30px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--panel-2); color: var(--bone); font: 12.5px var(--sans);
+}
+.flow-label-input {
+  width: 100%; height: 32px; padding: 0 9px; border: 1px solid transparent; border-radius: 6px; outline: none;
+  background: var(--panel-2); color: var(--bone); font: 13px var(--sans);
+}
+.flow-label-input:hover { border-color: var(--line); }
+.flow-label-input:focus { border-color: var(--film); background: var(--panel); }
+.board-flow-head { margin: 12px 0 4px; padding: 0 10px; font: 600 12px/1.4 var(--sans); color: var(--muted); }
+.board-flows-list li .layer-ic { color: var(--flow-c, var(--film)); }
+@media (pointer: coarse) { .bd-port { width: 16px; height: 16px; } .bd-flow-handle { width: 17px; height: 17px; } }

@@ -1,6 +1,7 @@
 /** Pure data model and 3D math for detached structure copies on the 3D stage, and the frames that gather them. No DOM. */
 
 import { moved, type Rect, tidy, union } from "../board/model";
+import { cloneFlowsForIds, type FlowConnector } from "../board/flowModel";
 
 type Vec3 = [number, number, number];
 
@@ -244,11 +245,19 @@ export function tidyMembers(members: readonly StageClone[], gap: number): void {
   });
 }
 
-/** New ids for copied cards and frames, with the cards still in their frames. */
-export function withNewIds(clones: readonly StageClone[], frames: readonly StageFrame[], newId: () => string): { clones: StageClone[]; frames: StageFrame[] } {
-  const ids = new Map(frames.map((f) => [f.id, newId()]));
+/** New ids for copied cards, frames, and flows, keeping frame memberships and flow links intact. */
+export function withNewIds(
+  clones: readonly StageClone[],
+  frames: readonly StageFrame[],
+  newId: () => string,
+  flows: readonly FlowConnector[] = [],
+): { clones: StageClone[]; frames: StageFrame[]; flows: FlowConnector[] } {
+  const ids = new Map<string, string>();
+  for (const f of frames) ids.set(f.id, newId());
+  for (const c of clones) ids.set(c.id, newId());
   return {
     frames: frames.map((f) => ({ ...structuredClone(f), id: ids.get(f.id)! })),
-    clones: clones.map((c) => ({ ...structuredClone(c), id: newId(), ...(c.frame && { frame: ids.get(c.frame) ?? c.frame }) })),
+    clones: clones.map((c) => ({ ...structuredClone(c), id: ids.get(c.id)!, ...(c.frame && { frame: ids.get(c.frame) ?? c.frame }) })),
+    flows: cloneFlowsForIds(flows, ids, newId),
   };
 }

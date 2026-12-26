@@ -9,6 +9,7 @@ import { state, tr } from "../app/state";
 import { HIDDEN_BY_DEFAULT } from "../data/model";
 import { icon } from "../practice/icons";
 import { syncProps } from "../practice/props";
+import { inspectItem } from "./overlay";
 import { setTool } from "../practice/tools";
 import { applyVisibility } from "../ui/layers";
 import { quiz } from "../ui/quiz";
@@ -248,7 +249,8 @@ export function bodyPicture(): HTMLElement | null {
   const list = organsForBody();
   if (!list.length || !state.loaded) return null;
   const canvas = placePicture([...new Set(list.flatMap(meshesOf))]);
-  const b = el("button", { type: "button", class: "body-pic", title: `${tr("body.see")} (B)`, "aria-label": tr("body.see"), onclick: showInBody }, canvas);
+  const open = (): void => (list.length === 1 ? inspectItem(list[0], { inBody: true }) : showInBody());
+  const b = el("button", { type: "button", class: "body-pic", title: `${tr("body.see")} (B)`, "aria-label": tr("body.see"), onclick: open }, canvas);
   b.appendChild(el("i", { html: icon("inBody") }));
   return b;
 }

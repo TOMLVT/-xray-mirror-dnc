@@ -31,11 +31,13 @@ import {
   anyPicked, canPasteSet, copySet, duplicateSet, focusFrame, focusPicked, groupPicked, pasteSet, removeFrame, removePicked, renameFrame, selectFrame, splitCard,
   splitParts, takeOut, tidyFrame, ungroupFrame, ungroupPicked,
 } from "../viewer/frames";
+import { editStageFlowLabel, selectedStageFlowId } from "../viewer/stageFlows";
 import { membersOf, picked } from "../viewer/stagePage";
 import { focusSelection, select } from "../viewer/selection";
 import { planOf, toggleSplit } from "../viewer/splitMode";
 import { backToStart } from "../viewer/startView";
-import { board, copyPicked, duplicatePicked, faceTo, fitBoard, fitPicked, hideItems, items, itemById, lockItems, nudge, orderPicked, paste, pick, pickAll, pickedItems, pickNext, removeItems, setTurning, setView, alignPicked } from "../board/board";
+import { board, copyPicked, duplicatePicked, faceTo, fitBoard, fitPicked, hideItems, items, itemById, lockItems, nudge, orderPicked, paste, pick, pickAll, pickedItems, pickFlow, pickNext, removeFlow, removeItems, setTurning, setView, alignPicked } from "../board/board";
+import { editBoardFlowLabel } from "../board/flows";
 import { backToBoard, frameInBody, showInBody, syncBodyBar, toggleInBody } from "../board/inBody";
 import { showNames } from "../board/menu";
 import { canUnframe, fitFrame, frameThePicked, unframePicked } from "../board/frames";
@@ -67,7 +69,7 @@ export function renderToolbar(): void {
     return b;
   };
   const drop = (title: string, open: (b: HTMLElement) => void): HTMLElement => button("caret", title, { class: "tool-drop", "aria-haspopup": "menu" }, open);
-  const pressed = (t: "label" | "note" | "frame"): void => setTool(tool === t ? "select" : t);
+  const pressed = (t: "label" | "note" | "frame" | "flow"): void => setTool(tool === t ? "select" : t);
   const looks = el("div", { class: "tool-seg", role: "group", "aria-label": tr("vm.title") });
   for (const [look, ic, key] of LOOKS) looks.appendChild(button(ic, tr(key), { "data-look": look }, () => setLook(look)));
   const hand = el("div", { class: "tool-pair" }, [
@@ -77,6 +79,7 @@ export function renderToolbar(): void {
           { label: tr("practice.toolSelect"), keys: "V", checked: tool === "select", run: () => setTool("select") },
           { label: tr("practice.toolHand"), keys: tr("practice.space"), checked: tool === "hand", run: () => setTool("hand") },
           { label: tr("frame.tool"), keys: "Shift+F", checked: tool === "frame", run: () => setTool("frame") },
+          { label: tr("flow.tool"), keys: board.data ? "L" : "Shift+L", checked: tool === "flow", run: () => setTool("flow") },
           "-",
           ...(board.data
             ? [
@@ -93,6 +96,7 @@ export function renderToolbar(): void {
       ),
     ]);
   const frame = button("frame", `${tr("frame.tool")} (Shift+F)\n${tr("frame.straight")}`, { "data-tool-set": "frame" }, () => pressed("frame"));
+  const flow = button("flow", `${tr("flow.tool")} (${board.data ? "L" : "Shift+L"})\n${tr("flow.toolHint")}`, { "data-tool-set": "flow" }, () => pressed("flow"));
   if (board.data) {
     const where = el("div", { class: "tool-seg", role: "group", "aria-label": tr("body.where") }, [
       button("grid", tr("body.onBoard"), { "data-where": "board" }, backToBoard),
@@ -101,6 +105,7 @@ export function renderToolbar(): void {
     bar.append(
       hand,
       frame,
+      flow,
       button("text", `${tr("board.toolText")} (T)`, { "data-tool-set": "label" }, () => pressed("label")),
       el("hr"),
       where,
@@ -117,6 +122,7 @@ export function renderToolbar(): void {
   bar.append(
     hand,
     frame,
+    flow,
     button("label", `${tr("practice.toolLabel")} (T)`, { "data-tool-set": "label" }, () => pressed("label")),
     button("note", `${tr("practice.toolNote")} (C)`, { "data-tool-set": "note" }, () => pressed("note")),
     el("hr"),
@@ -202,6 +208,7 @@ export function stageMenu(
       canPasteSet() ? { label: tr("frame.pasteHere"), keys: "Ctrl+V", run: () => pasteSet(at) } : canPasteClone() && { label: tr("clone.pasteHere", { name: copiedStructureName() }), keys: "Ctrl+V", run: () => pasteStructure(at) },
       "-",
       { label: tr("frame.focus"), keys: "Shift+2", run: () => focusFrame(id) },
+      Boolean(state.file) && { label: tr("flow.connectFrom"), keys: "Shift+L", run: () => setTool("flow") },
       { label: tr("frame.rename"), run: () => renameFrame(id) },
       { label: tr("frame.tidy"), disabled: !cards.length, run: () => tidyFrame(id) },
       { label: tr("frame.pickCards"), disabled: !cards.length, run: () => selectClones(cards.map((c) => c.id)) },
@@ -235,6 +242,7 @@ export function stageMenu(
     openMenu(at, [
       { label: tr("clone.inspect"), run: () => inspectClone(clone.id) },
       { label: tr("clone.focus"), keys: "Shift+2", run: () => focusClone(clone.id) },
+      Boolean(state.file) && { label: tr("flow.connectFrom"), keys: "Shift+L", run: () => setTool("flow") },
       { label: tr("clone.copy"), keys: "Ctrl+C", run: () => copyStructure(clone.concept, clone) },
       { label: tr("clone.duplicate"), keys: "Ctrl+D", run: () => duplicateStructure(clone.concept, clone) },
       "-",
@@ -416,7 +424,8 @@ export function practiceKey(e: KeyboardEvent): boolean {
     if (anyPicked()) focusPicked();
     else focusSelection();
   } else if ((e.key === "Delete" || e.key === "Backspace") && anyPicked()) removePicked();
-  else if (e.key === "Escape" && anyPicked() && tool !== "frame") clearCloneSelection();
+  else if (e.key === "Enter" && selectedStageFlowId()) editStageFlowLabel(selectedStageFlowId()!);
+  else if (e.key === "Escape" && anyPicked() && tool !== "frame" && tool !== "flow") clearCloneSelection();
   else if (!state.file) return false;
   else if (e.key === " ") {
     const at = document.activeElement;
@@ -424,6 +433,7 @@ export function practiceKey(e: KeyboardEvent): boolean {
     holdHand(true);
   } else if (k === "v") setTool("select");
   else if (k === "f" && e.shiftKey) setTool("frame");
+  else if (k === "l" && e.shiftKey) setTool("flow");
   else if (k === "t") setTool("label");
   else if (k === "c") setTool("note");
   else if (e.key === "Escape" && tool !== "select") setTool("select");
@@ -486,24 +496,32 @@ function boardKey(e: KeyboardEvent): boolean {
     holdHand(true);
   } else if (k === "v") setTool("select");
   else if (k === "f" && e.shiftKey) setTool("frame");
+  else if (k === "l") setTool(tool === "flow" ? "select" : "flow");
   else if (k === "h") setTool("hand");
   else if (k === "t") setTool("label");
   else if (k === "c") setTool("note");
   else if (k === "n") showNames();
-  else if (k === "b") showInBody();
+  else if (k === "b") {
+    const sel = pickedItems();
+    if (board.on && !board.inBody && sel.length === 1 && sel[0].kind === "organ") inspectItem(sel[0], { inBody: true });
+    else showInBody();
+  }
   else if (e.key === "Escape") {
     if (!$("#scrim").hidden) return false;
     if (tool !== "select") setTool("select");
     else if (noteOpen()) closeNote();
     else if (selectedMark()) selectMark(null);
     else if (board.turning) setTurning(null);
+    else if (board.pickedFlow) pickFlow(null);
     else pick([]);
   } else if (e.key === "Delete" || e.key === "Backspace") {
     if (selectedMark()) deleteMark(selectedMark()!);
+    else if (board.pickedFlow) removeFlow();
     else removeItems();
   } else if (e.key === "Enter") {
     if (onButton) return false;
-    if (one?.kind === "text") editText(one.id);
+    if (board.pickedFlow) editBoardFlowLabel(board.pickedFlow);
+    else if (one?.kind === "text") editText(one.id);
     else if (one?.kind === "frame") fitFrame(one);
     else if (one?.kind === "organ" && one.card) inspectItem(one);
     else if (one) setTurning(board.turning ? null : one.id);

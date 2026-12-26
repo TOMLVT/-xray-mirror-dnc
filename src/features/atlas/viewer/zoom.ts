@@ -47,6 +47,13 @@ export function syncZoom(): void {
   if (n.textContent !== text) n.textContent = text;
 }
 
+/** Return the zoom menu button to the inspector tab bar when no section hosts it. */
+export function restoreZoomMenu(): void {
+  const menu = $("#zoomMenu");
+  const tabs = $(".insp-tabs");
+  if (menu.parentElement !== tabs) tabs.append(menu);
+}
+
 export function bindZoom(): void {
   $("#zoomMenu").addEventListener("click", () => {
     const at = (p: number): MenuEntry => ({ label: tr("zoom.to", { n: p }), keys: p === 100 ? "Ctrl+0" : undefined, run: () => zoomTo(p) });

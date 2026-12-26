@@ -4,7 +4,7 @@ import { $, $$ } from "../app/dom";
 import { state } from "../app/state";
 import { icon } from "./icons";
 
-export type Tool = "select" | "hand" | "frame" | "label" | "note";
+export type Tool = "select" | "hand" | "frame" | "flow" | "label" | "note";
 export let tool: Tool = "select";
 /** The space bar is down: the hand, for as long as it is. */
 let space = false;
@@ -26,6 +26,8 @@ export const panning = (): boolean => space || tool === "hand";
 export const placing = (): "label" | "note" | null => (!space && (tool === "label" || tool === "note") ? tool : null);
 /** A drag draws a frame on the model page. */
 export const framing = (): boolean => !space && tool === "frame";
+/** A drag connects cards or frames with a flow arrow. */
+export const connecting = (): boolean => !space && tool === "flow";
 
 function show(): void {
   $("#stage").dataset.tool = space ? "hand" : tool;
@@ -41,4 +43,5 @@ function show(): void {
     (move as HTMLElement).dataset.icon = ic;
     move.innerHTML = icon(ic);
   }
+  state.renderer?.requestRender();
 }

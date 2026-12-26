@@ -1,6 +1,7 @@
 /** The cards and frames that lie beside the body on the page that is open (or while exploring freely), and which are picked. */
 
 import { state } from "../app/state";
+import { type FlowConnector, pruneFlows } from "../board/flowModel";
 import { activePage } from "../practice/model";
 import { type Facing, faced, FRONT, holdStill, seenAs, type StageClone, type StageFrame, unfaced, writeFacing } from "./cloneModel";
 import { cameraBasis } from "./renderer";
@@ -8,6 +9,7 @@ import { cameraBasis } from "./renderer";
 interface Holder {
   clones?: StageClone[];
   frames?: StageFrame[];
+  flows?: FlowConnector[];
   facing?: [number, number, number];
 }
 
@@ -30,16 +32,32 @@ function holder(): Holder | null {
 
 export const stageClones = (): StageClone[] => holder()?.clones ?? [];
 export const stageFrames = (): StageFrame[] => holder()?.frames ?? [];
+export const stageFlows = (): FlowConnector[] => holder()?.flows ?? [];
 
-/** Put other lists in place of these; an empty one leaves nothing on the page. */
-export function setStage(clones: StageClone[], frames: StageFrame[] = stageFrames()): void {
+/** Put other lists in place of these; an empty one leaves nothing on the page. Automatically prunes dangling flows. */
+export function setStage(clones: StageClone[], frames: StageFrame[] = stageFrames(), flows: FlowConnector[] = stageFlows()): void {
   const h = holder();
   if (!h) return;
   if (clones.length) h.clones = clones;
   else delete h.clones;
   if (frames.length) h.frames = frames;
   else delete h.frames;
+  const validIds = new Set([...clones.map((c) => c.id), ...frames.map((f) => f.id)]);
+  const keptFlows = pruneFlows(flows, validIds);
+  if (keptFlows.length) h.flows = keptFlows;
+  else delete h.flows;
+  if (picked.flow && !keptFlows.some((f) => f.id === picked.flow)) picked.flow = null;
   h.facing ??= [0, 0, 0];
+}
+
+export function setStageFlows(flows: FlowConnector[]): void {
+  const h = holder();
+  if (!h) return;
+  const validIds = new Set([...(h.clones ?? []).map((c) => c.id), ...(h.frames ?? []).map((f) => f.id)]);
+  const kept = pruneFlows(flows, validIds);
+  if (kept.length) h.flows = kept;
+  else delete h.flows;
+  if (picked.flow && !kept.some((f) => f.id === picked.flow)) picked.flow = null;
 }
 
 export const frameById = (id: string | null | undefined): StageFrame | undefined => (id ? stageFrames().find((f) => f.id === id) : undefined);
@@ -89,5 +107,5 @@ export function faceStage(p: Holder, camera: { yaw: number; pitch: number } | un
   p.facing = [0, 0, 0];
 }
 
-/** Either cards (the last one picked comes last) or one frame. */
-export const picked = { clones: new Set<string>(), frame: null as string | null };
+/** Either cards (the last one picked comes last), one frame, or one flow connector. */
+export const picked = { clones: new Set<string>(), frame: null as string | null, flow: null as string | null };

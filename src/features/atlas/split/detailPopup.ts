@@ -45,6 +45,62 @@ interface MeshEntry {
   elIndex: number;
   mesh: THREE.Mesh;
   baseColor: THREE.Color;
+  solidMat: THREE.MeshStandardMaterial;
+  filmMat?: THREE.ShaderMaterial;
+}
+
+interface BodyMeshEntry {
+  mesh: THREE.Mesh;
+  baseColor: THREE.Color;
+  solidMat: THREE.MeshStandardMaterial;
+  filmMat?: THREE.ShaderMaterial;
+  filmGain: number;
+}
+
+type LookMode = "basic" | "xray" | "film";
+
+const FILM_VS = `
+varying vec3 vNormalView;
+varying vec3 vViewDir;
+void main() {
+  vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+  vNormalView = normalize(normalMatrix * normal);
+  vViewDir = normalize(-mvPos.xyz);
+  gl_Position = projectionMatrix * mvPos;
+}`;
+
+const FILM_FS = `
+uniform vec3 uColor;
+uniform float uGain;
+uniform float uSel;
+varying vec3 vNormalView;
+varying vec3 vViewDir;
+void main() {
+  vec3 N = normalize(vNormalView);
+  vec3 V = normalize(vViewDir);
+  float f = 1.0 - abs(dot(N, V));
+  float glow = (0.05 + 0.85 * pow(f, 2.4)) * uGain;
+  vec3 tint = mix(vec3(0.70, 0.86, 1.0), uColor, 0.28);
+  vec3 c = tint * glow;
+  vec3 selColor = vec3(0.28, 0.72, 1.0);
+  c = mix(c, selColor * (0.35 + f) * uGain, uSel * 0.85);
+  gl_FragColor = vec4(c, 1.0);
+}`;
+
+function createFilmMaterial(color: THREE.Color, gain: number): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    vertexShader: FILM_VS,
+    fragmentShader: FILM_FS,
+    uniforms: {
+      uColor: { value: color.clone() },
+      uGain: { value: gain },
+      uSel: { value: 0 },
+    },
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
 }
 
 const ICON = {
@@ -52,8 +108,9 @@ const ICON = {
   prev: '<path d="M15 6l-6 6 6 6"/>',
   next: '<path d="M9 6l6 6-6 6"/>',
   rotate: '<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>',
+  basic: '<circle cx="12" cy="4.5" r="2"/><path d="M8 8.5h8l-1 6h-1.5L13 21h-2l-.5-6.5H9z"/>',
   xray: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17M5 8.5c2.5 1.2 11.5 1.2 14 0M5 15.5c2.5-1.2 11.5-1.2 14 0"/>',
-  wire: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/>',
+  film: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 3v18M16 3v18M4 8h4M4 13h4M4 18h4M16 8h4M16 13h4M16 18h4"/>',
   zoomIn: '<path d="M12 5v14M5 12h14"/>',
   zoomOut: '<path d="M5 12h14"/>',
   reset: '<path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/>',
@@ -201,11 +258,10 @@ export class SplitDetailPopup {
   /** Where a part lies in the picture and how large it is there. */
   private placeOf: ((els: readonly number[]) => { at: THREE.Vector3; size: number } | null) | null = null;
   private autoRotate = false;
-  private xray = false;
-  private wireframe = false;
+  private lookMode: LookMode = "basic";
   private inBody = false;
   private bodyGroup: THREE.Group | null = null;
-  private bodyMeshes: THREE.Mesh[] = [];
+  private bodyMeshes: BodyMeshEntry[] = [];
   private ensureBody: (() => void) | null = null;
   private bodyFrameDist = 8;
   private bodyMaxDist = 12;
@@ -268,7 +324,7 @@ export class SplitDetailPopup {
     return at(this.cb.locale(), key, vars);
   }
 
-  open(plan: Plan, layerIndex: number, atlas: Atlas, geometry: AtlasGeometry, links: readonly FlowLink[]): void {
+  open(plan: Plan, layerIndex: number, atlas: Atlas, geometry: AtlasGeometry, links: readonly FlowLink[], opts?: { inBody?: boolean }): void {
     this.currentPlan = plan;
     this.currentAtlas = atlas;
     this.currentGeom = geometry;
@@ -276,11 +332,10 @@ export class SplitDetailPopup {
     this.currentIndex = layerIndex;
     this.lit = null;
     this.autoRotate = false;
-    this.xray = false;
-    this.wireframe = false;
-    this.inBody = false;
+    this.lookMode = "basic";
 
     this.disposeViewer();
+    this.inBody = Boolean(opts?.inBody);
     if (!this.backdrop) {
       this.backdrop = createEl("div", "split-popup-backdrop");
       this.backdrop.addEventListener("pointerdown", (e) => {
@@ -324,12 +379,14 @@ export class SplitDetailPopup {
     this.resizeObs = null;
     for (const item of this.entries) {
       item.mesh.geometry.dispose();
-      (item.mesh.material as THREE.Material).dispose();
+      item.solidMat.dispose();
+      item.filmMat?.dispose();
     }
     this.entries = [];
-    for (const mesh of this.bodyMeshes) {
-      mesh.geometry.dispose();
-      (mesh.material as THREE.Material).dispose();
+    for (const item of this.bodyMeshes) {
+      item.mesh.geometry.dispose();
+      item.solidMat.dispose();
+      item.filmMat?.dispose();
     }
     this.bodyMeshes = [];
     this.bodyGroup = null;
@@ -427,20 +484,43 @@ export class SplitDetailPopup {
 
     // Bottom 3D toolbar
     const toolsBar = createEl("div", "split-popup-tools");
+    const mkSep = (): HTMLSpanElement => {
+      const s = createEl("span", "sp-tool-sep");
+      s.setAttribute("aria-hidden", "true");
+      return s;
+    };
     const btnAuto = mkBtn("sp-tool-btn", ICON.rotate, this.tr("split.popupAutoRotate"), () => {
       this.autoRotate = !this.autoRotate;
       btnAuto.classList.toggle("on", this.autoRotate);
     });
-    const btnXray = mkBtn("sp-tool-btn", ICON.xray, this.tr("tool.xray"), () => {
-      this.xray = !this.xray;
-      btnXray.classList.toggle("on", this.xray);
-      this.updateMaterials();
-    });
-    const btnWire = mkBtn("sp-tool-btn", ICON.wire, this.tr("split.popupWireframe"), () => {
-      this.wireframe = !this.wireframe;
-      btnWire.classList.toggle("on", this.wireframe);
-      this.updateMaterials();
-    });
+    const lookSpecs: readonly [LookMode, string, AtlasKey][] = [
+      ["basic", ICON.basic, "vm.basic"],
+      ["xray", ICON.xray, "tool.xray"],
+      ["film", ICON.film, "tool.film"],
+    ];
+    const lookBtns: [LookMode, HTMLButtonElement][] = [];
+    const syncLooks = (): void => {
+      for (const [m, b] of lookBtns) {
+        const on = this.lookMode === m;
+        b.classList.toggle("on", on);
+        b.setAttribute("aria-pressed", String(on));
+      }
+      stageWrap.classList.toggle("film", this.lookMode === "film");
+    };
+    const lookSeg = createEl("div", "sp-tool-seg");
+    lookSeg.setAttribute("role", "group");
+    lookSeg.setAttribute("aria-label", this.tr("vm.title"));
+    for (const [mode, iconPath, key] of lookSpecs) {
+      const b = mkBtn("sp-tool-btn", iconPath, this.tr(key), () => {
+        if (this.lookMode === mode) return;
+        this.lookMode = mode;
+        syncLooks();
+        this.updateMaterials();
+      });
+      lookBtns.push([mode, b]);
+      lookSeg.append(b);
+    }
+    syncLooks();
     const btnZoomOut = mkBtn("sp-tool-btn", ICON.zoomOut, this.tr("zoom.out"), () => {
       this.zoom(1.2);
     });
@@ -460,9 +540,7 @@ export class SplitDetailPopup {
       this.tree?.reset();
       this.lookAt(null);
     });
-    toolsBar.append(btnAuto, btnXray, btnWire, btnZoomOut, btnZoomIn, btnReset);
-    const sep = createEl("span", "sp-tool-sep");
-    sep.setAttribute("aria-hidden", "true");
+    toolsBar.append(btnAuto, mkSep(), lookSeg, mkSep(), btnZoomOut, btnZoomIn, btnReset);
     const btnBody = mkBtn("sp-tool-btn", ICON.body, this.tr("body.see"), () => {
       this.inBody = !this.inBody;
       btnBody.classList.toggle("on", this.inBody);
@@ -470,6 +548,7 @@ export class SplitDetailPopup {
       if (this.inBody) {
         this.ensureBody?.();
         if (this.bodyGroup) this.bodyGroup.visible = true;
+        this.updateMaterials();
         this.targetYaw = 0;
         this.targetPitch = 0.08;
         this.targetLook.set(0, 0, 0);
@@ -479,8 +558,9 @@ export class SplitDetailPopup {
         this.lookAt(this.chosen && !this.chosen.whole ? this.chosen.part.els : null);
       }
     });
-    btnBody.setAttribute("aria-pressed", "false");
-    toolsBar.append(sep, btnBody);
+    btnBody.classList.toggle("on", this.inBody);
+    btnBody.setAttribute("aria-pressed", String(this.inBody));
+    toolsBar.append(mkSep(), btnBody);
     const { onOpenFull } = this.cb;
     if (onOpenFull) {
       const btnFull = mkBtn("sp-tool-btn", ICON.expand, this.tr("split.popupFullView"), () => {
@@ -619,6 +699,16 @@ export class SplitDetailPopup {
     this.backdrop.append(modal);
 
     this.initViewer(canvas, stageWrap, plan, layer, atlas, this.currentGeom);
+    if (this.inBody) {
+      this.ensureBody?.();
+      if (this.bodyGroup) this.bodyGroup.visible = true;
+      this.updateMaterials();
+      this.yaw = this.targetYaw = 0;
+      this.pitch = this.targetPitch = 0.08;
+      this.look.set(0, 0, 0);
+      this.targetLook.set(0, 0, 0);
+      this.dist = this.targetDist = this.bodyFrameDist;
+    }
     this.showPart();
   }
 
@@ -738,11 +828,12 @@ export class SplitDetailPopup {
         if (e.t === "skin") skinEls.push(i);
         else if (e.t === "bone" || e.t === "cartilage") boneEls.push(i);
       });
-      const addLayer = (els: number[], color: number, opacity: number): void => {
+      const addLayer = (els: number[], color: number, opacity: number, filmGain: number): void => {
         const geo = buildMergedGeometry(atlas, geometry, els, center);
         if (!geo) return;
-        const mat = new THREE.MeshStandardMaterial({
-          color,
+        const baseColor = new THREE.Color(color);
+        const solidMat = new THREE.MeshStandardMaterial({
+          color: baseColor.clone(),
           roughness: 0.78,
           metalness: 0.02,
           transparent: true,
@@ -750,13 +841,13 @@ export class SplitDetailPopup {
           depthWrite: false,
           side: THREE.FrontSide,
         });
-        const mesh = new THREE.Mesh(geo, mat);
+        const mesh = new THREE.Mesh(geo, solidMat);
         mesh.renderOrder = -1;
         bg.add(mesh);
-        this.bodyMeshes.push(mesh);
+        this.bodyMeshes.push({ mesh, baseColor, solidMat, filmGain });
       };
-      addLayer(boneEls, 0xb8c4d4, 0.24);
-      addLayer(skinEls, 0xd9bda1, 0.14);
+      addLayer(boneEls, 0xb8c4d4, 0.24, 0.35);
+      addLayer(skinEls, 0xd9bda1, 0.14, 0.16);
       group.add(bg);
       this.bodyGroup = bg;
     };
@@ -767,15 +858,15 @@ export class SplitDetailPopup {
       const geo = buildElementGeometry(geometry, m.o, m.n, center);
       const col = plan.colors.get(elIndex) ?? elementColor(atlas, elIndex);
       const baseColor = new THREE.Color(col[0], col[1], col[2]);
-      const mat = new THREE.MeshStandardMaterial({
+      const solidMat = new THREE.MeshStandardMaterial({
         color: baseColor.clone(),
         roughness: 0.44,
         metalness: 0.06,
         side: THREE.DoubleSide,
       });
-      const mesh = new THREE.Mesh(geo, mat);
+      const mesh = new THREE.Mesh(geo, solidMat);
       group.add(mesh);
-      this.entries.push({ elIndex, mesh, baseColor });
+      this.entries.push({ elIndex, mesh, baseColor, solidMat });
     }
 
     this.yaw = this.targetYaw = 0.4;
@@ -796,7 +887,7 @@ export class SplitDetailPopup {
     const hitTargets = (clientX: number, clientY: number, includeBody: boolean): THREE.Intersection[] => {
       if (!this.camera) return [];
       const targets: THREE.Object3D[] = this.entries.map((x) => x.mesh);
-      if (includeBody && this.inBody && this.bodyGroup?.visible) targets.push(...this.bodyMeshes);
+      if (includeBody && this.inBody && this.bodyGroup?.visible) targets.push(...this.bodyMeshes.map((x) => x.mesh));
       if (!targets.length) return [];
       const rect = canvas.getBoundingClientRect();
       const ndc = new THREE.Vector2(
@@ -904,12 +995,21 @@ export class SplitDetailPopup {
   }
 
   private updateMaterials(): void {
-    const { lit } = this;
+    const { lit, lookMode } = this;
+    const isFilm = lookMode === "film";
+    const isXray = lookMode === "xray";
     for (const item of this.entries) {
-      const mat = item.mesh.material as THREE.MeshStandardMaterial;
       const isLit = !lit || lit.has(item.elIndex);
-      mat.wireframe = this.wireframe;
-      if (this.xray) {
+      if (isFilm) {
+        item.filmMat ??= createFilmMaterial(item.baseColor, 0.85);
+        item.filmMat.uniforms.uGain.value = lit ? (isLit ? 1.15 : 0.22) : 0.85;
+        item.filmMat.uniforms.uSel.value = lit && isLit ? 0.65 : 0;
+        item.mesh.material = item.filmMat;
+        continue;
+      }
+      const mat = item.solidMat;
+      item.mesh.material = mat;
+      if (isXray) {
         mat.transparent = true;
         mat.opacity = isLit ? 0.42 : 0.12;
         mat.depthWrite = false;
@@ -926,6 +1026,14 @@ export class SplitDetailPopup {
       if (lit && isLit) mat.emissive.copy(item.baseColor).multiplyScalar(0.18);
       else mat.emissive.setHex(0x000000);
       mat.needsUpdate = true;
+    }
+    for (const item of this.bodyMeshes) {
+      if (isFilm) {
+        item.filmMat ??= createFilmMaterial(item.baseColor, item.filmGain);
+        item.mesh.material = item.filmMat;
+      } else {
+        item.mesh.material = item.solidMat;
+      }
     }
   }
 }

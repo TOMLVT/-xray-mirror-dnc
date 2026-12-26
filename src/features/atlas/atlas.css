@@ -64,7 +64,7 @@ svg { flex: none; }
   --rail: 68px;
   --side-mini: var(--rail); /* folded down to the icons */
   --side-col: var(--side-cur);
-  --insp-cur: var(--insp-w, 350px);
+  --insp-cur: var(--insp-w, 340px);
   --insp-col: var(--insp-cur);
   grid-template-columns: var(--side-col) minmax(0, 1fr) var(--insp-col);
   grid-template-rows: 56px minmax(0, 1fr);
@@ -281,6 +281,7 @@ svg { flex: none; }
 .insp-tabs .tab:hover { color: var(--bone); }
 .insp-tabs .tab.on { color: var(--film); font-weight: 600; }
 .zoom-menu { flex: none; display: flex; align-items: center; gap: 2px; margin-left: auto; padding: 6px 4px 6px 8px; border: 0; border-radius: 6px; background: none; font-size: 13px; font-variant-numeric: tabular-nums; }
+.prop header .zoom-menu { padding: 3px 4px 3px 8px; margin-right: -4px; }
 .zoom-menu:hover { background: var(--panel-2); }
 .zoom-menu svg { width: 14px; height: 14px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .pane { flex: 1; overflow: auto; overflow-x: hidden; min-height: 0; display: flex; flex-direction: column; }
@@ -476,7 +477,9 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--film); }
   .tag-actions button:lang(en) span { white-space: normal; line-height: 1.2; }
 }
 
-.mirror-ref { border: 0; border-radius: var(--r-m); padding: 10px 12px; background: var(--panel-2); }
+.mirror-ref { border: 1px solid var(--line); border-radius: var(--r-m); padding: 10px 12px; background: transparent; }
+.info-panel { padding-top: 12px; --ink-now: var(--bone); }
+.info-panel[hidden] { display: none; }
 .mirror-ref h3 { margin: 0 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--film); }
 .mirror-ref p { margin: 0; font-size: 13.5px; }
 

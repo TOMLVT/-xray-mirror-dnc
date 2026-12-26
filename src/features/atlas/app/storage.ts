@@ -60,6 +60,8 @@ export const MINI_KEY = "xr_atlas_side_mini";
 export const INSP_MINI_KEY = "xr_atlas_insp_mini";
 /** The sidebar page that is open, for a reload of this tab; atlas.html reads it (and MINI_KEY) before first paint. */
 export const PAGE_KEY = "xr_atlas_side_page";
+/** Expanded branches and scroll of the structure tree, per atlas source. */
+export const TREE_STATE_KEY = "xr_atlas_tree_";
 /** "comments" while they are open in the right panel, for a reload of this tab. */
 export const RIGHT_KEY = "xr_atlas_right_page";
 

@@ -3,19 +3,21 @@
 import { $, el } from "../app/dom";
 import { state, tr } from "../app/state";
 import type { Rgb } from "../data/model";
-import { findReference, loadReference, referenceText } from "../data/reference";
 import { icon, type IconName } from "../practice/icons";
 import { bodySection, lookSection, section } from "../practice/props";
 import { otherName } from "../ui/names";
+import { syncInfoTab } from "../ui/structureInfo";
+import { restoreZoomMenu } from "../viewer/zoom";
 import {
-  alignPicked, board, boxOfAll, cardPicked, commit, distributePicked, duplicatePicked, faceTo, grow, hideItems, itemColor, itemCss, itemName, items, localBox, lockItems, orderPicked, pick, partsOf,
-  pickedItems, pickedOrgans, removeItems, sameScale, setTurning, shape, takeApart, tidyPicked,
+  alignPicked, board, boxOfAll, cardPicked, commit, distributePicked, duplicatePicked, faceTo, flipFlow, flowById, grow, hideItems, itemColor, itemCss, itemName, items, localBox, lockItems,
+  orderPicked, pick, partsOf, pickedItems, pickedOrgans, removeFlow, removeItems, sameScale, setTurning, takeApart, tidyPicked, updateFlow,
 } from "./board";
+import { FLOW_ARROWS, FLOW_LABEL_MAX, FLOW_PALETTE, FLOW_PORTS, FLOW_ROUTES, FLOW_STYLES, type FlowConnector, type FlowPort } from "./flowModel";
+import { flowEndpointName } from "./flows";
 import { tidyBoardFrame, unframePicked } from "./frames";
 import { backToBoard, bodyPicture, organsForBody } from "./inBody";
 import type { AlignTo, BoardItem, OrganItem, TextItem } from "./model";
 import { BOARD_TEXT_MAX, membersOf, normalDegrees, tops, withMembers } from "./model";
-import { boxFrom } from "./shape";
 
 /** Brings the figures of the panel in line while something is dragged. */
 let updaters: (() => void)[] = [];
@@ -127,33 +129,182 @@ export function showBoardProps(): void {
   if (!(board.on || board.inBody) || !state.file) return;
   // A figure being typed or slid keeps its place; the others follow it.
   const at = document.activeElement as HTMLInputElement | null;
-  if (at && box.contains(at) && (at.dataset.typed || at.type === "range" || at.type === "color" || at.tagName === "TEXTAREA") && box.dataset.of === [...board.picked].join()) {
+  const selKey = board.pickedFlow ? `flow:${board.pickedFlow}` : [...board.picked].join();
+  if (at && box.contains(at) && (at.dataset.typed || at.type === "range" || at.type === "color" || at.tagName === "TEXTAREA" || at.classList.contains("flow-label-input")) && box.dataset.of === selKey) {
     refreshBoardProps();
     return;
   }
   const again = at && box.contains(at) ? at.getAttribute("aria-label") : null;
-  box.dataset.of = [...board.picked].join();
+  box.dataset.of = selKey;
   updaters = [];
   const picked = pickedItems();
-  box.replaceChildren(...(board.inBody ? bodySections() : picked.length ? pickedSections(picked) : pageSections()));
+  const pickedFl = board.pickedFlow ? flowById(board.pickedFlow) : undefined;
+  restoreZoomMenu();
+  box.replaceChildren(...(board.inBody ? bodySections() : pickedFl ? flowSections(pickedFl) : picked.length ? pickedSections(picked) : pageSections()));
   if (again) box.querySelector<HTMLElement>(`[aria-label="${CSS.escape(again)}"]`)?.focus({ preventScroll: true });
+  syncInfoTab();
 }
 
 function pageSections(): HTMLElement[] {
   return [lookSection(), bodySection()];
 }
 
+function flowSections(fl: FlowConnector): HTMLElement[] {
+  const { id } = fl;
+  const routeSub = `${flowEndpointName(fl.from)} → ${flowEndpointName(fl.to)}`;
+  const head = el("header", { class: "picked-head" }, [
+    el("div", {}, [el("h2", { text: tr("flow.title") }), el("small", { text: routeSub })]),
+    tools([
+      ["flowFlip", tr("flow.flip"), () => flipFlow(id)],
+      ["trash", tr("flow.delete"), () => removeFlow(id)],
+    ], "head-tools"),
+  ]);
+
+  // Label section
+  const labelInput = el("input", {
+    type: "text",
+    class: "flow-label-input",
+    maxlength: String(FLOW_LABEL_MAX),
+    placeholder: tr("flow.labelPh"),
+    "aria-label": tr("flow.label"),
+  }) as HTMLInputElement;
+  labelInput.value = fl.label;
+  labelInput.addEventListener("input", () => {
+    const clean = labelInput.value.slice(0, FLOW_LABEL_MAX);
+    updateFlow(id, { label: clean }, false);
+  });
+  labelInput.addEventListener("change", () => {
+    updateFlow(id, { label: labelInput.value.replace(/\s+/g, " ").trim().slice(0, FLOW_LABEL_MAX) }, true);
+  });
+  labelInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") labelInput.blur();
+  });
+  updaters.push(() => {
+    if (document.activeElement !== labelInput) labelInput.value = fl.label;
+  });
+
+  // Route, line style, arrowhead segmented controls
+  const seg = <T extends string>(options: readonly T[], current: T, keyPrefix: string, onPick: (v: T) => void): HTMLElement =>
+    el(
+      "div",
+      { class: "seg full-seg", role: "group" },
+      options.map((opt) =>
+        el("button", {
+          type: "button",
+          class: opt === current ? "on" : "",
+          "aria-pressed": String(opt === current),
+          text: tr(`${keyPrefix}.${opt}` as never),
+          onclick: () => onPick(opt),
+        }),
+      ),
+    );
+
+  // Color presets + custom picker
+  const swatches = el("div", { class: "flow-swatches" });
+  for (const p of FLOW_PALETTE) {
+    const sw = el("button", {
+      type: "button",
+      class: `flow-swatch${fl.color === p.hex ? " on" : ""}`,
+      title: tr(`flow.color.${p.key}` as never),
+      "aria-label": tr(`flow.color.${p.key}` as never),
+      onclick: () => updateFlow(id, { color: p.hex }),
+    });
+    if (p.hex) sw.style.setProperty("--dot", p.hex);
+    swatches.appendChild(sw);
+  }
+  const colorInput = el("input", { type: "color", "aria-label": tr("flow.color") }) as HTMLInputElement;
+  const accentHex = getComputedStyle(document.documentElement).getPropertyValue("--film").trim();
+  colorInput.value = fl.color || (/^#[0-9a-fA-F]{6}$/.test(accentHex) ? accentHex : "#007aff");
+  colorInput.addEventListener("input", () => updateFlow(id, { color: colorInput.value }, false));
+  colorInput.addEventListener("change", () => updateFlow(id, { color: colorInput.value }, true));
+  const resetColor = fl.color
+    ? el("button", {
+        type: "button",
+        class: "mini-btn",
+        title: tr("flow.colorAccent"),
+        "aria-label": tr("flow.colorAccent"),
+        html: icon("reset"),
+        onclick: () => updateFlow(id, { color: "" }),
+      })
+    : null;
+
+  // Stroke width slider + numeric field
+  const widthSlide = el("input", { type: "range", min: "1", max: "6", step: "0.5", "aria-label": tr("flow.width") }) as HTMLInputElement;
+  widthSlide.value = String(fl.width);
+  widthSlide.addEventListener("input", () => {
+    updateFlow(id, { width: Number(widthSlide.value) }, false);
+    refreshBoardProps();
+  });
+  widthSlide.addEventListener("change", () => updateFlow(id, { width: Number(widthSlide.value) }, true));
+  const widthFld = field({
+    label: "px",
+    title: tr("flow.width"),
+    min: 1,
+    max: 8,
+    get: () => fl.width,
+    set: (v) => updateFlow(id, { width: Math.round(v * 2) / 2 }, false),
+  });
+  updaters.push(() => {
+    if (document.activeElement !== widthSlide) widthSlide.value = String(fl.width);
+  });
+
+  // Endpoint selectors (click node to select it; choose auto or pinned port)
+  const portSelect = (cur: FlowPort | undefined, onSet: (p: FlowPort | undefined) => void): HTMLElement => {
+    const sel = el("select", { "aria-label": tr("flow.endpoints") }) as HTMLSelectElement;
+    sel.appendChild(el("option", { value: "", text: tr("flow.port.auto") }));
+    for (const p of FLOW_PORTS) sel.appendChild(el("option", { value: p, text: tr(`flow.port.${p}` as never) }));
+    sel.value = cur ?? "";
+    sel.addEventListener("change", () => onSet((sel.value || undefined) as FlowPort | undefined));
+    return sel;
+  };
+  const endRow = (label: string, nodeId: string, curPort: FlowPort | undefined, onPort: (p: FlowPort | undefined) => void): HTMLElement =>
+    el("div", { class: "flow-end-row" }, [
+      el("span", { text: label }),
+      el("button", { type: "button", class: "flow-end-btn", text: flowEndpointName(nodeId), title: flowEndpointName(nodeId), onclick: () => pick([nodeId]) }),
+      portSelect(curPort, onPort),
+    ]);
+
+  return [
+    head,
+    section(tr("flow.label"), null, [labelInput]),
+    section(tr("flow.route"), null, [
+      seg(FLOW_ROUTES, fl.route, "flow.route", (route) => updateFlow(id, { route })),
+      el("div", { style: "margin-top:8px" }, seg(FLOW_STYLES, fl.style, "flow.style", (style) => updateFlow(id, { style }))),
+      el("div", { style: "margin-top:8px" }, seg(FLOW_ARROWS, fl.arrow, "flow.arrow", (arrow) => updateFlow(id, { arrow }))),
+      el("div", { style: "margin-top:10px" }, button("flowFlip", tr("flow.flip"), () => flipFlow(id))),
+    ]),
+    section(tr("board.look"), null, [
+      el("div", { class: "alpha-row" }, [widthSlide, widthFld]),
+      swatches,
+      el("div", { class: "color-row" }, [colorInput, el("span", { text: fl.color ? fl.color.toUpperCase() : tr("flow.colorAccent") }), resetColor]),
+    ]),
+    section(tr("flow.endpoints"), null, [
+      endRow(tr("flow.from"), fl.from, fl.fromPort, (fromPort) => {
+        const patch: Partial<FlowConnector> = {};
+        if (fromPort) patch.fromPort = fromPort;
+        else delete fl.fromPort;
+        updateFlow(id, patch, true);
+      }),
+      endRow(tr("flow.to"), fl.to, fl.toPort, (toPort) => {
+        const patch: Partial<FlowConnector> = {};
+        if (toPort) patch.toPort = toPort;
+        else delete fl.toPort;
+        updateFlow(id, patch, true);
+      }),
+    ]),
+  ];
+}
+
 /** While they are shown in the body: what they are, and where one goes back. */
 function bodySections(): HTMLElement[] {
   const list = organsForBody();
   if (!list.length) return [];
-  const [one] = list;
   const back = button("board", tr("body.back"), backToBoard);
   if (list.length > 1) {
     const rows = list.map((i) => el("li", {}, el("button", { type: "button", class: "mark-go", onclick: () => pick([i.id]) }, [el("i", { class: "swatch", style: `background:${itemCss(i)};margin-top:2px` }), el("span", { text: itemName(i) })])));
     return [headOf(list), section(tr("body.shown"), null, [el("ul", { class: "mark-list body-list" }, rows), back])];
   }
-  return [headOf(list), section(tr("board.about"), null, [measured(one), describe(one), back])];
+  return [headOf(list), el("section", { class: "prop" }, [back])];
 }
 
 function headOf(picked: readonly BoardItem[]): HTMLElement {
@@ -162,8 +313,10 @@ function headOf(picked: readonly BoardItem[]): HTMLElement {
   const locked = picked.every((i) => i.locked);
   const ci = one?.kind === "organ" ? (state.atlas?.findById(one.concept) ?? -1) : -1;
   const alt = ci >= 0 && one?.name === "" ? otherName(ci) : "";
+  const main = one ? itemName(one) : tr("board.picked", { n: picked.length });
+  const title = alt && alt !== main ? `${main} (${alt})` : main;
   return el("header", { class: "picked-head" }, [
-    el("div", {}, [el("h2", { text: one ? itemName(one) : tr("board.picked", { n: picked.length }) }), alt ? el("small", { text: alt }) : null]),
+    el("div", {}, [el("h2", { text: title })]),
     board.inBody ? null : tools([
       [locked ? "lock" : "unlock", tr(locked ? "board.unlock" : "board.lock"), () => lockItems(picked)],
       [hidden ? "eyeOff" : "eye", tr(hidden ? "practice.show1" : "insp.hide"), () => hideItems(picked)],
@@ -208,8 +361,7 @@ function pickedSections(picked: BoardItem[]): HTMLElement[] {
   if (text) out.push(textSection(text));
   const where = organs.length ? bodyPicture() : null;
   if (where) out.push(section(tr("body.where"), null, [where]));
-  out.push(
-    section(tr("board.place"), null, [
+  const placeSec = section(tr("board.place"), null, [
       tools(lines.map(([ic, to]) => [ic, tr(`board.align.${to}`), () => alignPicked(to), !many])),
       many
         ? tools([
@@ -235,8 +387,9 @@ function pickedSections(picked: BoardItem[]): HTMLElement[] {
           ["copy", tr("practice.duplicate"), () => duplicatePicked()],
         ], "tool-row plain"),
       ]),
-    ]),
-  );
+    ]);
+  placeSec.querySelector("header")!.append($("#zoomMenu"));
+  out.push(placeSec);
   if (organs.length) {
     const card = el("input", { type: "checkbox", class: "toggle" });
     card.checked = organs.every((o) => o.card);
@@ -258,7 +411,9 @@ function pickedSections(picked: BoardItem[]): HTMLElement[] {
   if (!frames) out.push(lookOf(picked, off));
   if (organ) {
     const parts = partsOf(organ).length;
-    out.push(section(tr("board.about"), null, [measured(organ), describe(organ), parts > 1 && !organ.locked ? button("apart", tr("board.takeApart"), () => takeApart(organ)) : null]));
+    if (parts > 1 && !organ.locked) {
+      out.push(el("section", { class: "prop" }, [button("apart", tr("board.takeApart"), () => takeApart(organ))]));
+    }
   }
   return out;
 }
@@ -350,33 +505,4 @@ function textSection(it: TextItem): HTMLElement {
   });
   updaters.push(() => document.activeElement !== area && (area.value = it.text));
   return section(tr("board.text"), null, [area, el("div", { class: "fld-row" }, field({ label: "T", title: tr("board.textSize"), min: 4, max: 2000, get: () => it.size, set: (v) => (it.size = v), off: it.locked }))]);
-}
-
-/** Its real size, seen from the front. */
-function measured(it: OrganItem): HTMLElement | null {
-  const s = shape(it);
-  if (!s) return null;
-  const b = boxFrom(s, { yaw: 0, pitch: 0, scale: 100 });
-  const cm = (n: number): string => n.toLocaleString(state.locale === "vi" ? "vi-VN" : "en-US", { maximumFractionDigits: n < 10 ? 1 : 0 });
-  return el("p", { class: "note", text: tr("board.real", { h: cm(b.b - b.t), w: cm(b.r - b.l) }) });
-}
-
-/** What the reference says about it: the beginning, the rest on a press. */
-function describe(it: OrganItem): HTMLElement {
-  const p = el("p", { class: "about-text", tabindex: "0" });
-  p.addEventListener("click", () => p.classList.toggle("all"));
-  const a = state.atlas;
-  const ci = a?.findById(it.concept) ?? -1;
-  p.hidden = true;
-  if (a && ci >= 0) {
-    void loadReference().then((data) => {
-      const hit = findReference(data, a.concepts[ci].name);
-      if (!hit?.exact) return;
-      const { text, lang } = referenceText(hit.article, state.locale);
-      p.textContent = text;
-      p.lang = lang;
-      p.hidden = !text;
-    }, () => undefined);
-  }
-  return p;
 }

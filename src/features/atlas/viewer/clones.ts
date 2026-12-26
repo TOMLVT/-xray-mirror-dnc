@@ -20,6 +20,7 @@ import { nameOf } from "../ui/names";
 import { detailPanels } from "../ui/structureInfo";
 import { toast, toastDone } from "../ui/toast";
 import { dropInFrame, forgetCopied, framePanels, syncFrames } from "./frames";
+import { stageFlowDropTarget, syncStageFlows } from "./stageFlows";
 import { cameraBasis, type ExtraItem } from "./renderer";
 import { select } from "./selection";
 import { buildCloneTransform, cloneWorldBox, facedModel, FRONT, MAX_CLONE_SCALE, MAX_CLONES, MIN_CLONE_SCALE, onPlane, type StageClone } from "./cloneModel";
@@ -115,7 +116,7 @@ export function inspectClone(id: string): void {
   if (c) inspectStructure(id, c.concept, undefined, (ci) => select(ci >= 0 ? ci : (state.atlas?.findById(c.concept) ?? -1), { focus: true }));
 }
 /** The same for a card on a board, which may show only some of the meshes. */
-export function inspectStructure(id: string, concept: string, some: number[] | undefined, see: (ci: number) => void): void {
+export function inspectStructure(id: string, concept: string, some: number[] | undefined, see: (ci: number) => void, opts?: { inBody?: boolean }): void {
   const a = state.atlas;
   const g = state.loaded?.geometry;
   if (!a || !g) return;
@@ -132,7 +133,7 @@ export function inspectStructure(id: string, concept: string, some: number[] | u
     strays: [],
     colors: new Map(tints()),
   };
-  getDetailPopup().open(plan, 0, a, g, []);
+  getDetailPopup().open(plan, 0, a, g, [], opts);
 }
 
 /** Where a card is written to be on the page, as seen from the front. One in a frame goes with the frame. */
@@ -163,17 +164,21 @@ export function cloneAtScreen(clientX: number, clientY: number): StageClone | nu
   return null;
 }
 
+export const hoveredClone = (): string | null => hoveredCloneId;
+
 export function setHoverClone(id: string | null): void {
   if (hoveredCloneId === id) return;
   hoveredCloneId = id;
   for (const [cid, dom] of cardDoms) dom.root.classList.toggle("hover", cid === id);
+  state.renderer?.requestRender();
 }
 
-/** Nothing beside the body is picked any more, neither cards nor a frame. */
+/** Nothing beside the body is picked any more, neither cards, frame, nor flow. */
 export function clearCloneSelection(): void {
-  if (!picked.clones.size && !picked.frame) return;
+  if (!picked.clones.size && !picked.frame && !picked.flow) return;
   picked.clones.clear();
   picked.frame = null;
+  picked.flow = null;
   state.renderer?.requestRender();
 }
 
@@ -182,6 +187,7 @@ export function selectClone(id: string | null, add = false): void {
   const had = id !== null && picked.clones.has(id);
   if (!add) picked.clones.clear();
   picked.frame = null;
+  picked.flow = null;
   if (add && had) picked.clones.delete(id);
   else if (id && stageClones().some((c) => c.id === id)) picked.clones.add(id);
   const c = selectedClone();
@@ -298,6 +304,7 @@ export function syncCloneCards(): void {
       dom.root.hidden = true;
       dom.rect = null;
     }
+    syncStageFlows();
     return;
   }
   const layer = ensureCardsLayer();
@@ -354,6 +361,7 @@ export function syncCloneCards(): void {
     dom.root.classList.toggle("many", picked.clones.size > 1); // sizes are changed one at a time
     dom.root.classList.toggle("small", Math.min(w, h) < 64); // no room for the button
     dom.root.classList.toggle("hover", clone.id === hoveredCloneId);
+    dom.root.classList.toggle("flow-drop", clone.id === stageFlowDropTarget());
     dom.root.style.transform = `translate(${l.toFixed(1)}px, ${t.toFixed(1)}px)`;
     dom.root.style.width = `${w.toFixed(1)}px`;
     dom.root.style.height = `${h.toFixed(1)}px`;
@@ -367,6 +375,7 @@ export function syncCloneCards(): void {
       cardDoms.delete(id);
     }
   }
+  syncStageFlows();
 }
 
 /** Figma-style selection frame: 4 edge resize strips, 4 corner grips, and W × H pill. */
@@ -774,9 +783,9 @@ export function removeClones(ids: ReadonlySet<string>): void {
   commitClones();
 }
 
-/** Every card, and the frames with them. */
+/** Every card, and the frames and flows with them. */
 export function clearAllClones(): void {
-  setStage([], []);
+  setStage([], [], []);
   clearCloneSelection();
   commitClones();
 }

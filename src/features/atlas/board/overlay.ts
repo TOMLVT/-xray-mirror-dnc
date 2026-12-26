@@ -5,6 +5,7 @@ import { state, tr } from "../app/state";
 import { inlineEdit } from "../ui/inlineEdit";
 import { INSPECT_SVG, inspectStructure } from "../viewer/clones";
 import { board, boxOf, boxOfAll, commit, itemById, itemName, items, LINE, localBox, lookOnly, pick, pickedItems, renameItem, repaint, shape, toStage, wordsFont } from "./board";
+import { createFlowHosts, drawBoardFlows, flowDropTarget, hideBoardFlows, paintBoardFlows } from "./flows";
 import { showInBody } from "./inBody";
 import type { BoardItem, FrameItem, Guide, OrganItem, Rect, TextItem } from "./model";
 import { BOARD_TEXT_MAX } from "./model";
@@ -52,6 +53,7 @@ function build(): Parts {
   for (const side of ["n", "s", "w", "e"]) frame.append(el("i", { class: `clone-edge bd-edge ${side}`, "data-edge": side }));
   const orbit = el("i", { class: "bd-orbit", "data-orbit": "", html: TURN });
   frame.append(orbit);
+  const flowHosts = createFlowHosts();
   const p: Parts = {
     frames: el("div", { class: "bd-cards" }),
     cards: el("div", { class: "bd-cards" }),
@@ -65,11 +67,12 @@ function build(): Parts {
     empty: el("div", { class: "bd-empty" }, [el("span", { class: "bd-empty-ic", html: EMPTY_ICON }), el("p")]),
   };
   box.setAttribute("aria-label", tr("board.page"));
-  box.replaceChildren(p.frames, p.cards, p.words, p.guides, p.hover, p.outs, p.frame, p.size, p.marquee, p.empty);
+  box.replaceChildren(p.frames, p.cards, p.words, flowHosts.svg, flowHosts.labels, p.guides, p.hover, p.outs, p.frame, flowHosts.ports, p.size, p.marquee, p.empty);
   return p;
 }
 
 export function hideOverlay(): void {
+  hideBoardFlows();
   editing = null;
   nodes.clear();
   cards.clear();
@@ -128,13 +131,19 @@ function nameNode(it: OrganItem): HTMLElement {
 }
 
 /** Look closer at what is on a card, in 3D. */
-export function inspectItem(it: OrganItem): void {
+export function inspectItem(it: OrganItem, opts?: { inBody?: boolean }): void {
   const off = new Set(it.off);
   const els = shape(it)?.els.filter((e) => !off.has(state.atlas!.elements[e].k));
-  inspectStructure(it.id, it.concept, els, () => {
-    pick([it.id]);
-    showInBody();
-  });
+  inspectStructure(
+    it.id,
+    it.concept,
+    els,
+    () => {
+      pick([it.id]);
+      showInBody();
+    },
+    opts,
+  );
 }
 
 /** The card a structure lies on, the same as those beside the body. */
@@ -160,6 +169,7 @@ function cardNode(it: OrganItem, order: number, hovered: boolean): void {
   Object.assign(n.style, { transform: `translate(${px(x)}, ${px(y)})`, width: px(w), height: px(h), zIndex: String(order) });
   n.classList.toggle("on", board.picked.has(it.id));
   n.classList.toggle("hover", hovered);
+  n.classList.toggle("flow-drop", flowDropTarget() === it.id);
   n.classList.toggle("small", Math.min(w, h) < 64);
   const button = n.querySelector<HTMLElement>("button")!;
   button.hidden = (state.atlas?.findById(it.concept) ?? -1) < 0; // a whole layer, or the body
@@ -183,7 +193,7 @@ function frameNode(it: FrameItem, order: number): void {
   Object.assign(n.style, { transform: `translate(${px(x)}, ${px(y)})`, width: px(it.w * z), height: px(it.h * z), zIndex: String(order) });
   n.classList.toggle("on", board.picked.has(it.id));
   n.classList.toggle("hover", board.hover === it.id && !board.busy);
-  n.classList.toggle("drop", aids.drop === it.id);
+  n.classList.toggle("drop", aids.drop === it.id || flowDropTarget() === it.id);
   const name = n.querySelector<HTMLElement>(".stage-frame-name")!;
   if (name.textContent !== itemName(it)) name.textContent = name.title = itemName(it);
 }
@@ -287,6 +297,7 @@ export function drawOverlay(): void {
   if (!p.empty.hidden) {
     p.empty.querySelector("p")!.textContent = tr("board.emptyLead");
   }
+  drawBoardFlows();
 }
 
 /** Type a name over the one shown. */
@@ -416,6 +427,7 @@ export function paintWords(ctx: CanvasRenderingContext2D, k: number, names = tru
     }
   }
   ctx.restore();
+  paintBoardFlows(ctx, k, names);
 }
 
 /** Whether a place on the stage belongs to something of the overlay that has a use of its own. */

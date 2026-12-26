@@ -41,7 +41,7 @@ import { bindCommentsUI, positionCommentPins, setCommentsOpen, setCommentsUser }
 import { positionPin, updateActions } from "./ui/inspector";
 import { applyVisibility } from "./ui/layers";
 import { nameOf } from "./ui/names";
-import { detailPanels } from "./ui/structureInfo";
+import { bindInfoTabUI, detailPanels } from "./ui/structureInfo";
 import { addOrgan, board, layScene, syncBoard } from "./board/board";
 import { bindBoard } from "./board/input";
 import { bindPaneResizer, PANES } from "./ui/panes";
@@ -192,6 +192,7 @@ function boot(): void {
   bindBoard();
   bindUI();
   bindCommentsUI();
+  bindInfoTabUI();
   const page = tabStore.get(PAGE_KEY) ?? "";
   showTab(sideItem(page) && page !== "practice" && page !== "shelf" ? page : sideTab);
   const linked = hashParams();

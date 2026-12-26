@@ -9,6 +9,7 @@ import { labelMarks } from "../practice/marks";
 import { currentTheme } from "../ui/appearance";
 import { bothNames } from "../ui/names";
 import { shownEdges } from "./orientationMarks";
+import { paintStageFlows } from "./stageFlows";
 
 /** PNG of the view with the selected structure's name and the data attribution burnt in. */
 export function saveImage(): void {
@@ -66,6 +67,7 @@ export function saveImage(): void {
     ctx.fillText(m.text, (m.x + inset) * px, m.y * px);
   }
   paintWords(ctx, px);
+  paintStageFlows(ctx, px, dark, face);
   ctx.textAlign = "left";
   ctx.textBaseline = "bottom";
   if (state.selection >= 0) {

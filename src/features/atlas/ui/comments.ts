@@ -723,9 +723,12 @@ export function syncInspectorForComments(): void {
   panel.hidden = !show;
   inspector.classList.toggle("comments-mode", show);
   if (show) {
-    for (const id of ["#inspectEmpty", "#fileProps", "#tag", "#splitCard", "#mirrorRef", "#wiki", "#ai"]) {
+    for (const id of ["#inspectEmpty", "#fileProps", "#infoPanel", "#tag", "#splitCard", "#mirrorRef", "#wiki", "#ai"]) {
       $(id).hidden = true;
     }
+    const infoBtn = $("#modeInfo");
+    infoBtn.classList.remove("on");
+    infoBtn.setAttribute("aria-selected", "false");
   }
   syncCommentsBadge();
 }

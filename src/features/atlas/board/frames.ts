@@ -7,6 +7,7 @@ import { tr } from "../app/state";
 import { freeName, newId } from "../practice/model";
 import { toast } from "../ui/toast";
 import { board, boxOf, boxOfAll, commit, fitBoard, itemById, items, pick, pickedItems, room, shiftItems } from "./board";
+import { pruneFlows } from "./flowModel";
 import { type BoardItem, type FrameItem, frameBox, hugBox, membersOf, middleOf, type Pt, type Rect, setFrameBox, tidy, union } from "./model";
 
 /** What a mere click with the tool makes, in pixels. */
@@ -79,8 +80,17 @@ export function frameThePicked(): void {
   const f = frameOver(hugBox(all), list);
   // A frame that has given everything to the new one has done its work.
   board.data.items = items().filter((i) => !left.has(i.id) || membersOf(items(), i.id).length > 0);
+  pruneDanglingFlows();
   pick([f.id]);
   commit();
+}
+
+function pruneDanglingFlows(): void {
+  if (!board.data?.flows?.length) return;
+  const kept = pruneFlows(board.data.flows, new Set(board.data.items.map((i) => i.id)));
+  if (kept.length) board.data.flows = kept;
+  else delete board.data.flows;
+  if (board.pickedFlow && !kept.some((fl) => fl.id === board.pickedFlow)) board.pickedFlow = null;
 }
 
 /** The frames that are picked, or those that what is picked lies in. */
@@ -97,6 +107,7 @@ export function unframePicked(): void {
   const free = items().filter((i) => i.frame !== undefined && gone.has(i.frame));
   for (const i of free) delete i.frame;
   board.data.items = items().filter((i) => !gone.has(i.id));
+  pruneDanglingFlows();
   pick(free.map((i) => i.id));
   commit();
 }

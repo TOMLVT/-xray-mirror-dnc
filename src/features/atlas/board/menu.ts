@@ -2,11 +2,14 @@
 
 import { state, tr } from "../app/state";
 import { labelMenuName, placeOnBoard } from "../practice/marks";
+import { setTool } from "../practice/tools";
 import { toggleUi } from "../practice/workspace";
 import { openLibrary } from "../ui/sidebar";
 import { openMenu } from "../ui/menu";
 import { saveImage } from "../viewer/saveImage";
-import { addText, board, canPaste, cardPicked, commit, copyPicked, duplicatePicked, faceTo, fitBoard, fitPicked, hideItems, lockItems, orderPicked, partsOf, paste, pick, pickAll, pickedItems, pickedOrgans, removeItems, sameScale, takeApart, tidyPicked, toBoard } from "./board";
+import { addText, board, canPaste, commit, copyPicked, duplicatePicked, fitBoard, fitPicked, flipFlow, hideItems, lockItems, partsOf, paste, pick, pickAll, pickedItems, pickedOrgans, removeFlow, removeItems, sameScale, takeApart, tidyPicked, toBoard, updateFlow } from "./board";
+import { FLOW_ROUTES, FLOW_STYLES, type FlowConnector } from "./flowModel";
+import { editBoardFlowLabel } from "./flows";
 import { canUnframe, fitFrame, frameThePicked, takeOutOfFrame, tidyBoardFrame, unframePicked } from "./frames";
 import { organsForBody, showInBody } from "./inBody";
 import type { BoardItem } from "./model";
@@ -17,6 +20,29 @@ export const showNames = (on = !board.data?.names): void => {
   board.data.names = on;
   commit();
 };
+
+/** Right-click menu for a flow connector on the board. */
+export function flowMenu(f: FlowConnector, at: { x: number; y: number }): void {
+  const { id } = f;
+  openMenu(at, [
+    { label: tr("flow.editLabel"), keys: "Enter", run: () => editBoardFlowLabel(id) },
+    { label: tr("flow.flip"), run: () => flipFlow(id) },
+    "-",
+    ...FLOW_ROUTES.map((r) => ({
+      label: `${tr("flow.route")}: ${tr(`flow.route.${r}` as never)}`,
+      checked: f.route === r,
+      run: () => updateFlow(id, { route: r }),
+    })),
+    "-",
+    ...FLOW_STYLES.map((s) => ({
+      label: `${tr("flow.style")}: ${tr(`flow.style.${s}` as never)}`,
+      checked: f.style === s,
+      run: () => updateFlow(id, { style: s }),
+    })),
+    "-",
+    { label: tr("flow.delete"), keys: "Del", danger: true, run: () => removeFlow(id) },
+  ]);
+}
 
 /** What can be done with the things picked; the one under the pointer is among them. */
 export function boardMenu(item: BoardItem | null, mesh: number, at: { x: number; y: number }): void {
@@ -52,6 +78,7 @@ export function boardMenu(item: BoardItem | null, mesh: number, at: { x: number;
   if (one?.kind === "frame") {
     openMenu(at, [
       { label: tr("frame.focus"), keys: "Shift+2", run: () => fitFrame(one) },
+      { label: tr("flow.connectFrom"), keys: "L", disabled: locked, run: () => setTool("flow") },
       { label: tr("frame.rename"), run: () => renameOnBoard(one.id) },
       { label: tr("frame.tidy"), disabled: locked, run: () => tidyBoardFrame(one) },
       { label: tr("frame.ungroup"), keys: "Ctrl+Shift+G", disabled: locked, run: unframePicked },
@@ -68,21 +95,16 @@ export function boardMenu(item: BoardItem | null, mesh: number, at: { x: number;
     return;
   }
   const framed = list.filter((i) => i.frame !== undefined && !i.locked);
-  const onCards = organs.length > 0 && organs.every((i) => i.card);
   openMenu(at, [
     organ !== null && organ.card !== undefined && state.atlas!.findById(organ.concept) >= 0 && { label: tr("clone.inspect"), keys: "Enter", run: () => inspectItem(organ) },
+    one !== null && !locked && { label: tr("flow.connectFrom"), keys: "L", run: () => setTool("flow") },
     { label: tr("board.copy"), keys: "Ctrl+C", run: () => copyPicked() },
     { label: tr("practice.duplicate"), keys: "Ctrl+D", run: () => duplicatePicked() },
-    "-",
-    { label: tr("board.front"), keys: "]", run: () => orderPicked("front") },
-    { label: tr("board.back"), keys: "[", run: () => orderPicked("back") },
     "-",
     organ && mesh >= 0 && { label: tr("practice.labelIt", { name: labelMenuName(mesh) }), run: () => placeOnBoard("label", organ, mesh, at.x, at.y) },
     organ && mesh >= 0 && { label: tr("practice.toolNote"), run: () => placeOnBoard("note", organ, mesh, at.x, at.y) },
     organ && partsOf(organ).length > 1 && { label: tr("board.takeApart"), run: () => takeApart(organ) },
-    organs.length > 0 && { label: tr("body.see"), keys: "B", run: showInBody },
-    organs.length > 0 && !locked && { label: tr("board.faceFront"), keys: "0", run: () => faceTo("front") },
-    organs.length > 0 && !locked && { label: tr(onCards ? "board.cardOff" : "board.cardOn"), run: () => cardPicked(!onCards) },
+    organs.length > 0 && { label: tr("body.see"), keys: "B", run: () => (organs.length === 1 ? inspectItem(organs[0], { inBody: true }) : showInBody()) },
     organs.length > 1 && { label: tr("board.sameScale"), run: () => sameScale() },
     list.length > 1 && { label: tr("board.tidy"), run: () => tidyPicked() },
     "-",

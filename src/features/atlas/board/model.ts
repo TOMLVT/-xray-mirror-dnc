@@ -4,6 +4,7 @@
  */
 
 import type { Rgb } from "../data/model";
+import { type FlowConnector, flowOk, MAX_FLOWS } from "./flowModel";
 
 interface Base {
   id: string;
@@ -67,6 +68,8 @@ export interface BoardView {
 export interface Board {
   /** Back to front. */
   items: BoardItem[];
+  /** Flow connectors joining cards, frames, and items. */
+  flows?: FlowConnector[];
   view: BoardView;
   /** Names are written over the structures. */
   names: boolean;
@@ -351,4 +354,5 @@ const itemOk = (i: unknown): boolean =>
 
 export const boardOk = (b: unknown): b is Board =>
   isObj(b) && Array.isArray(b.items) && b.items.length <= MAX_ITEMS && b.items.every(itemOk) && typeof b.names === "boolean" &&
+  (b.flows === undefined || (Array.isArray(b.flows) && b.flows.length <= MAX_FLOWS && b.flows.every(flowOk))) &&
   isObj(b.view) && num(b.view.x) && num(b.view.y) && num(b.view.zoom, MIN_ZOOM, MAX_ZOOM);

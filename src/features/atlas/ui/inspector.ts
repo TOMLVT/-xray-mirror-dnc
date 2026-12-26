@@ -12,6 +12,7 @@ import { aboutNodes, readAbout } from "./about";
 import { resetAi } from "./aiExplain";
 import { isCommentsOpen, renderCommentsPanel, syncInspectorForComments } from "./comments";
 import { nameOf, otherName } from "./names";
+import { syncInfoTab } from "./structureInfo";
 
 const ICON = {
   focus: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
@@ -59,6 +60,7 @@ export function showInspector(): void {
   if (!has || !state.atlas) {
     if (isCommentsOpen()) renderCommentsPanel();
     syncInspectorForComments();
+    syncInfoTab();
     return;
   }
   renderSplitCard();
@@ -104,6 +106,7 @@ export function showInspector(): void {
   positionPin();
   if (isCommentsOpen()) renderCommentsPanel();
   syncInspectorForComments();
+  syncInfoTab();
 }
 
 let wikiToken = 0;

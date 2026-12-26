@@ -357,7 +357,7 @@ dialog.confirm { width: min(400px, 92vw); padding: 20px; border-radius: 13px; }
   .file-tools .tool-drop { display: none; }
 }
 [data-tool="hand"] #viewport { cursor: grab; }
-[data-tool="label"] #viewport, [data-tool="note"] #viewport, [data-tool="frame"] #viewport { cursor: crosshair; }
+[data-tool="label"] #viewport, [data-tool="note"] #viewport, [data-tool="frame"] #viewport, [data-tool="flow"] #viewport { cursor: crosshair; }
 
 /* with the panels away: what is open, and the way back */
 #app:is(.side-mini, .ui-hidden):not([data-home], [data-film], [data-catalog], .presenting) .file-chip {

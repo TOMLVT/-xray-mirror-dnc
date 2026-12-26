@@ -210,6 +210,16 @@ describe("Vietnamese names and search", () => {
     expect(viName("Lens", "organ").text).toBe("Thủy tinh thể");
   });
 
+  it("names putamen as bèo sẫm and subthalamic nucleus as nhân dưới đồi thị", () => {
+    expect(viName("Putamen", "nervous").text).toBe("Bèo sẫm");
+    expect(viName("Left putamen", "nervous").text).toBe("Bèo sẫm trái");
+    expect(viName("Right putamen", "nervous").text).toBe("Bèo sẫm phải");
+    expect(viName("Left lentiform nucleus", "nervous").text).toBe("Nhân bèo trái");
+    expect(viName("Subthalamic nucleus", "nervous").text).toBe("Nhân dưới đồi thị");
+    expect(viName("Left subthalamic nucleus", "nervous").text).toBe("Nhân dưới đồi thị trái");
+    expect(viName("Right subthalamic nucleus", "nervous").text).toBe("Nhân dưới đồi thị phải");
+  });
+
   it("translates nearly every structure in the bundled atlas", () => {
     const real = atlas.concepts.map((c, i) => [c, i] as const).filter(([c]) => !c.synthetic);
     const full = real.filter(([, i]) => atlas.viComplete[i]).length;

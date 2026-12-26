@@ -295,7 +295,7 @@ const WORDS: Record<string, string> = {
   telencephalon: "đoan não", diencephalon: "gian não", pons: "cầu não", pontine: "cầu não",
   medulla: "hành tủy", medullary: "tủy", thalamus: "đồi thị", hypothalamus: "vùng dưới đồi",
   hypothalamic: "vùng dưới đồi", hippocampus: "hồi hải mã", hippocampal: "hải mã", amygdala: "hạnh nhân",
-  insula: "thùy đảo", insular: "đảo", putamen: "nhân bèo", caudate: "đuôi", cingulate: "đai", cuneus: "chêm",
+  insula: "thùy đảo", insular: "đảo", putamen: "bèo sẫm", caudate: "đuôi", cingulate: "đai", cuneus: "chêm",
   precuneus: "trước chêm", precuneal: "trước chêm", precentral: "trước trung tâm", postcentral: "sau trung tâm",
   paracentral: "cạnh trung tâm", prefrontal: "trước trán", supramarginal: "trên viền", fusiform: "hình thoi",
   parahippocampal: "cạnh hải mã", archicortex: "vỏ cổ", limbic: "viền", olfactory: "khứu giác", optic: "thị giác",
@@ -404,7 +404,7 @@ const WORDS: Record<string, string> = {
   intestinal: "ruột", substance: "chất", ligamenta: "dây chằng", plane: "mặt phẳng",
   // more terms
   cardinal: "chính", terminalis: "tận", ciliaris: "mi", iliotibial: "chậu chày", trochlea: "ròng rọc",
-  medullaris: "tủy", subthalamic: "dưới đồi", suprachiasmatic: "trên giao thoa", supraoptic: "trên thị",
+  medullaris: "tủy", subthalamic: "dưới đồi thị", subthalamus: "vùng dưới đồi thị", suprachiasmatic: "trên giao thoa", supraoptic: "trên thị",
   ventromedial: "bụng trong", vestibulocochlear: "tiền đình ốc tai", salivary: "nước bọt", mammillary: "núm vú",
   metencephalon: "hậu não", tectum: "mái", palate: "khẩu cái", orbitalis: "ổ mắt", parts: "các phần",
   patellar: "bánh chè", pericardial: "màng ngoài tim", perineal: "đáy chậu", peritoneal: "phúc mạc",

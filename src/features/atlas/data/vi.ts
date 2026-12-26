@@ -164,7 +164,9 @@ const PHRASES: Record<string, string> = {
   "ciliary processes": "mỏm mi",
   "trabecular meshwork": "lưới bè",
   "aqueous humor": "thủy dịch",
-  "vitreous body": "thể thủy tinh",
+  "vitreous body": "dịch kính",
+  "vitreous humor": "dịch kính",
+  "vitreous humour": "dịch kính",
   "corneoscleral junction": "rìa giác củng mạc",
   "optic chiasma": "giao thoa thị giác",
   "optic radiation": "tia thị giác",
@@ -248,7 +250,7 @@ const WORDS: Record<string, string> = {
   colliculus: "gò", corona: "vành", anastomosis: "nối", circle: "vòng", ring: "vòng",
   girdle: "đai", skeleton: "bộ xương", limb: "chi", side: "bên", sac: "túi", lake: "hồ", raphe: "đường đan",
   retinaculum: "mạc giữ", crus: "trụ", conus: "nón", lens: "thủy tinh thể", cornea: "giác mạc", iris: "mống mắt",
-  retina: "võng mạc", sclera: "củng mạc", choroid: "màng mạch", vitreous: "thủy tinh", concha: "xoăn",
+  retina: "võng mạc", sclera: "củng mạc", choroid: "màng mạch", vitreous: "dịch kính", concha: "xoăn",
   check: "kiểm", apparatus: "bộ máy", formation: "thể", plateau: "mâm", alveolar: "huyệt răng",
   // body regions
   abdomen: "bụng", abdominal: "bụng", thorax: "ngực", thoracic: "ngực", chest: "ngực", pelvis: "chậu hông",
@@ -508,7 +510,7 @@ const MUSCLE_NOUNS = new Set([
 // Vietnamese words that already name what the structure is: no "cơ"/"xương" prefix needed.
 const HEAD_PREFIXES = ["cơ", "xương", "động mạch", "tĩnh mạch", "thần kinh", "dây chằng", "sụn", "gân", "đốt"];
 
-const REPEATABLE = new Set(["xương", "cơ", "răng", "van", "gân", "sụn", "mạc", "tuyến", "tim", "ngón"]);
+const REPEATABLE = new Set(["xương", "cơ", "răng", "van", "gân", "sụn", "mạc", "tuyến", "tim", "ngón", "dịch"]);
 
 type Piece = { vi: string; en: string; side?: boolean; ordinal?: boolean };
 

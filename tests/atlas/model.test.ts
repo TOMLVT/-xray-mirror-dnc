@@ -200,6 +200,16 @@ describe("Vietnamese names and search", () => {
     expect(viName("Transverse head of adductor hallucis", "muscle").text).toBe("Đầu ngang cơ khép ngón chân cái");
   });
 
+  it("distinguishes vitreous body (dịch kính) from lens (thủy tinh thể)", () => {
+    expect(viName("Left vitreous body", "organ").text).toBe("Dịch kính trái");
+    expect(viName("Right vitreous body", "organ").text).toBe("Dịch kính phải");
+    expect(viName("Vitreous body", "organ").text).toBe("Dịch kính");
+    expect(viName("Humor of right vitreous body", "organ").text).toBe("Dịch kính phải");
+    expect(viName("Humor of left vitreous body", "organ").text).toBe("Dịch kính trái");
+    expect(viName("Left lens", "organ").text).toBe("Thủy tinh thể trái");
+    expect(viName("Lens", "organ").text).toBe("Thủy tinh thể");
+  });
+
   it("translates nearly every structure in the bundled atlas", () => {
     const real = atlas.concepts.map((c, i) => [c, i] as const).filter(([c]) => !c.synthetic);
     const full = real.filter(([, i]) => atlas.viComplete[i]).length;

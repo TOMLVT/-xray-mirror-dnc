@@ -9,7 +9,6 @@ import { inlineEdit } from "../ui/inlineEdit";
 import { type MenuAt, openMenu } from "../ui/menu";
 import { syncSegPill } from "../ui/segSlider";
 import { copyFile, createFromTemplate, filesChanged, goHome, openFile, renameFile, scheduleThumbRepair, sexOf, starFiles, trashFiles } from "./controller";
-import { chooseNew } from "./create";
 import { download, takeIn } from "./disk";
 import { icon } from "./icons";
 import { activePage, listFiles, paginate, paginationRange, type PageSlice, type PracticeFile, RECENT_PAGE_SIZE, type SortKey, timeAgo, TRASH_PAGE_SIZE } from "./model";
@@ -279,12 +278,22 @@ function bar(count: number): HTMLElement {
   return barEl;
 }
 
+const SEARCH_ICON =
+  '<svg class="retro-ic" viewBox="1.8 1.8 20.4 20.4" aria-hidden="true"><path fill-rule="evenodd" clip-rule="evenodd" d="M10.7 3.4C14.7 3.4 17.9 6.6 17.9 10.6C17.9 14.6 14.7 17.8 10.7 17.8C6.7 17.8 3.5 14.6 3.5 10.6C3.5 6.6 6.7 3.4 10.7 3.4ZM10.4 5.2C7.4 5.2 5.2 7.5 5.2 10.4C5.2 13.3 7.5 15.6 10.4 15.6C13.3 15.6 15.6 13.3 15.6 10.4C15.6 7.5 13.3 5.2 10.4 5.2Z" fill="currentColor"/><path d="M15.8 15.8L20.4 20.4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
+
+function emptyIcon(what: "None" | "Trash" | "Star" | "Files"): string {
+  if (what === "None") return SEARCH_ICON;
+  if (what === "Trash") return icon("trash");
+  if (what === "Star") return icon("star");
+  return icon(body === "female" ? "female" : body === "male" ? "male" : "body");
+}
+
 function nothing(): HTMLElement {
   const what = query ? "None" : section === "trash" ? "Trash" : section === "starred" ? "Star" : "Files";
   return el("div", { class: "home-empty" }, [
+    el("span", { class: "home-empty-ic", "aria-hidden": "true", html: emptyIcon(what) }),
     el("b", { text: tr(`practice.empty${what}`) }),
     el("p", { text: tr(`practice.empty${what}Lead`, { q: query }) }),
-    what === "Files" ? el("button", { type: "button", class: "btn primary", text: tr("practice.new"), onclick: chooseNew }) : null,
   ]);
 }
 

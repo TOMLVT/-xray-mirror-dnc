@@ -360,6 +360,7 @@ export function importFiles(text: string, owner: string, now = Date.now()): Prac
 
 export const cleanName = (s: string): string => s.replace(/\s+/g, " ").trim().slice(0, NAME_MAX);
 
+export const RECENT_PAGE_SIZE = 8;
 export const TRASH_PAGE_SIZE = 12;
 
 export interface PageSlice<T> {

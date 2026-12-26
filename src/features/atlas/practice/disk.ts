@@ -31,7 +31,7 @@ export async function takeIn(list: Iterable<File>): Promise<void> {
     }
     for (const f of files) {
       f.name = freeName(f.name, practiceStore.all().filter((x) => !x.trashed).map((x) => x.name));
-      practiceStore.put(f);
+      practiceStore.put(f, "practice_create");
       n++;
     }
   }

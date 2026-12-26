@@ -21,6 +21,7 @@ import {
   paginationRange,
   parseFile,
   type PracticeFile,
+  RECENT_PAGE_SIZE,
   removePage,
   seenFrom,
   startLayers,
@@ -182,8 +183,38 @@ describe("the place clicked on the model", () => {
   });
 });
 
-describe("trash pagination", () => {
-  it("slices 12 cards per page and clamps out-of-range page numbers", () => {
+describe("home pagination", () => {
+  it("slices 8 cards per page in Recent", () => {
+    const items = Array.from({ length: 18 }, (_, i) => i + 1);
+    expect(RECENT_PAGE_SIZE).toBe(8);
+
+    expect(paginate(items, 1, RECENT_PAGE_SIZE)).toEqual({
+      items: items.slice(0, 8),
+      page: 1,
+      pages: 3,
+      total: 18,
+      from: 1,
+      to: 8,
+    });
+    expect(paginate(items, 2, RECENT_PAGE_SIZE)).toEqual({
+      items: items.slice(8, 16),
+      page: 2,
+      pages: 3,
+      total: 18,
+      from: 9,
+      to: 16,
+    });
+    expect(paginate(items, 3, RECENT_PAGE_SIZE)).toEqual({
+      items: items.slice(16, 18),
+      page: 3,
+      pages: 3,
+      total: 18,
+      from: 17,
+      to: 18,
+    });
+  });
+
+  it("slices 12 cards per page in Trash and clamps out-of-range page numbers", () => {
     const items = Array.from({ length: 28 }, (_, i) => i + 1);
     expect(TRASH_PAGE_SIZE).toBe(12);
 

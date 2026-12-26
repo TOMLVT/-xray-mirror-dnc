@@ -176,6 +176,7 @@ export function closeFile(): void {
   batchHash(() => {
     if (state.mode !== "explore") setMode("explore");
     saveSession();
+    void practiceStore.flush();
     letGo();
     layOut({ session: readSession(), look: lookOf(loadView()), marks: [] });
     writeHash();
@@ -192,6 +193,7 @@ export function goHome(): void {
     setMode("home");
     showSidePage("practice");
   });
+  void practiceStore.flush().then(() => practiceStore.refresh());
 }
 
 const lookOf = (v: { xray: boolean; film: boolean }): PageState["look"] => ({ xray: v.xray, film: v.film });
@@ -589,7 +591,7 @@ export function copyFile(id: string): PracticeFile | null {
   const f = practiceStore.get(id);
   if (!f) return null;
   const copy = duplicateFile(f, freeName(f.name, names()));
-  practiceStore.put(copy);
+  practiceStore.put(copy, "practice_create");
   return copy;
 }
 
@@ -608,7 +610,7 @@ export function starFiles(ids: readonly string[], on: boolean): void {
   for (const f of ids.map((id) => practiceStore.get(id))) {
     if (!f) continue;
     f.starred = on;
-    practiceStore.put(f);
+    practiceStore.put(f, "practice_star");
   }
   filesChanged();
 }

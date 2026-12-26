@@ -327,6 +327,16 @@ export async function requestPasswordReset(email: string, turnstileToken: string
   return typeof result.message === "string" ? result.message : "";
 }
 
+const beforeLogoutHooks = new Set<() => Promise<void> | void>();
+
+/** Register an async cleanup/flush task to run before auth cookies are cleared on logout. */
+export function registerBeforeLogout(hook: () => Promise<void> | void): () => void {
+  beforeLogoutHooks.add(hook);
+  return () => {
+    beforeLogoutHooks.delete(hook);
+  };
+}
+
 export async function logout(): Promise<void> {
   await withAuthLock(async () => {
     await postJson<unknown>("logout", {}, "Không thể đăng xuất.");
@@ -336,6 +346,7 @@ export async function logout(): Promise<void> {
 export async function logoutAndRedirect(): Promise<void> {
   const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
   const returnPath = isAuthPage(window.location.pathname) ? null : normalizeReturnPath(current);
+  await Promise.allSettled([...beforeLogoutHooks].map((fn) => Promise.resolve().then(() => fn())));
   try {
     await logout();
   } catch {

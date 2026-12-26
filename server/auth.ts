@@ -808,35 +808,41 @@ export function readAuthenticatedUser(req: IncomingMessage, env: AuthEnv = authE
   return null;
 }
 
-async function handleSession(req: IncomingMessage, res: ServerResponse, env: AuthEnv): Promise<void> {
-  if (req.method !== "GET") throw new AuthFailure("Method not allowed", 405);
+/**
+ * Resolve the currently signed-in user for API routes. Uses sealed HttpOnly
+ * cookies first, and transparently refreshes expired SSO profiles via the
+ * 7-day refresh cookie so long-lived tabs never silently fail with 401.
+ */
+export async function resolveAuthenticatedUser(
+  req: IncomingMessage,
+  res: ServerResponse,
+  env: AuthEnv = authEnvFromProcess(),
+): Promise<AuthUser | null> {
+  const cached = readAuthenticatedUser(req, env);
+  if (cached) return cached;
   const origin = requestBodyOrigin(req);
-  const cookies = parseCookies(req);
-  const guest = open<GuestValue>(env, cookies[GUEST_COOKIE], "guest");
-  if (guest && guest.origin === origin) {
-    sendJson(res, 200, { authenticated: true, user: guest.user });
-    return;
-  }
-  const profile = open<ProfileValue>(env, cookies[PROFILE_COOKIE], "profile");
-  if (profile && profile.origin === origin) {
-    sendJson(res, 200, { authenticated: true, user: profile.user });
-    return;
-  }
   const refreshed = await refreshSsoSession(req, res, env, origin);
-  if (refreshed) {
-    sendJson(res, 200, { authenticated: true, user: refreshed });
-    return;
-  }
+  if (refreshed) return refreshed;
+  const cookies = parseCookies(req);
   const accessToken = clean(decodeURIComponent(cookies[ACCESS_COOKIE] ?? ""));
   if (accessToken) {
     try {
       const user = await fetchSsoUser(env, accessToken);
-      const ttlSeconds = writeAccessAndProfile(req, res, env, origin, accessToken, DEFAULT_ACCESS_TTL_S, user);
-      sendJson(res, 200, { authenticated: true, user, expires_in: ttlSeconds });
-      return;
+      writeAccessAndProfile(req, res, env, origin, accessToken, DEFAULT_ACCESS_TTL_S, user);
+      return user;
     } catch {
       clearStoredSession(req, res);
     }
+  }
+  return null;
+}
+
+async function handleSession(req: IncomingMessage, res: ServerResponse, env: AuthEnv): Promise<void> {
+  if (req.method !== "GET") throw new AuthFailure("Method not allowed", 405);
+  const user = await resolveAuthenticatedUser(req, res, env);
+  if (user) {
+    sendJson(res, 200, { authenticated: true, user });
+    return;
   }
   sendJson(res, 401, { authenticated: false, message: "Phiên đăng nhập không tồn tại hoặc đã hết hạn." });
 }

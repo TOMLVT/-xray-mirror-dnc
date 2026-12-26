@@ -6,6 +6,7 @@ import { applyVisibility } from "../ui/layers";
 import { quizState, restoreQuiz } from "../ui/quiz";
 import { sideTab } from "../ui/sidebar";
 import { keepPage, viewLocked } from "../practice/controller";
+import { practiceStore } from "../practice/store";
 import { openNodes, reopenNodes, setTreeKind, treeKind } from "../ui/tree";
 import { planeKind, setPlane, updatePlane } from "../viewer/sections";
 import { paintMark, select } from "../viewer/selection";
@@ -132,9 +133,13 @@ export function restoreSession(s: AtlasSession): void {
 }
 
 export function bindSession(): void {
-  // Leaving, reloading, or a phone putting the page away: save now rather than soon.
-  window.addEventListener("pagehide", saveSession);
-  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && saveSession());
+  // Leaving, reloading, or a phone putting the page away: save now and flush to PostgreSQL immediately.
+  const saveAndFlush = (): void => {
+    saveSession();
+    void practiceStore.flush({ keepalive: true });
+  };
+  window.addEventListener("pagehide", saveAndFlush);
+  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && saveAndFlush());
   for (const ev of ["click", "change", "scroll", "keyup"]) document.addEventListener(ev, touchSession, { capture: true, passive: true });
   // Once the user scrolls the panel themselves, leave it where they put it.
   for (const ev of ["wheel", "pointerdown", "keydown", "touchstart"]) {

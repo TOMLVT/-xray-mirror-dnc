@@ -33,6 +33,24 @@
     },
     "api/browser-auth/forgot-password.ts": {
       "maxDuration": 30
+    },
+    "api/atlas/practice.ts": {
+      "maxDuration": 30
+    },
+    "api/atlas/comments.ts": {
+      "maxDuration": 30
+    },
+    "api/atlas/comments/reply.ts": {
+      "maxDuration": 30
+    },
+    "api/atlas/comments/reaction.ts": {
+      "maxDuration": 30
+    },
+    "api/atlas/comments/file.ts": {
+      "maxDuration": 30
+    },
+    "api/atlas/logs.ts": {
+      "maxDuration": 30
     }
   },
   "redirects": [

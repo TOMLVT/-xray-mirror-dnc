@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { authEnvFromProcess, readAuthenticatedUser, type AuthEnv, type AuthUser } from "./auth.js";
+import { authEnvFromProcess, resolveAuthenticatedUser, type AuthEnv, type AuthUser } from "./auth.js";
 import { attachFiles, checkFiles, FileError, filesOfComments, fileUrl, keysOfComment, startUpload } from "./commentFiles.js";
 import { dbQuery, recordActionLog, resolveDatabaseUrl } from "./db.js";
 import { deleteStored, resolveStorageEnv, type StorageEnv } from "./storage.js";
@@ -406,7 +406,7 @@ async function handlePractice(
     );
     const isNew = !existing?.rows.length;
 
-    await dbQuery(
+    const result = await dbQuery(
       `INSERT INTO atlas_practice_files (id, user_id, name, source, starred, trashed, payload, created_at, edited_at, viewed_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10)
        ON CONFLICT (id) DO UPDATE SET
@@ -421,6 +421,14 @@ async function handlePractice(
       [file.id, user.id, file.name, file.source, starred, trashed, JSON.stringify(payload), createdAt, editedAt, viewedAt],
       databaseUrl,
     );
+    if (!result) {
+      sendJson(res, 503, { message: "Database not configured" });
+      return;
+    }
+    if (result.rowCount === 0) {
+      sendJson(res, 409, { message: "Practice file belongs to another account" });
+      return;
+    }
     if (isNew || body.action) {
       void recordActionLog(
         {
@@ -439,22 +447,31 @@ async function handlePractice(
   }
 
   if (req.method === "DELETE") {
-    const body = await readJsonBody(req);
-    const ids = Array.isArray(body.ids) ? body.ids.filter((x): x is string => typeof x === "string") : [];
+    const queryIds = (parseQuery(req).get("ids") ?? "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const body = queryIds.length ? {} : await readJsonBody(req);
+    const bodyIds = Array.isArray(body.ids) ? body.ids.filter((x): x is string => typeof x === "string" && Boolean(x.trim())) : [];
+    const ids = [...new Set([...queryIds, ...bodyIds])];
     if (!ids.length) {
       sendJson(res, 400, { message: "Missing ids" });
       return;
     }
-    await dbQuery(
+    const deleted = await dbQuery(
       "DELETE FROM atlas_practice_files WHERE user_id = $1 AND id = ANY($2::text[])",
       [user.id, ids],
       databaseUrl,
     );
+    if (!deleted) {
+      sendJson(res, 503, { message: "Database not configured" });
+      return;
+    }
     void recordActionLog(
       { userId: user.id, email: user.email, action: "practice_delete", targetType: "practice_file", detail: { ids } },
       databaseUrl,
     );
-    sendJson(res, 200, { ok: true });
+    sendJson(res, 200, { ok: true, deleted: deleted.rowCount ?? 0 });
     return;
   }
 
@@ -517,7 +534,7 @@ export async function handleAtlasDataRequest(
   storage: StorageEnv | null = resolveStorageEnv(),
 ): Promise<void> {
   const path = routePath(req);
-  const user = readAuthenticatedUser(req, authEnv);
+  const user = await resolveAuthenticatedUser(req, res, authEnv);
   if (!user) {
     sendJson(res, 401, { message: "Vui lòng đăng nhập để sử dụng tính năng này." });
     return;

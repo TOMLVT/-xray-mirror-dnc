@@ -6,7 +6,7 @@
 // app/ holds the page's state and life cycle, ui/ the panels, viewer/ the 3D view.
 
 // Later style sheets override earlier ones: keep this order.
-import { markAuthReady, requireAuth } from "@/features/auth/client";
+import { markAuthReady, registerBeforeLogout, requireAuth } from "@/features/auth/client";
 import { mountAuthUserSlot } from "@/features/auth/ui";
 import "./atlas.css";
 import "./film/film.css";
@@ -23,7 +23,7 @@ import { $, $$ } from "./app/dom";
 import { applyI18n } from "./app/language";
 import { loadSource, pickSource, showLoading } from "./app/loading";
 import { setMode } from "./app/modes";
-import { bindSession, touchSession } from "./app/sessionStore";
+import { bindSession, saveSession, touchSession } from "./app/sessionStore";
 import { isNarrow, state, tr } from "./app/state";
 import { ARRANGE_KEY, INSP_MINI_KEY, LAYER_LIST_KEY, MINI_KEY, PAGE_KEY, store, tabStore } from "./app/storage";
 import { CatalogView } from "./catalog/view";
@@ -233,6 +233,10 @@ async function start(): Promise<void> {
   const user = await requireAuth();
   if (!user) return;
   await practiceStore.load(user.id);
+  registerBeforeLogout(async () => {
+    saveSession();
+    await practiceStore.flush();
+  });
   markAuthReady();
   mountAuthUserSlot(user);
   setCommentsUser(user);

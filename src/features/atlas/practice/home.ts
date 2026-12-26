@@ -12,7 +12,7 @@ import { copyFile, createFromTemplate, filesChanged, goHome, openFile, renameFil
 import { chooseNew } from "./create";
 import { download, takeIn } from "./disk";
 import { icon } from "./icons";
-import { activePage, listFiles, paginate, paginationRange, type PageSlice, type PracticeFile, type SortKey, timeAgo, TRASH_PAGE_SIZE } from "./model";
+import { activePage, listFiles, paginate, paginationRange, type PageSlice, type PracticeFile, RECENT_PAGE_SIZE, type SortKey, timeAgo, TRASH_PAGE_SIZE } from "./model";
 import { renderPracticePane } from "./panel";
 import { practiceStore } from "./store";
 import { type Template, templateName, templateNote, TEMPLATES, templateThumb } from "./templates";
@@ -29,8 +29,15 @@ let section: Section = "recent";
 let query = "";
 let body: Body = "all";
 let first = 0; // of the templates in the banner
-let trashPage = 1;
+const pageBySection: Partial<Record<Section, number>> = { recent: 1, trash: 1 };
 let picked = new Set<string>();
+
+const pageSizeOf = (s: Section): number | null =>
+  s === "recent" ? RECENT_PAGE_SIZE : s === "trash" ? TRASH_PAGE_SIZE : null;
+
+function resetPage(s: Section = section): void {
+  if (pageSizeOf(s) !== null) pageBySection[s] = 1;
+}
 /** Where a range picked with Shift starts. */
 let anchor: string | null = null;
 
@@ -50,7 +57,8 @@ export const homeQuery = (): string => query;
 
 export function setHomeQuery(q: string): void {
   query = q;
-  trashPage = 1;
+  pageBySection.recent = 1;
+  pageBySection.trash = 1;
   if (state.mode !== "home") goHome();
   if (section === "templates") section = "recent";
   renderHome();
@@ -60,7 +68,7 @@ export function openHomeSection(id: string | null): void {
   const next = SECTIONS.find((s) => s === id) ?? "recent";
   if (next !== section) {
     picked.clear();
-    if (next === "trash") trashPage = 1;
+    resetPage(next);
     $("#homeStage").scrollTop = 0;
   }
   section = next;
@@ -70,6 +78,7 @@ export function openHomeSection(id: string | null): void {
     renderPracticePane();
     writeHash();
   });
+  void practiceStore.refresh();
 }
 
 const listed = (): PracticeFile[] =>
@@ -93,8 +102,9 @@ export function renderHome(): void {
   }
   if (section === "recent" && !query && store.get(BANNER_KEY) !== "shut") page.appendChild(banner());
   const files = listed();
-  const paged = section === "trash" ? paginate(files, trashPage, TRASH_PAGE_SIZE) : null;
-  if (paged) trashPage = paged.page;
+  const size = pageSizeOf(section);
+  const paged = size ? paginate(files, pageBySection[section] ?? 1, size) : null;
+  if (paged) pageBySection[section] = paged.page;
   const shown = paged ? paged.items : files;
   picked = new Set([...picked].filter((id) => shown.some((f) => f.id === id)));
   page.appendChild(bar(files.length));
@@ -107,17 +117,21 @@ export function renderHome(): void {
   scheduleThumbRepair();
 }
 
-function goTrashPage(next: number): void {
+function goPage(next: number): void {
+  const size = pageSizeOf(section);
+  if (!size) return;
   const files = listed();
-  const clamped = paginate(files, next, TRASH_PAGE_SIZE).page;
-  if (clamped === trashPage) return;
-  trashPage = clamped;
+  const clamped = paginate(files, next, size).page;
+  if (clamped === (pageBySection[section] ?? 1)) return;
+  pageBySection[section] = clamped;
   picked.clear();
   anchor = null;
   renderHome();
   const stage = $("#homeStage");
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) stage.scrollTop = 0;
-  else stage.scrollTo({ top: 0, behavior: "smooth" });
+  const listBar = stage.querySelector<HTMLElement>(".home-bar");
+  const top = listBar ? Math.max(0, listBar.offsetTop - 12) : 0;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) stage.scrollTop = top;
+  else stage.scrollTo({ top, behavior: "smooth" });
 }
 
 function pager(slice: PageSlice<PracticeFile>): HTMLElement {
@@ -136,7 +150,7 @@ function pager(slice: PageSlice<PracticeFile>): HTMLElement {
   prev.disabled = slice.page <= 1;
   prev.addEventListener("click", (e) => {
     e.stopPropagation();
-    goTrashPage(slice.page - 1);
+    goPage(slice.page - 1);
   });
   nav.appendChild(prev);
 
@@ -155,7 +169,7 @@ function pager(slice: PageSlice<PracticeFile>): HTMLElement {
     });
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
-      goTrashPage(token);
+      goPage(token);
     });
     nav.appendChild(btn);
   }
@@ -170,7 +184,7 @@ function pager(slice: PageSlice<PracticeFile>): HTMLElement {
   next.disabled = slice.page >= slice.pages;
   next.addEventListener("click", (e) => {
     e.stopPropagation();
-    goTrashPage(slice.page + 1);
+    goPage(slice.page + 1);
   });
   nav.appendChild(next);
 
@@ -224,7 +238,7 @@ function bar(count: number): HTMLElement {
     const n = el("button", { type: "button", role: "tab", class: b === body ? "on" : "", "aria-selected": String(b === body), text: tr(`practice.${b}`) });
     n.addEventListener("click", () => {
       body = b;
-      trashPage = 1;
+      resetPage();
       renderHome();
     });
     tabs.appendChild(n);
@@ -239,7 +253,7 @@ function bar(count: number): HTMLElement {
         checked: k === sort(),
         run: () => {
           store.set(SORT_KEY, k);
-          trashPage = 1;
+          resetPage();
           renderHome();
         },
       })),
@@ -297,7 +311,7 @@ function starButton(f: PracticeFile): HTMLElement | null {
 function fileCard(f: PracticeFile): HTMLElement {
   const pages = f.pages.length > 1 ? ` · ${tr("practice.nPages", { n: f.pages.length })}` : "";
   const card = el("article", { class: "file-card", "data-file": f.id, role: "option", tabindex: "0", "aria-label": f.name }, [
-    el("div", { class: "file-pic" }, f.thumb ? el("img", { src: f.thumb, alt: "", draggable: "false" }) : f.template ? el("img", { src: `./assets/practice/${encodeURIComponent(f.template)}.webp`, alt: "", draggable: "false" }) : el("i", { html: icon(activePage(f).board ? "board" : "body") })),
+    el("div", { class: "file-pic" }, f.thumb ? el("img", { src: f.thumb, alt: "", draggable: "false", loading: "lazy", decoding: "async" }) : f.template ? el("img", { src: `./assets/practice/${encodeURIComponent(f.template)}.webp`, alt: "", draggable: "false", loading: "lazy", decoding: "async" }) : el("i", { html: icon(activePage(f).board ? "board" : "body") })),
     starButton(f),
     el("footer", {}, [sexIcon(f), el("div", {}, [el("b", { class: "file-name", text: f.name, title: f.name }), el("small", { text: when(f) + pages })])]),
   ]);
@@ -309,7 +323,7 @@ function table(files: PracticeFile[]): HTMLElement {
   const day = (t: number): string => new Date(t).toLocaleDateString(state.locale);
   const rows = files.map((f) => {
     const tr2 = el("tr", { class: "file-row", "data-file": f.id, tabindex: "0", "aria-label": f.name }, [
-      el("td", {}, el("div", { class: "row-name" }, [f.thumb ? el("img", { src: f.thumb, alt: "" }) : f.template ? el("img", { src: `./assets/practice/${encodeURIComponent(f.template)}.webp`, alt: "" }) : sexIcon(f), el("b", { class: "file-name", text: f.name, title: f.name }), starButton(f)])),
+      el("td", {}, el("div", { class: "row-name" }, [f.thumb ? el("img", { src: f.thumb, alt: "", loading: "lazy", decoding: "async" }) : f.template ? el("img", { src: `./assets/practice/${encodeURIComponent(f.template)}.webp`, alt: "", loading: "lazy", decoding: "async" }) : sexIcon(f), el("b", { class: "file-name", text: f.name, title: f.name }), starButton(f)])),
       el("td", { text: tr(sexOf(f) === "female" ? "practice.female" : "practice.male") }),
       el("td", { text: String(f.pages.length) }),
       el("td", { text: when(f) }),
@@ -411,6 +425,7 @@ function fileMenu(f: PracticeFile, at: MenuAt): void {
 
 function duplicate(ids: readonly string[]): void {
   const copies = ids.map(copyFile).filter((x): x is PracticeFile => Boolean(x));
+  if (section === "recent" && sort() !== "name") pageBySection.recent = 1;
   picked = new Set(copies.map((c) => c.id));
   filesChanged();
 }
@@ -443,8 +458,8 @@ export function homeKey(e: KeyboardEvent): boolean {
     showPicked();
     return true;
   }
-  if (section === "trash" && !ctrl && (e.key === "PageDown" || e.key === "PageUp")) {
-    goTrashPage(trashPage + (e.key === "PageDown" ? 1 : -1));
+  if (pageSizeOf(section) !== null && !ctrl && (e.key === "PageDown" || e.key === "PageUp")) {
+    goPage((pageBySection[section] ?? 1) + (e.key === "PageDown" ? 1 : -1));
     return true;
   }
   if (e.key.startsWith("Arrow") && ids.length && !ctrl) {

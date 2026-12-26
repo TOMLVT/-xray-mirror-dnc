@@ -194,10 +194,10 @@ function boot(): void {
   bindCommentsUI();
   bindInfoTabUI();
   const page = tabStore.get(PAGE_KEY) ?? "";
-  showTab(sideItem(page) && page !== "practice" && page !== "shelf" ? page : sideTab);
+  showTab(sideItem(page) && page !== "practice" && page !== "shelf" && page !== "films" ? page : sideTab);
   const linked = hashParams();
   const file = pendingFromAddress();
-  if (file) resumeSidePage(page);
+  if (file && page !== "films") resumeSidePage(page);
   if (linked.has("catalog")) state.pendingCatalog = linked.get("catalog");
   else if (page === "catalog" && !linked.has("s") && !linked.has("film")) state.pendingCatalog = "";
   nameSideToggle();

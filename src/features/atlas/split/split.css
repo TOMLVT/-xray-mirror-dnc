@@ -643,15 +643,33 @@
 .split-popup-stage {
   position: relative;
   min-height: 360px;
+  --glass: linear-gradient(rgb(255 255 255 / 0.9), rgb(250 252 255 / 0.85));
+  --glass-edge: rgb(255 255 255 / 0.95);
+  --glass-shine: #fff;
+  --glass-ink: #17202b;
+  --glass-quiet: #465261;
+  --glass-on: #065a8a;
   background: radial-gradient(circle at 50% 42%, rgb(255 255 255 / 0.92), rgb(228 236 248 / 0.65));
   border-right: 1px solid rgb(15 23 42 / 0.08);
   overflow: hidden;
 }
 [data-theme="dark"] .split-popup-stage {
+  --glass: linear-gradient(rgb(40 50 62 / 0.86), rgb(26 34 44 / 0.88));
+  --glass-edge: rgb(255 255 255 / 0.24);
+  --glass-shine: rgb(255 255 255 / 0.22);
+  --glass-ink: #f4f8fc;
+  --glass-quiet: #c3ced9;
+  --glass-on: #8adfff;
   background: radial-gradient(circle at 50% 42%, rgb(42 54 72 / 0.85), rgb(18 24 34 / 0.92));
   border-right-color: rgb(255 255 255 / 0.1);
 }
 .split-popup-stage.film {
+  --glass: linear-gradient(rgb(40 50 62 / 0.86), rgb(26 34 44 / 0.88));
+  --glass-edge: rgb(255 255 255 / 0.24);
+  --glass-shine: rgb(255 255 255 / 0.22);
+  --glass-ink: #f4f8fc;
+  --glass-quiet: #c3ced9;
+  --glass-on: #8adfff;
   background: radial-gradient(circle at 50% 42%, rgb(12 22 38), rgb(3 5 9));
 }
 .split-popup-stage.film .sp-view-pill { color: rgb(160 185 215 / 0.75); }
@@ -681,29 +699,96 @@
   touch-action: none;
   transition: opacity 0.28s ease, transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
 }
+.split-popup-canvas.dragging,
 .split-popup-canvas:active { cursor: grabbing; }
+.split-popup-stage.panning .split-popup-canvas,
+.split-popup-stage.panning .sp-split-stage { cursor: grab !important; }
+.split-popup-stage.panning .split-popup-canvas.dragging,
+.split-popup-stage.panning .sp-split-stage.dragging { cursor: grabbing !important; }
 .split-popup-stage.is-apart .split-popup-canvas {
   opacity: 0;
   transform: scale(0.92);
   pointer-events: none;
+}
+.sp-hover-tip {
+  z-index: 5;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Exploded layer cards inside the 3D detail popup */
 .sp-split-stage {
   position: absolute;
   inset: 0;
-  padding: 18px 18px 66px;
-  overflow: auto;
+  padding: 42px 22px 72px;
+  overflow: hidden;
   display: grid;
   place-items: center;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
+.sp-split-stage.dragging { cursor: grabbing; }
+.sp-split-stage.connecting { cursor: crosshair; }
 .sp-split-stage[hidden] { display: none; }
+.sp-split-pan {
+  position: relative;
+  width: 100%;
+  transform-origin: 50% 50%;
+  will-change: transform;
+}
+.sp-split-pan.smooth {
+  transition: transform 0.22s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
 .sp-split-grid {
+  position: relative;
+  z-index: 1;
   width: 100%;
   display: grid;
   grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr));
-  gap: 16px;
+  gap: 18px;
   align-items: stretch;
+}
+.sp-split-grid.has-flows {
+  gap: 40px 28px;
+}
+.sp-split-flows {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  transition: opacity 0.28s ease 0.22s;
+}
+.sp-split-flow-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  opacity: 0;
+  transition: opacity 0.28s ease 0.24s;
+}
+.sp-split-stage.shown .sp-split-flows,
+.sp-split-stage.shown .sp-split-flow-labels {
+  opacity: 1;
+}
+.sp-split-stage.leaving .sp-split-flows,
+.sp-split-stage.leaving .sp-split-flow-labels {
+  transition: opacity 0.14s ease;
+  opacity: 0;
+}
+.sp-split-link {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11.5px;
+  padding: 2px 8px;
+  cursor: pointer;
 }
 .sp-split-card {
   position: relative;
@@ -714,11 +799,11 @@
   border: 1.5px solid rgb(15 23 42 / 0.08);
   background: rgb(255 255 255 / 0.88);
   box-shadow: 0 8px 22px -10px rgb(15 23 42 / 0.14);
-  cursor: pointer;
+  cursor: move;
   will-change: transform, opacity;
   transition:
     transform 0.48s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--i, 0) * 32ms),
-    opacity 0.34s ease calc(var(--i, 0) * 28ms),
+    opacity 0.26s ease calc(var(--i, 0) * 24ms),
     border-color 0.16s ease,
     box-shadow 0.16s ease;
 }
@@ -734,10 +819,74 @@
 }
 .sp-split-stage.shown .sp-split-card {
   opacity: 1;
-  transform: translate(0, 0) scale(1);
+  transform: translate(var(--ox, 0px), var(--oy, 0px)) scale(1);
+}
+.sp-split-stage.shown .sp-split-card.quiet {
+  opacity: 0.48;
+  transition-delay: 0ms;
+}
+.sp-split-card.flow-linked {
+  border-color: color-mix(in srgb, var(--c, var(--film)) 62%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--c, var(--film)) 16%, transparent), 0 10px 24px -10px rgb(15 23 42 / 0.18);
+}
+.sp-split-card.drop-target {
+  border-color: var(--film);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--film) 24%, transparent), 0 12px 28px -10px rgb(0 122 255 / 0.22);
+}
+.sp-split-card:hover .split-port,
+.sp-split-card.on .split-port,
+.sp-split-stage.connecting .split-port {
+  opacity: 0.94;
+  transform: scale(1);
+}
+.sp-split-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 2px 0;
+}
+.sp-split-num {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  background: var(--c, var(--film));
+}
+.sp-split-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--glass-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-theme="dark"] .split-popup-stage .split-flow-editor,
+.split-popup-stage.film .split-flow-editor {
+  background: rgb(30 39 52 / 0.92);
+  border-color: rgb(255 255 255 / 0.18);
+  box-shadow: 0 18px 42px -12px rgb(0 0 0 / 0.55);
+}
+[data-theme="dark"] .split-popup-stage .sfe-input,
+.split-popup-stage.film .sfe-input {
+  background: rgb(15 23 42 / 0.45);
+}
+[data-theme="dark"] .split-popup-stage .sfe-btn,
+.split-popup-stage.film .sfe-btn {
+  background: rgb(255 255 255 / 0.08);
 }
 @media (prefers-reduced-motion: reduce) {
-  .split-popup-canvas, .sp-split-card { transition: none !important; }
+  .split-popup-canvas, .sp-split-card, .sp-split-pan, .sp-split-flows, .sp-split-flow-labels { transition: none !important; }
 }
 [data-theme="dark"] .sp-split-card,
 .split-popup-stage.film .sp-split-card {
@@ -747,8 +896,15 @@
 }
 .sp-split-stage.shown .sp-split-card:hover {
   border-color: color-mix(in srgb, var(--film) 50%, transparent);
-  transform: translateY(-2px);
+  transform: translate(var(--ox, 0px), calc(var(--oy, 0px) - 2px)) scale(1);
   transition-delay: 0ms;
+}
+.sp-split-stage.shown .sp-split-card.dragging {
+  transition: none;
+  cursor: grabbing;
+  z-index: 4;
+  transform: translate(var(--ox, 0px), var(--oy, 0px)) scale(1.02);
+  box-shadow: 0 18px 38px -12px rgb(15 23 42 / 0.24);
 }
 .sp-split-card.on {
   border-color: var(--film);

@@ -4,11 +4,40 @@ import type { Locale } from "@/types/common.types";
 import { at, type AtlasKey } from "../i18n";
 import { elementColor, type Atlas, type Rgb } from "../data/model";
 import { partsIn, type Part } from "../data/parts";
-import type { AtlasGeometry } from "../viewer/renderer";
-import type { FlowLink } from "./flows";
-import type { LinkKind } from "./links";
+import type { AtlasGeometry, Camera } from "../viewer/renderer";
+import { cameraBasis } from "../viewer/renderer";
+import {
+  cardRect,
+  chooseFlowPorts,
+  clearSavedFlows,
+  cubicFlowPath,
+  defaultFlowLinks,
+  loadFlows,
+  makeFlowId,
+  nearestPort,
+  PORT_SIDES,
+  portPoint,
+  previewFlowPath,
+  saveFlows,
+  spreadFlowLabels,
+  type CardRect,
+  type FlowLink,
+  type PortSide,
+} from "./flows";
+import { LINK_COLOR, TISSUE_LINKS, type LinkKind } from "./links";
 import { PartTree } from "./partTree";
 import { planFor, type Plan, type PlanLayer } from "./plan";
+import {
+  type ApartView,
+  type DragAxis,
+  filterAxisDrag,
+  orbitPopupCamera,
+  panPopupCamera,
+  resolvePopupWheel,
+  shortestYaw,
+  zoomApartViewAt,
+  zoomPopupCameraAt,
+} from "./popupControls";
 
 /** What a panel can do with the picture beside it. */
 export interface InfoActions {
@@ -21,8 +50,8 @@ export interface InfoActions {
 export interface DetailPanels {
   otherName(ci: number): string;
   catName(cat: string): string;
-  info(part: Part, name: string, act: InfoActions): HTMLElement;
-  place(part: Part, name: string): HTMLElement;
+  info(part: Part, name: string, act: InfoActions, contextCi?: number): HTMLElement;
+  place(part: Part, name: string, contextCi?: number): HTMLElement;
   comments?(host: HTMLElement | null, subject?: string): void;
 }
 type TabId = "info" | "place" | "parts" | "comments";
@@ -125,6 +154,12 @@ const ICON = {
 
 const svg = (path: string): string => `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
 const rgbCss = (c: Rgb): string => `rgb(${c.map((v) => Math.round(v * 255)).join(",")})`;
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+const TURN_SVG = '<path d="M20 11a8.2 8.2 0 0 0-14.6-3.6M4 13a8.2 8.2 0 0 0 14.6 3.6"/><path d="M5 3.4v4.2h4.2M19 20.6v-4.2h-4.2"/>';
+const TURN_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round"><g stroke="#fff" stroke-width="4.4">${TURN_SVG}</g><g stroke="#1e1e1e" stroke-width="1.9">${TURN_SVG}</g></svg>`,
+)}") 12 12, grab`;
 
 function createEl<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] {
   const n = document.createElement(tag);
@@ -265,8 +300,22 @@ export class SplitDetailPopup {
   private apart = false;
   private apartIndex = -1;
   private apartTimer = 0;
+  private apartView: ApartView = { tx: 0, ty: 0, zoom: 1 };
+  private apartPanEl: HTMLElement | null = null;
+  private apartCardOffsets: { el: HTMLElement; x: number; y: number }[] = [];
+  private apartRedrawFlows: (() => void) | null = null;
+  private apartCloseEditor: (() => void) | null = null;
   private splitStageEl: HTMLElement | null = null;
   private splitRenderThumbs: (() => void) | null = null;
+  private stageWrapEl: HTMLElement | null = null;
+  private btnAutoEl: HTMLButtonElement | null = null;
+  private hoverTipEl: HTMLElement | null = null;
+  private hoverTimer = 0;
+  private spacePan = false;
+  private keepCameraOnPick = false;
+  private setLookModeFn: ((mode: LookMode) => void) | null = null;
+  private resetViewFn: (() => void) | null = null;
+  private setViewPresetFn: ((yaw: number, pitch: number) => void) | null = null;
   private bodyGroup: THREE.Group | null = null;
   private bodyMeshes: BodyMeshEntry[] = [];
   private ensureBody: (() => void) | null = null;
@@ -290,25 +339,76 @@ export class SplitDetailPopup {
     // A picture opened from here lies on top and has its own keys.
     if (!this.backdrop || document.querySelector("dialog[open]")) return;
     const at = e.target as Element | null;
-    if (e.key !== "Escape" && at?.closest?.('[role="tree"], [role="tablist"], .sp-place-tools, input, textarea, [contenteditable]')) return;
-    if (e.key === "Tab") this.keepFocus(e);
-    else if (e.key === "Escape") {
+    const inText = Boolean(at?.closest?.("input, textarea, [contenteditable]"));
+    if (e.key !== "Escape" && (inText || at?.closest?.('[role="tree"], [role="tablist"], .sp-place-tools'))) return;
+    if (e.key === "Tab") {
+      this.keepFocus(e);
+      return;
+    }
+    if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
+      if (this.stageWrapEl?.querySelector(".split-flow-editor")) {
+        this.apartCloseEditor?.();
+        return;
+      }
       this.close();
-    } else if (e.key === "ArrowLeft" || e.key === "[") {
+      return;
+    }
+    if ((e.code === "Space" || e.key === " ") && !at?.closest?.("button, a[href], summary")) {
+      e.preventDefault();
+      this.setSpacePan(true);
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = e.key;
+    if (k === "[" || (k === "ArrowLeft" && this.currentPlan && this.currentPlan.layers.length > 1)) {
       if (this.currentPlan && this.currentIndex >= 0 && this.currentPlan.layers.length > 1) {
         e.preventDefault();
         const n = this.currentPlan.layers.length;
         this.switchTo((this.currentIndex - 1 + n) % n);
       }
-    } else if (e.key === "ArrowRight" || e.key === "]") {
+    } else if (k === "]" || (k === "ArrowRight" && this.currentPlan && this.currentPlan.layers.length > 1)) {
       if (this.currentPlan && this.currentIndex >= 0 && this.currentPlan.layers.length > 1) {
         e.preventDefault();
         const n = this.currentPlan.layers.length;
         this.switchTo((this.currentIndex + 1) % n);
       }
+    } else if (k === "+" || k === "=") {
+      e.preventDefault();
+      this.zoom(1 / 1.2);
+    } else if (k === "-" || k === "_") {
+      e.preventDefault();
+      this.zoom(1.2);
+    } else if (k === "0") {
+      e.preventDefault();
+      this.resetViewFn?.();
+    } else if (!this.apart && k >= "1" && k <= "4") {
+      e.preventDefault();
+      const yaws = [0, Math.PI, Math.PI / 2, -Math.PI / 2];
+      this.setViewPresetFn?.(yaws[Number(k) - 1], 0.08);
+    } else if (k === "x" || k === "X") {
+      e.preventDefault();
+      this.setLookModeFn?.(this.lookMode === "xray" ? "basic" : "xray");
+    } else if (k === "r" || k === "R") {
+      e.preventDefault();
+      this.setLookModeFn?.(this.lookMode === "film" ? "basic" : "film");
+    } else if (!this.apart && (k === "ArrowLeft" || k === "ArrowRight")) {
+      e.preventDefault();
+      this.setAutoRotate(false);
+      this.targetYaw += k === "ArrowLeft" ? 0.24 : -0.24;
+    } else if (!this.apart && (k === "ArrowUp" || k === "ArrowDown")) {
+      e.preventDefault();
+      this.panByPx(0, k === "ArrowUp" ? 40 : -40, false);
     }
+  };
+
+  private readonly onKeyUp = (e: KeyboardEvent): void => {
+    if (e.code === "Space" || e.key === " ") this.setSpacePan(false);
+  };
+
+  private readonly onWindowBlur = (): void => {
+    this.setSpacePan(false);
   };
 
   constructor(private readonly cb: DetailPopupCallbacks) {}
@@ -353,6 +453,8 @@ export class SplitDetailPopup {
       this.focusBefore = document.activeElement as HTMLElement | null;
       document.body.appendChild(this.backdrop);
       window.addEventListener("keydown", this.onKeyDown, true);
+      window.addEventListener("keyup", this.onKeyUp, true);
+      window.addEventListener("blur", this.onWindowBlur);
     }
     this.renderModal();
     this.modal?.focus({ preventScroll: true });
@@ -376,7 +478,29 @@ export class SplitDetailPopup {
     this.currentIndex = -1;
     this.focusBefore?.focus?.({ preventScroll: true });
     this.focusBefore = null;
+    this.setSpacePan(false);
     window.removeEventListener("keydown", this.onKeyDown, true);
+    window.removeEventListener("keyup", this.onKeyUp, true);
+    window.removeEventListener("blur", this.onWindowBlur);
+  }
+
+  private setAutoRotate(on: boolean): void {
+    this.autoRotate = on;
+    this.btnAutoEl?.classList.toggle("on", on);
+    this.btnAutoEl?.setAttribute("aria-pressed", String(on));
+  }
+
+  private setSpacePan(on: boolean): void {
+    if (this.spacePan === on) return;
+    this.spacePan = on;
+    this.stageWrapEl?.classList.toggle("panning", on);
+    if (on) this.hideHoverTip();
+  }
+
+  private hideHoverTip(): void {
+    clearTimeout(this.hoverTimer);
+    this.hoverTimer = 0;
+    if (this.hoverTipEl) this.hoverTipEl.hidden = true;
   }
 
   private disposeViewer(): void {
@@ -386,8 +510,21 @@ export class SplitDetailPopup {
     this.resizeObs = null;
     clearTimeout(this.apartTimer);
     this.apartTimer = 0;
+    this.hideHoverTip();
+    this.apartCloseEditor?.();
+    this.apartCloseEditor = null;
+    this.apartRedrawFlows = null;
     this.splitStageEl = null;
+    this.apartPanEl = null;
+    this.apartCardOffsets = [];
+    this.apartView = { tx: 0, ty: 0, zoom: 1 };
     this.splitRenderThumbs = null;
+    this.stageWrapEl = null;
+    this.btnAutoEl = null;
+    this.hoverTipEl = null;
+    this.setLookModeFn = null;
+    this.resetViewFn = null;
+    this.setViewPresetFn = null;
     this.apart = false;
     this.apartIndex = -1;
     for (const item of this.entries) {
@@ -423,14 +560,16 @@ export class SplitDetailPopup {
     // A layer that is a single structure of the atlas is told about as that one.
     const first = atlas.conceptOf(layer.els[0]);
     const own = "concept" in layer.label ? layer.label.concept : layer.els.every((e) => atlas.conceptOf(e) === first) ? first : -1;
+    const contextCi = own >= 0 ? own : plan.ci;
     const otherLang = "text" in layer.label ? layer.label.text[locale === "vi" ? "en" : "vi"] : own >= 0 ? this.cb.panels.otherName(own) : "";
     const many = plan.layers.length > 1;
+    const parentName = many && own < 0 && plan.ci >= 0 ? this.cb.nameOf(plan.ci) : "";
 
     this.backdrop.textContent = "";
     const modal = createEl("div", "split-popup");
     modal.setAttribute("role", "dialog");
     modal.setAttribute("aria-modal", "true");
-    modal.setAttribute("aria-label", layerName);
+    modal.setAttribute("aria-label", parentName && parentName !== layerName ? `${layerName} · ${parentName}` : layerName);
     modal.tabIndex = -1;
     this.modal = modal;
 
@@ -443,7 +582,8 @@ export class SplitDetailPopup {
       titleWrap.append(badge);
     }
     const headings = createEl("div", "split-popup-headings");
-    const h2 = createEl("h2", "", otherLang && otherLang !== layerName ? `${layerName} (${otherLang})` : layerName);
+    const baseTitle = otherLang && otherLang !== layerName ? `${layerName} (${otherLang})` : layerName;
+    const h2 = createEl("h2", "", parentName && parentName !== layerName ? `${baseTitle} · ${parentName}` : baseTitle);
     headings.append(h2);
     titleWrap.append(headings);
 
@@ -471,8 +611,13 @@ export class SplitDetailPopup {
 
     // Left: interactive 3D stage
     const stageWrap = createEl("div", "split-popup-stage");
+    this.stageWrapEl = stageWrap;
+    stageWrap.classList.toggle("panning", this.spacePan);
     const canvas = createEl("canvas", "split-popup-canvas");
     const hint = createEl("div", "split-popup-hint", this.tr("split.popupDragHint"));
+    const hoverTip = createEl("div", "hover-tip sp-hover-tip");
+    hoverTip.hidden = true;
+    this.hoverTipEl = hoverTip;
 
     // View presets positioned on the 4 edges of the 3D stage
     const viewsBar = createEl("div", "split-popup-views");
@@ -482,16 +627,18 @@ export class SplitDetailPopup {
       ["L", "pos-left", Math.PI / 2, 0.08, "view.left"],
       ["R", "pos-right", -Math.PI / 2, 0.08, "view.right"],
     ];
+    this.setViewPresetFn = (y: number, p: number) => {
+      this.setAutoRotate(false);
+      this.targetYaw = shortestYaw(this.yaw, y);
+      this.targetPitch = p;
+    };
     for (const [letter, pos, y, p, key] of viewPresets) {
       const vb = createEl("button", `sp-view-pill ${pos}`, letter);
       vb.type = "button";
       const label = this.tr(key);
       vb.title = label;
       vb.setAttribute("aria-label", label);
-      vb.addEventListener("click", () => {
-        this.targetYaw = y;
-        this.targetPitch = p;
-      });
+      vb.addEventListener("click", () => this.setViewPresetFn?.(y, p));
       viewsBar.append(vb);
     }
 
@@ -503,9 +650,10 @@ export class SplitDetailPopup {
       return s;
     };
     const btnAuto = mkBtn("sp-tool-btn", ICON.rotate, this.tr("split.popupAutoRotate"), () => {
-      this.autoRotate = !this.autoRotate;
-      btnAuto.classList.toggle("on", this.autoRotate);
+      this.setAutoRotate(!this.autoRotate);
     });
+    btnAuto.setAttribute("aria-pressed", "false");
+    this.btnAutoEl = btnAuto;
     const lookSpecs: readonly [LookMode, string, AtlasKey][] = [
       ["basic", ICON.basic, "vm.basic"],
       ["xray", ICON.xray, "tool.xray"],
@@ -520,17 +668,19 @@ export class SplitDetailPopup {
       }
       stageWrap.classList.toggle("film", this.lookMode === "film");
     };
+    const setLookMode = (mode: LookMode): void => {
+      if (this.lookMode === mode) return;
+      this.lookMode = mode;
+      syncLooks();
+      this.updateMaterials();
+      if (this.apart) this.splitRenderThumbs?.();
+    };
+    this.setLookModeFn = setLookMode;
     const lookSeg = createEl("div", "sp-tool-seg");
     lookSeg.setAttribute("role", "group");
     lookSeg.setAttribute("aria-label", this.tr("vm.title"));
     for (const [mode, iconPath, key] of lookSpecs) {
-      const b = mkBtn("sp-tool-btn", iconPath, this.tr(key), () => {
-        if (this.lookMode === mode) return;
-        this.lookMode = mode;
-        syncLooks();
-        this.updateMaterials();
-        if (this.apart) this.splitRenderThumbs?.();
-      });
+      const b = mkBtn("sp-tool-btn", iconPath, this.tr(key), () => setLookMode(mode));
       lookBtns.push([mode, b]);
       lookSeg.append(b);
     }
@@ -541,19 +691,26 @@ export class SplitDetailPopup {
     const btnZoomIn = mkBtn("sp-tool-btn", ICON.zoomIn, this.tr("zoom.in"), () => {
       this.zoom(1 / 1.2);
     });
-    const btnReset = mkBtn("sp-tool-btn", ICON.reset, this.tr("tool.reset"), () => {
+    const resetView = (): void => {
+      if (this.apart) {
+        this.resetApartView(true);
+        return;
+      }
+      this.setAutoRotate(false);
       if (this.inBody) {
-        this.targetYaw = 0;
+        this.targetYaw = shortestYaw(this.yaw, 0);
         this.targetPitch = 0.08;
         this.targetLook.set(0, 0, 0);
         this.targetDist = this.bodyFrameDist;
         return;
       }
-      this.targetYaw = 0.4;
+      this.targetYaw = shortestYaw(this.yaw, 0.4);
       this.targetPitch = 0.16;
       this.tree?.reset();
       this.lookAt(null);
-    });
+    };
+    this.resetViewFn = resetView;
+    const btnReset = mkBtn("sp-tool-btn", ICON.reset, this.tr("tool.reset"), resetView);
     toolsBar.append(btnAuto, mkSep(), lookSeg, mkSep(), btnZoomOut, btnZoomIn, btnReset);
     const whole: Part = { ci: own, cat: "cat" in layer.label ? layer.label.cat : null, els: layer.els };
     const subPlan = this.subPlanFor(atlas, whole, plan);
@@ -570,6 +727,7 @@ export class SplitDetailPopup {
         btnApart.setAttribute("aria-label", lbl);
       }
       if (on) {
+        this.hideHoverTip();
         if (this.inBody) {
           this.inBody = false;
           btnBody.classList.remove("on");
@@ -577,6 +735,7 @@ export class SplitDetailPopup {
           if (this.bodyGroup) this.bodyGroup.visible = false;
         }
         if (!this.splitStageEl) this.buildSplitStage(stageWrap, subPlan, atlas);
+        this.resetApartView(false);
         const wrap = this.splitStageEl!;
         wrap.hidden = false;
         wrap.classList.remove("leaving", "shown");
@@ -598,7 +757,9 @@ export class SplitDetailPopup {
         void wrap.offsetWidth;
         wrap.classList.remove("entering");
         wrap.classList.add("shown");
+        requestAnimationFrame(() => this.apartRedrawFlows?.());
       } else {
+        this.apartCloseEditor?.();
         const wrap = this.splitStageEl;
         stageWrap.classList.remove("is-apart");
         viewsBar.hidden = false;
@@ -628,7 +789,7 @@ export class SplitDetailPopup {
         this.ensureBody?.();
         if (this.bodyGroup) this.bodyGroup.visible = true;
         this.updateMaterials();
-        this.targetYaw = 0;
+        this.targetYaw = shortestYaw(this.yaw, 0);
         this.targetPitch = 0.08;
         this.targetLook.set(0, 0, 0);
         this.targetDist = this.bodyFrameDist;
@@ -654,7 +815,7 @@ export class SplitDetailPopup {
       });
       toolsBar.append(btnFull);
     }
-    stageWrap.append(canvas, viewsBar, hint, toolsBar);
+    stageWrap.append(canvas, viewsBar, hint, hoverTip, toolsBar);
 
     // Right: two tabs, what there is to know about the part chosen and where it lies
     const info = createEl("div", "split-popup-info");
@@ -667,7 +828,7 @@ export class SplitDetailPopup {
         this.chosen = { part, whole: all };
         this.lit = all ? null : new Set(part.els);
         this.updateMaterials();
-        this.lookAt(all ? null : part.els);
+        if (!this.keepCameraOnPick) this.lookAt(all ? null : part.els);
         this.showPart?.();
         if (!all && part.ci >= 0) this.cb.onSelectConcept(part.ci);
       },
@@ -708,17 +869,33 @@ export class SplitDetailPopup {
       this.cb.panels.comments?.(null);
       if (isParts) return;
       const kids: HTMLElement[] = [];
-      if (this.tab === "place") kids.push(this.cb.panels.place(part, name));
+      const fallbackCi = part.ci >= 0 ? part.ci : contextCi;
+      if (this.tab === "place") kids.push(this.cb.panels.place(part, name, fallbackCi));
       else {
         kids.push(
-          this.cb.panels.info(part, name, {
-            light: (els) => {
-              this.lit = els ? new Set(els) : this.chosen!.whole ? null : new Set(this.chosen!.part.els);
-              this.updateMaterials();
-              this.lookAt(els ?? (this.chosen!.whole ? null : this.chosen!.part.els));
+          this.cb.panels.info(
+            part,
+            name,
+            {
+              light: (els) => {
+                if (els && this.currentPlan && this.currentPlan.layers.length > 1) {
+                  const entrySet = new Set(this.entries.map((x) => x.elIndex));
+                  if (!els.some((e) => entrySet.has(e))) {
+                    const targetIdx = this.currentPlan.layers.findIndex((l) => l.els.length === els.length && l.els[0] === els[0]);
+                    if (targetIdx >= 0 && targetIdx !== this.currentIndex) {
+                      this.switchTo(targetIdx);
+                      return;
+                    }
+                  }
+                }
+                this.lit = els ? new Set(els) : this.chosen!.whole ? null : new Set(this.chosen!.part.els);
+                this.updateMaterials();
+                this.lookAt(els ?? (this.chosen!.whole ? null : this.chosen!.part.els));
+              },
+              goTo: (ci) => (tree.holds(ci) ? () => tree.goTo(ci) : null),
             },
-            goTo: (ci) => (tree.holds(ci) ? () => tree.goTo(ci) : null),
-          }),
+            fallbackCi,
+          ),
         );
         if (all) kids.unshift(...this.layerNotes(plan, layer, locale));
       }
@@ -820,16 +997,113 @@ export class SplitDetailPopup {
     return out;
   }
 
-  private zoom(k: number): void {
-    const maxD = this.inBody ? this.bodyMaxDist : this.home * 2;
-    this.targetDist = Math.max(0.3, Math.min(maxD, this.targetDist * k));
+  private distBounds(): [number, number] {
+    const minD = Math.max(0.08, this.home * 0.03);
+    const maxD = this.inBody ? this.bodyMaxDist : this.home * 6;
+    return [minD, maxD];
   }
+
+  private cameraSnapshot(useTarget: boolean): Camera {
+    const t = useTarget ? this.targetLook : this.look;
+    return {
+      yaw: useTarget ? this.targetYaw : this.yaw,
+      pitch: useTarget ? this.targetPitch : this.pitch,
+      dist: useTarget ? this.targetDist : this.dist,
+      target: [t.x, t.y, t.z],
+      fov: THREE.MathUtils.degToRad(this.camera?.fov ?? 32),
+    };
+  }
+
+  private snapTargetsToCurrent(): void {
+    this.targetYaw = this.yaw;
+    this.targetPitch = this.pitch;
+    this.targetDist = this.dist;
+    this.targetLook.copy(this.look);
+  }
+
+  private applyApartTransform(animate = false): void {
+    if (!this.apartPanEl) return;
+    this.apartPanEl.classList.toggle("smooth", animate);
+    const { tx, ty, zoom } = this.apartView;
+    this.apartPanEl.style.transform = `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${zoom.toFixed(4)})`;
+  }
+
+  private resetApartView(animate: boolean): void {
+    this.apartCloseEditor?.();
+    this.apartView = { tx: 0, ty: 0, zoom: 1 };
+    for (const c of this.apartCardOffsets) {
+      c.x = 0;
+      c.y = 0;
+      c.el.style.setProperty("--ox", "0px");
+      c.el.style.setProperty("--oy", "0px");
+    }
+    this.applyApartTransform(animate);
+    this.apartRedrawFlows?.();
+  }
+
+  private zoom(k: number): void {
+    if (this.apart) {
+      this.apartView = zoomApartViewAt(this.apartView, 1 / k, 0, 0);
+      this.applyApartTransform(true);
+      return;
+    }
+    const [minD, maxD] = this.distBounds();
+    this.targetDist = Math.max(minD, Math.min(maxD, this.targetDist * k));
+  }
+
+  private zoomAtClient(factor: number, clientX: number, clientY: number, immediate = false): void {
+    if (!this.camera || !this.stageWrapEl) return;
+    const rect = this.stageWrapEl.getBoundingClientRect();
+    const ox = clientX - rect.left - rect.width / 2;
+    const oy = clientY - rect.top - rect.height / 2;
+    const [minD, maxD] = this.distBounds();
+    if (immediate) {
+      const next = zoomPopupCameraAt(this.cameraSnapshot(false), factor, ox, oy, Math.max(1, rect.height), minD, maxD);
+      this.dist = this.targetDist = next.dist;
+      this.look.set(next.target[0], next.target[1], next.target[2]);
+      this.targetLook.copy(this.look);
+      return;
+    }
+    if (Math.abs(this.yaw - this.targetYaw) > 1e-4 || Math.abs(this.pitch - this.targetPitch) > 1e-4) {
+      this.targetYaw = this.yaw;
+      this.targetPitch = this.pitch;
+    }
+    const next = zoomPopupCameraAt(this.cameraSnapshot(true), factor, ox, oy, Math.max(1, rect.height), minD, maxD);
+    this.targetDist = next.dist;
+    this.targetLook.set(next.target[0], next.target[1], next.target[2]);
+  }
+
+  private panByPx(dx: number, dy: number, immediate = true): void {
+    if (!this.camera || !this.stageWrapEl) return;
+    const h = Math.max(1, this.stageWrapEl.clientHeight);
+    const base = this.cameraSnapshot(!immediate);
+    const next = panPopupCamera(base, dx, dy, h);
+    const ddx = next[0] - base.target[0];
+    const ddy = next[1] - base.target[1];
+    const ddz = next[2] - base.target[2];
+    if (immediate) {
+      this.look.x += ddx;
+      this.look.y += ddy;
+      this.look.z += ddz;
+      this.targetLook.x += ddx;
+      this.targetLook.y += ddy;
+      this.targetLook.z += ddz;
+    } else {
+      this.targetLook.set(next[0], next[1], next[2]);
+    }
+  }
+
+  private fitCurrentView(): void {
+    this.targetLook.set(0, 0, 0);
+    this.targetDist = this.inBody ? this.bodyFrameDist : this.home;
+  }
+
   /** Go up to these meshes, or back to where the whole is seen. */
   private lookAt(els: readonly number[] | null): void {
     const p = els && this.placeOf?.(els);
     if (p) this.targetLook.copy(p.at);
     else this.targetLook.set(0, 0, 0);
-    this.targetDist = p ? Math.max(this.home * 0.28, Math.min(this.home, this.home * p.size * 1.7)) : this.home;
+    this.targetDist = p ? Math.max(this.home * 0.16, Math.min(this.home, this.home * p.size * 1.7)) : this.home;
   }
 
   private enableHeaderDrag(head: HTMLElement, modal: HTMLElement): void {
@@ -939,6 +1213,7 @@ export class SplitDetailPopup {
     for (const elIndex of layer.els) {
       const m = atlas.elements[elIndex];
       const geo = buildElementGeometry(geometry, m.o, m.n, center);
+      geo.computeBoundingSphere();
       const col = plan.colors.get(elIndex) ?? elementColor(atlas, elIndex);
       const baseColor = new THREE.Color(col[0], col[1], col[2]);
       const solidMat = new THREE.MeshStandardMaterial({
@@ -952,6 +1227,17 @@ export class SplitDetailPopup {
       this.entries.push({ elIndex, mesh, baseColor, solidMat });
     }
 
+    const modelBox = bbox
+      ? new THREE.Box3(
+          new THREE.Vector3((bbox[0] - center[0]) * normScale, (bbox[1] - center[1]) * normScale, (bbox[2] - center[2]) * normScale),
+          new THREE.Vector3((bbox[3] - center[0]) * normScale, (bbox[4] - center[1]) * normScale, (bbox[5] - center[2]) * normScale),
+        )
+      : new THREE.Box3(new THREE.Vector3(-0.7, -0.7, -0.7), new THREE.Vector3(0.7, 0.7, 0.7));
+    const bodyBox = new THREE.Box3(
+      new THREE.Vector3((wholeBbox[0] - center[0]) * normScale, (wholeBbox[1] - center[1]) * normScale, (wholeBbox[2] - center[2]) * normScale),
+      new THREE.Vector3((wholeBbox[3] - center[0]) * normScale, (wholeBbox[4] - center[1]) * normScale, (wholeBbox[5] - center[2]) * normScale),
+    );
+
     this.yaw = this.targetYaw = 0.4;
     this.pitch = this.targetPitch = 0.16;
     this.look.set(0, 0, 0);
@@ -963,67 +1249,224 @@ export class SplitDetailPopup {
       return { at, size: Math.max(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / maxExtent };
     };
 
-    // Orbit (on model / right-drag / Shift-drag), pan (on empty space / middle-drag / Ctrl-drag), zoom, and picking
+    // Synchronized with outside stageInput.ts & board/input.ts:
+    // - Left-drag on model: axis-locked 3D orbit around grabbed height (unlocks past 36px)
+    // - Left-drag on empty space / Middle-drag / Ctrl+drag / Space+drag: pan freely in any direction
+    // - Right-drag / Shift+drag: free 2-axis 3D orbit anywhere
+    // - Wheel: zoom toward mouse pointer (Ctrl/Cmd+wheel trackpad pinch, Shift+wheel horizontal pan)
+    // - Two-finger touch: pan + pinch-zoom at midpoint
+    // - Single click: select mesh / clear selection on empty space; double-click/tap: focus mesh / fit view on empty space
     const raycaster = new THREE.Raycaster();
-    const panRight = new THREE.Vector3();
-    const panUp = new THREE.Vector3();
+    const layerMeshes = this.entries.map((x) => x.mesh);
+    const activeBox = (): THREE.Box3 => (this.inBody && this.bodyGroup?.visible ? bodyBox : modelBox);
     const hitTargets = (clientX: number, clientY: number, includeBody: boolean): THREE.Intersection[] => {
       if (!this.camera) return [];
-      const targets: THREE.Object3D[] = this.entries.map((x) => x.mesh);
-      if (includeBody && this.inBody && this.bodyGroup?.visible) targets.push(...this.bodyMeshes.map((x) => x.mesh));
-      if (!targets.length) return [];
       const rect = canvas.getBoundingClientRect();
       const ndc = new THREE.Vector2(
         ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
         -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1,
       );
       raycaster.setFromCamera(ndc, this.camera);
-      return raycaster.intersectObjects(targets, false);
+      const box = includeBody ? activeBox() : modelBox;
+      if (!raycaster.ray.intersectsBox(box)) return [];
+      if (layerMeshes.length) {
+        const hits = raycaster.intersectObjects(layerMeshes, false);
+        if (hits.length) return hits;
+      }
+      if (includeBody && this.inBody && this.bodyGroup?.visible && this.bodyMeshes.length) {
+        return raycaster.intersectObjects(this.bodyMeshes.map((x) => x.mesh), false);
+      }
+      return [];
     };
 
-    let pointer: { x: number; y: number; moved: boolean; mode: "orbit" | "pan"; btn: number } | null = null;
+    const pivotAt = (clientY: number): [number, number, number] | null => {
+      if (!this.camera) return null;
+      const box = activeBox();
+      const mid = box.getCenter(new THREE.Vector3());
+      const proj = mid.clone().project(this.camera);
+      if (proj.z > 1) return [mid.x, mid.y, mid.z];
+      const rect = canvas.getBoundingClientRect();
+      const midScreenY = ((1 - proj.y) * 0.5) * rect.height;
+      const upPx = midScreenY - (clientY - rect.top);
+      const eye = this.camera.position;
+      const { forward } = cameraBasis(this.yaw, this.pitch);
+      const depth = Math.max(0.05, (mid.x - eye.x) * forward[0] + (mid.y - eye.y) * forward[1] + (mid.z - eye.z) * forward[2]);
+      const worldPerPx = (2 * depth * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))) / Math.max(1, rect.height);
+      const y = Math.max(box.min.y, Math.min(box.max.y, mid.y + (upPx * worldPerPx) / Math.max(0.3, Math.cos(this.pitch))));
+      return [mid.x, y, mid.z];
+    };
+
+    const pointers = new Map<number, { x: number; y: number }>();
+    const pinchState = (): { dist: number; mx: number; my: number } => {
+      const [a, b] = [...pointers.values()];
+      return { dist: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+    };
+    let pinch: { dist: number; mx: number; my: number } | null = null;
+    let drag: {
+      x: number;
+      y: number;
+      moved: boolean;
+      mode: "orbit" | "pan";
+      tilt: boolean;
+      btn: number;
+      axis: DragAxis;
+      sumX: number;
+      sumY: number;
+      about: [number, number, number] | null;
+    } | null = null;
+    let lastClick = { t: 0, x: 0, y: 0, elIndex: -2 };
+    let hoverAt = { x: 0, y: 0 };
 
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
     canvas.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
       if (e.button === 1) e.preventDefault();
       canvas.setPointerCapture(e.pointerId);
-      const forcePan = e.button === 1 || (e.button === 0 && (e.ctrlKey || e.metaKey));
-      const forceOrbit = e.button === 2 || (e.button === 0 && e.shiftKey);
-      const mode: "orbit" | "pan" = forcePan ? "pan" : forceOrbit ? "orbit" : hitTargets(e.clientX, e.clientY, true).length > 0 ? "orbit" : "pan";
-      pointer = { x: e.clientX, y: e.clientY, moved: false, mode, btn: e.button };
-    });
-    canvas.addEventListener("pointermove", (e) => {
-      if (!pointer) return;
-      const dx = e.clientX - pointer.x;
-      const dy = e.clientY - pointer.y;
-      if (!pointer.moved && Math.hypot(dx, dy) > 3) pointer.moved = true;
-      if (pointer.moved) {
-        if (pointer.mode === "pan" && this.camera) {
-          const h = Math.max(1, canvas.clientHeight);
-          const worldPerPx = (2 * this.dist * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))) / h;
-          panRight.setFromMatrixColumn(this.camera.matrixWorld, 0);
-          panUp.setFromMatrixColumn(this.camera.matrixWorld, 1);
-          this.targetLook.addScaledVector(panRight, -dx * worldPerPx).addScaledVector(panUp, dy * worldPerPx);
-        } else {
-          this.targetYaw -= dx * 0.009;
-          this.targetPitch = Math.max(-1.42, Math.min(1.42, this.targetPitch + dy * 0.009));
-        }
-        pointer.x = e.clientX;
-        pointer.y = e.clientY;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      this.hideHoverTip();
+      if (pointers.size === 2) {
+        this.snapTargetsToCurrent();
+        pinch = pinchState();
+        if (drag) drag.moved = true;
+        return;
       }
+      if (pointers.size > 2) return;
+      const forcePan = e.button === 1 || (e.button === 0 && (this.spacePan || e.ctrlKey || e.metaKey));
+      const forceOrbit = e.button === 2 || (e.button === 0 && e.shiftKey);
+      const onModel = !forcePan && !forceOrbit && hitTargets(e.clientX, e.clientY, true).length > 0;
+      const mode: "orbit" | "pan" = forcePan ? "pan" : forceOrbit || onModel ? "orbit" : "pan";
+      drag = {
+        x: e.clientX,
+        y: e.clientY,
+        moved: false,
+        mode,
+        tilt: forceOrbit,
+        btn: e.button,
+        axis: null,
+        sumX: 0,
+        sumY: 0,
+        about: onModel ? pivotAt(e.clientY) : null,
+      };
     });
+
+    canvas.addEventListener("pointermove", (e) => {
+      if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch && pointers.size >= 2) {
+        const cur = pinchState();
+        this.panByPx(cur.mx - pinch.mx, cur.my - pinch.my, true);
+        if (cur.dist > 0 && pinch.dist > 0) this.zoomAtClient(pinch.dist / cur.dist, cur.mx, cur.my, true);
+        pinch = cur;
+        return;
+      }
+      if (drag) {
+        const dx = e.clientX - drag.x;
+        const dy = e.clientY - drag.y;
+        const slop = e.pointerType === "touch" ? 8 : 3;
+        if (!drag.moved) {
+          if (Math.hypot(dx, dy) < slop) return;
+          drag.moved = true;
+          this.snapTargetsToCurrent();
+          if (drag.mode === "orbit") this.setAutoRotate(false);
+          canvas.classList.add("dragging");
+          canvas.style.cursor = drag.mode === "orbit" ? TURN_CURSOR : "";
+        }
+        drag.x = e.clientX;
+        drag.y = e.clientY;
+        if (drag.mode === "pan") {
+          this.panByPx(dx, dy, true);
+        } else {
+          const step = drag.tilt ? { dx, dy } : filterAxisDrag(drag, dx, dy);
+          const next = orbitPopupCamera(this.cameraSnapshot(false), step.dx, step.dy, drag.about);
+          this.yaw = this.targetYaw = next.yaw;
+          this.pitch = this.targetPitch = next.pitch;
+          this.look.set(next.target[0], next.target[1], next.target[2]);
+          this.targetLook.copy(this.look);
+        }
+        return;
+      }
+      if (e.pointerType === "touch" || this.apart) return;
+      hoverAt = { x: e.clientX, y: e.clientY };
+      clearTimeout(this.hoverTimer);
+      const delay = this.entries.length > 400 ? 140 : 60;
+      this.hoverTimer = window.setTimeout(() => {
+        this.hoverTimer = 0;
+        if (drag || pointers.size > 0 || this.apart || !this.camera) return;
+        if (this.spacePan) {
+          canvas.style.cursor = "";
+          if (this.hoverTipEl) this.hoverTipEl.hidden = true;
+          return;
+        }
+        const hits = hitTargets(hoverAt.x, hoverAt.y, false);
+        const entry = hits.length ? this.entries.find((x) => x.mesh === hits[0].object) : undefined;
+        if (entry) {
+          canvas.style.cursor = TURN_CURSOR;
+          if (this.hoverTipEl) {
+            const ci = atlas.conceptOf(entry.elIndex);
+            const primary = this.cb.nameOf(ci);
+            const other = this.cb.panels.otherName(ci);
+            this.hoverTipEl.textContent = other && other !== primary ? `${primary} (${other})` : primary;
+            const rect = container.getBoundingClientRect();
+            const lx = Math.min(Math.max(8, hoverAt.x - rect.left), Math.max(8, rect.width - 180));
+            const ly = Math.min(Math.max(8, hoverAt.y - rect.top), Math.max(8, rect.height - 44));
+            this.hoverTipEl.style.left = `${lx}px`;
+            this.hoverTipEl.style.top = `${ly}px`;
+            this.hoverTipEl.hidden = false;
+          }
+        } else {
+          canvas.style.cursor = "";
+          if (this.hoverTipEl) this.hoverTipEl.hidden = true;
+        }
+      }, delay);
+    });
+
+    canvas.addEventListener("pointerleave", () => {
+      this.hideHoverTip();
+      if (!drag) canvas.style.cursor = "";
+    });
+
     const endPointer = (e: PointerEvent): void => {
-      if (!pointer) return;
-      const wasClick = !pointer.moved && pointer.btn === 0;
-      pointer = null;
-      if (wasClick && this.camera && this.entries.length) {
-        const hits = hitTargets(e.clientX, e.clientY, false);
-        if (hits.length) {
-          const entry = this.entries.find((x) => x.mesh === hits[0].object);
-          if (entry) {
+      pointers.delete(e.pointerId);
+      if (pointers.size < 2) pinch = null;
+      if (pointers.size > 0) return;
+      canvas.classList.remove("dragging");
+      canvas.style.cursor = "";
+      if (!drag) return;
+      const wasClick = e.type === "pointerup" && !drag.moved && drag.btn === 0 && !this.spacePan;
+      drag = null;
+      if (!wasClick || !this.camera) return;
+      const hits = hitTargets(e.clientX, e.clientY, false);
+      const entry = hits.length ? this.entries.find((x) => x.mesh === hits[0].object) : undefined;
+      const elIndex = entry ? entry.elIndex : -1;
+      const now = performance.now();
+      const slop = e.pointerType === "touch" ? 30 : 12;
+      const isDbl =
+        now - lastClick.t < 340 &&
+        Math.hypot(e.clientX - lastClick.x, e.clientY - lastClick.y) < slop &&
+        lastClick.elIndex === elIndex;
+      lastClick = isDbl ? { t: 0, x: 0, y: 0, elIndex: -2 } : { t: now, x: e.clientX, y: e.clientY, elIndex };
+      if (isDbl) {
+        if (entry) {
+          if (!this.chosen || this.chosen.whole || !this.chosen.part.els.includes(entry.elIndex)) {
             this.tree?.pickMesh(entry.elIndex);
           }
+          this.lookAt(this.chosen && !this.chosen.whole ? this.chosen.part.els : [entry.elIndex]);
+        } else {
+          this.fitCurrentView();
+        }
+        return;
+      }
+      if (entry) {
+        this.tree?.pickMesh(entry.elIndex);
+      } else if ((this.chosen && !this.chosen.whole) || this.lit !== null) {
+        this.keepCameraOnPick = true;
+        try {
+          if (this.chosen && !this.chosen.whole) this.tree?.reset();
+          else {
+            this.lit = null;
+            this.updateMaterials();
+          }
+        } finally {
+          this.keepCameraOnPick = false;
         }
       }
     };
@@ -1033,7 +1476,13 @@ export class SplitDetailPopup {
       "wheel",
       (e) => {
         e.preventDefault();
-        this.zoom(Math.exp(e.deltaY * 0.0012));
+        this.hideHoverTip();
+        const action = resolvePopupWheel(e);
+        if (action.kind === "pan") {
+          this.panByPx(action.dx, action.dy, false);
+        } else {
+          this.zoomAtClient(action.factor, e.clientX, e.clientY, false);
+        }
       },
       { passive: false },
     );
@@ -1048,8 +1497,9 @@ export class SplitDetailPopup {
       this.home = 3 / Math.min(1, camera.aspect);
       const wholeDist = this.home * (wholeExtent / maxExtent) * 0.95;
       this.bodyFrameDist = Math.min(wholeDist, this.home * 2.8);
-      this.bodyMaxDist = Math.max(this.home * 2, wholeDist * 1.25);
+      this.bodyMaxDist = Math.max(this.home * 6, wholeDist * 1.6);
       if (this.targetDist === was) this.targetDist = this.home;
+      if (this.apart) this.apartRedrawFlows?.();
     };
     resize();
     this.dist = this.targetDist = this.home;
@@ -1059,10 +1509,16 @@ export class SplitDetailPopup {
     const tick = (): void => {
       if (!this.renderer || !this.scene || !this.camera) return;
       if (this.autoRotate) this.targetYaw += 0.008;
-      this.yaw += (this.targetYaw - this.yaw) * 0.16;
-      this.pitch += (this.targetPitch - this.pitch) * 0.16;
-      this.dist += (this.targetDist - this.dist) * 0.16;
-      this.look.lerp(this.targetLook, 0.16);
+      this.yaw += (this.targetYaw - this.yaw) * 0.2;
+      this.pitch += (this.targetPitch - this.pitch) * 0.2;
+      this.dist += (this.targetDist - this.dist) * 0.22;
+      this.look.lerp(this.targetLook, 0.22);
+
+      const desiredNear = Math.max(0.002, Math.min(0.05, this.dist * 0.05));
+      if (Math.abs(this.camera.near - desiredNear) > desiredNear * 0.15) {
+        this.camera.near = desiredNear;
+        this.camera.updateProjectionMatrix();
+      }
 
       const cp = Math.cos(this.pitch);
       this.camera.position.set(
@@ -1132,17 +1588,24 @@ export class SplitDetailPopup {
     const kids = partsIn(atlas, whole);
     if (kids.length < 2) return null;
     const layers: PlanLayer[] = kids.map((p, i) => ({
-      id: p.ci >= 0 ? `c_${p.ci}` : `g_${p.cat ?? i}`,
+      id: p.ci >= 0 ? `c_${p.ci}` : (p.cat ?? `g_${i}`),
       label: p.ci >= 0 ? { concept: p.ci } : { cat: p.cat ?? "" },
       note: null,
       els: p.els,
       color: elementColor(atlas, p.els[0]),
     }));
+    const atId = (id: string): number => layers.findIndex((l) => l.id === id);
+    const hasRegionTissues =
+      layers.some((l) => ["skin", "fascia", "muscle"].includes(l.id)) &&
+      layers.some((l) => l.id === "bone" || l.id === "organ");
+    const links = hasRegionTissues
+      ? TISSUE_LINKS.map(({ from, to, kind, text }) => ({ from: atId(from), to: atId(to), kind, text })).filter((l) => l.from >= 0 && l.to >= 0)
+      : [];
     return {
-      ci: whole.ci,
-      order: "depth",
+      ci: whole.ci >= 0 ? whole.ci : current.ci,
+      order: hasRegionTissues ? "depth" : "region",
       layers,
-      links: [],
+      links,
       sources: [],
       strays: [],
       colors: new Map(current.colors),
@@ -1152,20 +1615,456 @@ export class SplitDetailPopup {
   private buildSplitStage(stageWrap: HTMLElement, subPlan: Plan, atlas: Atlas): void {
     const wrap = createEl("div", "sp-split-stage");
     wrap.hidden = true;
+    const panLayer = createEl("div", "sp-split-pan");
     const grid = createEl("div", "sp-split-grid");
     const cols = subPlan.layers.length <= 4 ? 2 : 3;
     grid.style.setProperty("--cols", String(cols));
 
-    const cards: HTMLElement[] = [];
-    const thumbs: HTMLCanvasElement[] = [];
-    const flowLinks: FlowLink[] = subPlan.links.map((l, i) => ({ ...l, id: `sp_${i}` }));
+    const flowSvg = document.createElementNS(SVG_NS, "svg");
+    flowSvg.setAttribute("class", "sp-split-flows split-lines");
+    flowSvg.setAttribute("aria-hidden", "true");
+    const previewLine = document.createElementNS(SVG_NS, "path");
+    previewLine.setAttribute("class", "split-flow-preview");
+    const previewHead = document.createElementNS(SVG_NS, "path");
+    previewHead.setAttribute("class", "split-flow-preview-head");
+    previewLine.style.display = previewHead.style.display = "none";
+    flowSvg.append(previewLine, previewHead);
+    const flowLabelsEl = createEl("div", "sp-split-flow-labels");
 
-    const syncSelectedCard = (): void => {
-      cards.forEach((c, i) => c.classList.toggle("on", this.apartIndex === i));
+    const planKey = `${subPlan.ci}:${subPlan.layers.map((l) => l.id).join(",")}`;
+    const loaded = loadFlows(planKey, subPlan.links, subPlan.layers.length);
+    let flowLinks: FlowLink[] = loaded.links;
+    let flowsCustomized = loaded.customized;
+    if (flowLinks.length) grid.classList.add("has-flows");
+
+    const cards: HTMLElement[] = [];
+    const cardPorts: Record<PortSide, HTMLButtonElement>[] = [];
+    const thumbs: HTMLCanvasElement[] = [];
+    this.apartCardOffsets = [];
+    this.apartPanEl = panLayer;
+    this.apartView = { tx: 0, ty: 0, zoom: 1 };
+
+    let hoverCard = -1;
+    let hoverFlow = -1;
+    let flowEditor: HTMLElement | null = null;
+    let connecting: {
+      from: number;
+      fromPort: PortSide;
+      pointerId: number;
+      target: number;
+      targetPort?: PortSide;
+    } | null = null;
+
+    interface ApartFlowNode {
+      el: HTMLButtonElement;
+      line: SVGPathElement;
+      hit: SVGPathElement;
+      head: SVGPathElement;
+    }
+    let flowNodes: ApartFlowNode[] = [];
+
+    const closeFlowEditor = (): void => {
+      flowEditor?.remove();
+      flowEditor = null;
+    };
+    this.apartCloseEditor = closeFlowEditor;
+
+    const linkColorOf = (kind: LinkKind): string => LINK_COLOR[kind] ?? this.cb.linkColor(kind);
+
+    const cardRectsInPan = (): (CardRect | null)[] =>
+      this.apartCardOffsets.map((c) => {
+        const w = c.el.offsetWidth;
+        const h = c.el.offsetHeight;
+        if (!w || !h) return null;
+        const l = c.el.offsetLeft + c.x;
+        const t = c.el.offsetTop + c.y;
+        return cardRect(l, t, l + w, t + h);
+      });
+
+    const syncHighlight = (): void => {
+      const focusCard = hoverCard >= 0 ? hoverCard : this.apartIndex;
+      const any = hoverFlow >= 0 || focusCard >= 0;
+      const tiedCards = new Set<number>();
+      if (focusCard >= 0) tiedCards.add(focusCard);
+      if (hoverFlow >= 0 && flowLinks[hoverFlow]) {
+        tiedCards.add(flowLinks[hoverFlow].from);
+        tiedCards.add(flowLinks[hoverFlow].to);
+      }
+      flowNodes.forEach((v, i) => {
+        const fl = flowLinks[i];
+        if (!fl) return;
+        const on = hoverFlow === i || (focusCard >= 0 && (fl.from === focusCard || fl.to === focusCard));
+        if (on) {
+          tiedCards.add(fl.from);
+          tiedCards.add(fl.to);
+        }
+        const quiet = any && !on;
+        for (const n of [v.el, v.line, v.head]) {
+          n.classList.toggle("on", on);
+          n.classList.toggle("quiet", quiet);
+        }
+      });
+      cards.forEach((c, i) => {
+        c.classList.toggle("on", this.apartIndex === i);
+        c.classList.toggle("flow-linked", any && tiedCards.has(i) && this.apartIndex !== i);
+        c.classList.toggle("quiet", any && !tiedCards.has(i));
+      });
+    };
+
+    const drawApartFlows = (): void => {
+      if (!flowNodes.length) return;
+      const rects = cardRectsInPan();
+      const active = flowLinks
+        .map((fl, i) => ({ fl, i, fromRect: rects[fl.from], toRect: rects[fl.to] }))
+        .filter((x): x is { fl: FlowLink; i: number; fromRect: CardRect; toRect: CardRect } => Boolean(x.fromRect && x.toRect));
+
+      for (const v of flowNodes) {
+        v.el.hidden = true;
+        v.line.style.display = v.hit.style.display = v.head.style.display = "none";
+      }
+      if (!active.length) return;
+
+      const chosen = active.map((x) => ({
+        ...x,
+        ...chooseFlowPorts(x.fromRect, x.toRect, rects, x.fl.fromPort, x.fl.toPort),
+      }));
+      const edgeSlots = new Map<string, number[]>();
+      chosen.forEach((c, idx) => {
+        const k1 = `${c.fl.from}:${c.fromPort}`;
+        const k2 = `${c.fl.to}:${c.toPort}`;
+        edgeSlots.set(k1, [...(edgeSlots.get(k1) ?? []), idx * 2]);
+        edgeSlots.set(k2, [...(edgeSlots.get(k2) ?? []), idx * 2 + 1]);
+      });
+      const slotOffset = (key: string, token: number): number => {
+        const arr = edgeSlots.get(key);
+        if (!arr || arr.length <= 1) return 0;
+        const pos = arr.indexOf(token);
+        return (pos - (arr.length - 1) / 2) * 18;
+      };
+
+      const mids: [number, number][] = [];
+      const sizes: { w: number; h: number }[] = [];
+      const visibleIndices: number[] = [];
+
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const r of rects) {
+        if (!r) continue;
+        minX = Math.min(minX, r.l);
+        minY = Math.min(minY, r.t);
+        maxX = Math.max(maxX, r.r);
+        maxY = Math.max(maxY, r.b);
+      }
+
+      chosen.forEach((c, idx) => {
+        const v = flowNodes[c.i];
+        if (!v) return;
+        const a = portPoint(c.fromRect, c.fromPort, slotOffset(`${c.fl.from}:${c.fromPort}`, idx * 2));
+        const b = portPoint(c.toRect, c.toPort, slotOffset(`${c.fl.to}:${c.toPort}`, idx * 2 + 1));
+        const flow = cubicFlowPath(a, c.fromPort, b, c.toPort);
+        v.line.style.display = v.hit.style.display = v.head.style.display = "";
+        v.line.setAttribute("d", flow.line);
+        v.hit.setAttribute("d", flow.line);
+        v.head.setAttribute("d", flow.head);
+        v.line.classList.toggle("solid", c.fl.dashed === false);
+        v.el.hidden = false;
+        const w = Math.max(40, v.el.offsetWidth);
+        const h = Math.max(20, v.el.offsetHeight);
+        mids.push(flow.mid);
+        sizes.push({ w, h });
+        visibleIndices.push(c.i);
+      });
+
+      const placed = spreadFlowLabels(mids, sizes, [minX - 60, minY - 60, maxX + 60, maxY + 60]);
+      visibleIndices.forEach((linkIdx, pos) => {
+        const v = flowNodes[linkIdx];
+        const [x, y] = placed[pos];
+        v.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
+      });
+    };
+    this.apartRedrawFlows = drawApartFlows;
+
+    const persistApartFlows = (): void => {
+      flowsCustomized = true;
+      saveFlows(planKey, flowLinks);
+      grid.classList.toggle("has-flows", flowLinks.length > 0);
+    };
+
+    const openFlowEditor = (index: number): void => {
+      closeFlowEditor();
+      const fl = flowLinks[index];
+      const lv = flowNodes[index];
+      if (!fl || !lv) return;
+
+      const pop = createEl("div", "split-flow-editor");
+      pop.setAttribute("role", "dialog");
+      pop.addEventListener("pointerdown", (e) => e.stopPropagation());
+      pop.addEventListener("wheel", (e) => e.stopPropagation());
+
+      const head = createEl("div", "sfe-head");
+      const routeText = `${this.cb.nameOfLayer(subPlan.layers[fl.from])} → ${this.cb.nameOfLayer(subPlan.layers[fl.to])}`;
+      head.append(createEl("b", "", routeText));
+      const closeBtn = createEl("button", "sfe-x", "×");
+      closeBtn.type = "button";
+      closeBtn.title = this.tr("practice.close");
+      closeBtn.addEventListener("click", closeFlowEditor);
+      head.append(closeBtn);
+
+      const locale = this.cb.locale();
+      const input = createEl("input", "sfe-input");
+      input.type = "text";
+      input.value = fl.text[locale];
+      input.placeholder = this.tr("split.flowLabelPh");
+      const commitText = (): void => {
+        const val = input.value.trim();
+        if (!val) return;
+        fl.text = { ...fl.text, [locale]: val };
+        lv.el.textContent = val;
+        persistApartFlows();
+        drawApartFlows();
+      };
+      input.addEventListener("input", commitText);
+      input.addEventListener("keydown", (e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") {
+          e.preventDefault();
+          commitText();
+          closeFlowEditor();
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          closeFlowEditor();
+        }
+      });
+
+      const kinds = createEl("div", "sfe-kinds");
+      for (const kind of Object.keys(LINK_COLOR) as LinkKind[]) {
+        const sw = createEl("button", "sfe-swatch");
+        sw.type = "button";
+        sw.style.setProperty("--k", LINK_COLOR[kind]);
+        sw.classList.toggle("on", fl.kind === kind);
+        sw.title = kind;
+        sw.addEventListener("click", () => {
+          fl.kind = kind;
+          for (const n of [lv.line, lv.head, lv.el]) n.style.setProperty("--k", LINK_COLOR[kind]);
+          for (const b of kinds.querySelectorAll("button")) b.classList.toggle("on", b === sw);
+          persistApartFlows();
+        });
+        kinds.append(sw);
+      }
+
+      const row = createEl("div", "sfe-actions");
+      const btnFlip = createEl("button", "sfe-btn", this.tr("split.flowFlip"));
+      btnFlip.type = "button";
+      btnFlip.addEventListener("click", () => {
+        [fl.from, fl.to] = [fl.to, fl.from];
+        [fl.fromPort, fl.toPort] = [fl.toPort, fl.fromPort];
+        persistApartFlows();
+        rebuildFlowNodes();
+        drawApartFlows();
+        openFlowEditor(index);
+      });
+
+      const btnDash = createEl("button", "sfe-btn", fl.dashed !== false ? this.tr("split.flowSolid") : this.tr("split.flowDashed"));
+      btnDash.type = "button";
+      btnDash.addEventListener("click", () => {
+        fl.dashed = fl.dashed === false;
+        lv.line.classList.toggle("solid", fl.dashed === false);
+        btnDash.textContent = fl.dashed !== false ? this.tr("split.flowSolid") : this.tr("split.flowDashed");
+        persistApartFlows();
+      });
+
+      const btnDel = createEl("button", "sfe-btn danger", this.tr("practice.delete"));
+      btnDel.type = "button";
+      btnDel.addEventListener("click", () => {
+        flowLinks.splice(index, 1);
+        closeFlowEditor();
+        persistApartFlows();
+        rebuildFlowNodes();
+        drawApartFlows();
+      });
+
+      row.append(btnFlip, btnDash, btnDel);
+      if (flowsCustomized) {
+        const btnReset = createEl("button", "sfe-btn", this.tr("split.flowReset"));
+        btnReset.type = "button";
+        btnReset.addEventListener("click", () => {
+          closeFlowEditor();
+          clearSavedFlows(planKey);
+          flowLinks = defaultFlowLinks(subPlan.links);
+          flowsCustomized = false;
+          grid.classList.toggle("has-flows", flowLinks.length > 0);
+          rebuildFlowNodes();
+          drawApartFlows();
+        });
+        row.append(btnReset);
+      }
+
+      pop.append(head, input, kinds, row);
+      stageWrap.append(pop);
+      flowEditor = pop;
+
+      const stageRect = stageWrap.getBoundingClientRect();
+      const pillRect = lv.el.getBoundingClientRect();
+      const pw = pop.offsetWidth || 274;
+      const ph = pop.offsetHeight || 160;
+      const px = Math.max(12, Math.min(stageRect.width - pw - 12, pillRect.left - stageRect.left + pillRect.width / 2 - pw / 2));
+      const py =
+        pillRect.bottom - stageRect.top + 10 + ph < stageRect.height - 66
+          ? pillRect.bottom - stageRect.top + 10
+          : Math.max(12, pillRect.top - stageRect.top - ph - 10);
+      pop.style.left = `${px}px`;
+      pop.style.top = `${py}px`;
+      requestAnimationFrame(() => input.focus());
+    };
+
+    const rebuildFlowNodes = (): void => {
+      for (const n of flowNodes) {
+        n.el.remove();
+        n.line.remove();
+        n.hit.remove();
+        n.head.remove();
+      }
+      flowNodes = [];
+      const locale = this.cb.locale();
+      flowLinks.forEach((fl, i) => {
+        const line = document.createElementNS(SVG_NS, "path");
+        const hit = document.createElementNS(SVG_NS, "path");
+        const head = document.createElementNS(SVG_NS, "path");
+        line.setAttribute("class", fl.dashed === false ? "split-flow solid" : "split-flow");
+        hit.setAttribute("class", "split-flow-hit");
+        head.setAttribute("class", "split-head-mark");
+        const b = createEl("button", "split-link sp-split-link", fl.text[locale]);
+        b.type = "button";
+        b.title = `${this.cb.nameOfLayer(subPlan.layers[fl.from])} → ${this.cb.nameOfLayer(subPlan.layers[fl.to])}`;
+        const col = linkColorOf(fl.kind);
+        for (const n of [line, head, b]) n.style.setProperty("--k", col);
+        const setOver = (on: boolean): void => {
+          hoverFlow = on ? i : -1;
+          syncHighlight();
+        };
+        for (const target of [b, hit]) {
+          target.addEventListener("pointerenter", () => setOver(true));
+          target.addEventListener("pointerleave", () => setOver(false));
+          target.addEventListener("pointerdown", (e) => e.stopPropagation());
+          target.addEventListener("click", (e) => {
+            e.stopPropagation();
+            openFlowEditor(i);
+          });
+        }
+        flowSvg.insertBefore(line, previewLine);
+        flowSvg.insertBefore(hit, previewLine);
+        flowSvg.insertBefore(head, previewLine);
+        flowLabelsEl.append(b);
+        flowNodes.push({ el: b, line, hit, head });
+      });
+      syncHighlight();
+    };
+
+    const clientToPan = (clientX: number, clientY: number): [number, number] => {
+      const r = panLayer.getBoundingClientRect();
+      const z = Math.max(0.01, this.apartView.zoom);
+      return [(clientX - r.left) / z, (clientY - r.top) / z];
+    };
+
+    const cancelConnect = (): void => {
+      connecting = null;
+      wrap.classList.remove("connecting");
+      previewLine.style.display = previewHead.style.display = "none";
+      cards.forEach((c, k) => {
+        c.classList.remove("connect-source", "drop-target");
+        for (const s of PORT_SIDES) cardPorts[k]?.[s]?.classList.remove("snap");
+      });
+    };
+
+    const startConnect = (e: PointerEvent, from: number, fromPort: PortSide): void => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      closeFlowEditor();
+      const portBtn = cardPorts[from]?.[fromPort];
+      if (!portBtn) return;
+      portBtn.setPointerCapture(e.pointerId);
+      connecting = { from, fromPort, pointerId: e.pointerId, target: -1 };
+      wrap.classList.add("connecting");
+      cards[from].classList.add("connect-source");
+
+      const updatePreview = (clientX: number, clientY: number): void => {
+        if (!connecting) return;
+        const rects = cardRectsInPan();
+        const srcRect = rects[from];
+        if (!srcRect) return;
+        const [x, y] = clientToPan(clientX, clientY);
+        const a = portPoint(srcRect, fromPort);
+        let target = -1;
+        let targetPort: PortSide | undefined;
+        let snapPt: [number, number] = [x, y];
+        for (let k = 0; k < rects.length; k++) {
+          if (k === from) continue;
+          const cr = rects[k];
+          if (!cr) continue;
+          const pad = 16;
+          if (x >= cr.l - pad && x <= cr.r + pad && y >= cr.t - pad && y <= cr.b + pad) {
+            const near = nearestPort(cr, x, y);
+            target = k;
+            targetPort = near.side;
+            snapPt = near.point;
+            break;
+          }
+        }
+        connecting.target = target;
+        connecting.targetPort = targetPort;
+        cards.forEach((c, k) => {
+          c.classList.toggle("drop-target", k === target);
+          for (const s of PORT_SIDES) cardPorts[k]?.[s]?.classList.toggle("snap", k === target && s === targetPort);
+        });
+        const prev = previewFlowPath(a, fromPort, snapPt, targetPort);
+        previewLine.style.display = previewHead.style.display = "";
+        previewLine.setAttribute("d", prev.line);
+        previewHead.setAttribute("d", prev.head);
+      };
+
+      const onMove = (ev: PointerEvent): void => {
+        if (connecting?.pointerId !== ev.pointerId) return;
+        updatePreview(ev.clientX, ev.clientY);
+      };
+      const onEnd = (ev: PointerEvent): void => {
+        if (connecting?.pointerId !== ev.pointerId) return;
+        portBtn.removeEventListener("pointermove", onMove);
+        portBtn.removeEventListener("pointerup", onEnd);
+        portBtn.removeEventListener("pointercancel", onEnd);
+        const { target, targetPort } = connecting;
+        cancelConnect();
+        if (ev.type === "pointerup" && target >= 0 && target !== from) {
+          const defaultLabel = `${this.cb.nameOfLayer(subPlan.layers[from])} → ${this.cb.nameOfLayer(subPlan.layers[target])}`;
+          flowLinks.push({
+            id: makeFlowId(),
+            from,
+            to: target,
+            fromPort,
+            toPort: targetPort,
+            kind: "oxy",
+            text: { vi: defaultLabel, en: defaultLabel },
+            dashed: true,
+            custom: true,
+          });
+          persistApartFlows();
+          rebuildFlowNodes();
+          drawApartFlows();
+          openFlowEditor(flowLinks.length - 1);
+        }
+      };
+      portBtn.addEventListener("pointermove", onMove);
+      portBtn.addEventListener("pointerup", onEnd);
+      portBtn.addEventListener("pointercancel", onEnd);
+      updatePreview(e.clientX, e.clientY);
     };
 
     subPlan.layers.forEach((layer, idx) => {
       const card = createEl("div", "sp-split-card");
+      card.dataset.cardIdx = String(idx);
+      card.style.setProperty("--c", rgbCss(layer.color));
       const layerTitle = this.cb.nameOfLayer(layer);
       card.title = layerTitle;
       card.setAttribute("aria-label", layerTitle);
@@ -1186,22 +2085,187 @@ export class SplitDetailPopup {
         this.open(subPlan, idx, atlas, this.currentGeom, flowLinks);
       });
 
+      const ports = {} as Record<PortSide, HTMLButtonElement>;
+      for (const side of PORT_SIDES) {
+        const port = createEl("button", `split-port ${side}`);
+        port.type = "button";
+        port.dataset.side = side;
+        port.title = this.tr("split.flowConnectHint");
+        port.setAttribute("aria-label", this.tr("split.flowConnectHint"));
+        port.addEventListener("pointerdown", (e) => startConnect(e, idx, side));
+        card.append(port);
+        ports[side] = port;
+      }
+      cardPorts.push(ports);
+
+      card.addEventListener("pointerenter", () => {
+        if (connecting) return;
+        hoverCard = idx;
+        syncHighlight();
+      });
+      card.addEventListener("pointerleave", () => {
+        if (connecting) return;
+        if (hoverCard === idx) {
+          hoverCard = -1;
+          syncHighlight();
+        }
+      });
+
       card.append(thumb, inspectBtn);
-      card.addEventListener("click", () => {
-        this.apartIndex = this.apartIndex === idx ? -1 : idx;
-        syncSelectedCard();
-      });
-      card.addEventListener("dblclick", () => {
-        if (!this.currentGeom) return;
-        this.open(subPlan, idx, atlas, this.currentGeom, flowLinks);
-      });
       cards.push(card);
+      this.apartCardOffsets.push({ el: card, x: 0, y: 0 });
       grid.append(card);
     });
 
-    wrap.append(grid);
+    panLayer.append(grid, flowSvg, flowLabelsEl);
+    wrap.append(panLayer);
     stageWrap.insertBefore(wrap, stageWrap.querySelector(".split-popup-tools"));
     this.splitStageEl = wrap;
+    rebuildFlowNodes();
+
+    // Board-synchronized interactions for the exploded cards stage:
+    // - Drag empty space / Middle-drag / Ctrl+drag / Space+drag: pan freely
+    // - Drag a card: move card freely (flow arrows re-route live)
+    // - Wheel: zoom toward cursor (Ctrl/Cmd+wheel trackpad pinch, Shift+wheel horizontal pan)
+    // - Two-finger touch: pan + pinch-zoom at midpoint
+    // - Click / double-click card: select / inspect; click / double-click empty space: deselect / reset view
+    const apartPointers = new Map<number, { x: number; y: number }>();
+    const apartPinchNow = (): { dist: number; mx: number; my: number } => {
+      const [a, b] = [...apartPointers.values()];
+      return { dist: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+    };
+    let apartPinch: { dist: number; mx: number; my: number } | null = null;
+    let apartDrag: { x: number; y: number; moved: boolean; cardIdx: number; btn: number } | null = null;
+    let apartLastTap = { t: 0, x: 0, y: 0, cardIdx: -2 };
+
+    wrap.addEventListener("contextmenu", (e) => e.preventDefault());
+    wrap.addEventListener("pointerdown", (e) => {
+      const target = e.target as HTMLElement;
+      if (target.closest(".sp-split-inspect, .split-port, .sp-split-link, .split-flow-hit")) return;
+      if (e.button !== 0 && e.button !== 1) return;
+      if (e.button === 1) e.preventDefault();
+      closeFlowEditor();
+      wrap.setPointerCapture(e.pointerId);
+      apartPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (apartPointers.size === 2) {
+        if (apartDrag && apartDrag.cardIdx >= 0) this.apartCardOffsets[apartDrag.cardIdx]?.el.classList.remove("dragging");
+        apartDrag = null;
+        apartPinch = apartPinchNow();
+        return;
+      }
+      if (apartPointers.size > 2) return;
+      const forcePan = e.button === 1 || this.spacePan || e.ctrlKey || e.metaKey;
+      const cardEl = forcePan ? null : target.closest<HTMLElement>(".sp-split-card");
+      const cardIdx = cardEl ? Number(cardEl.dataset.cardIdx ?? -1) : -1;
+      apartDrag = { x: e.clientX, y: e.clientY, moved: false, cardIdx, btn: e.button };
+    });
+
+    wrap.addEventListener("pointermove", (e) => {
+      if (!apartPointers.has(e.pointerId)) return;
+      apartPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (apartPinch && apartPointers.size >= 2) {
+        const cur = apartPinchNow();
+        this.apartView.tx += cur.mx - apartPinch.mx;
+        this.apartView.ty += cur.my - apartPinch.my;
+        if (cur.dist > 0 && apartPinch.dist > 0) {
+          const rect = wrap.getBoundingClientRect();
+          this.apartView = zoomApartViewAt(
+            this.apartView,
+            cur.dist / apartPinch.dist,
+            cur.mx - rect.left - rect.width / 2,
+            cur.my - rect.top - rect.height / 2,
+          );
+        }
+        this.applyApartTransform(false);
+        apartPinch = cur;
+        return;
+      }
+      if (!apartDrag) return;
+      const dx = e.clientX - apartDrag.x;
+      const dy = e.clientY - apartDrag.y;
+      const slop = e.pointerType === "touch" ? 8 : 3;
+      if (!apartDrag.moved) {
+        if (Math.hypot(dx, dy) < slop) return;
+        apartDrag.moved = true;
+        wrap.classList.add("dragging");
+        if (apartDrag.cardIdx >= 0) {
+          this.apartCardOffsets[apartDrag.cardIdx]?.el.classList.add("dragging");
+        }
+      }
+      apartDrag.x = e.clientX;
+      apartDrag.y = e.clientY;
+      if (apartDrag.cardIdx >= 0) {
+        const c = this.apartCardOffsets[apartDrag.cardIdx];
+        if (c) {
+          c.x += dx / this.apartView.zoom;
+          c.y += dy / this.apartView.zoom;
+          c.el.style.setProperty("--ox", `${c.x.toFixed(1)}px`);
+          c.el.style.setProperty("--oy", `${c.y.toFixed(1)}px`);
+          drawApartFlows();
+        }
+      } else {
+        this.apartView.tx += dx;
+        this.apartView.ty += dy;
+        this.applyApartTransform(false);
+      }
+    });
+
+    const endApartPointer = (e: PointerEvent): void => {
+      apartPointers.delete(e.pointerId);
+      if (apartPointers.size < 2) apartPinch = null;
+      if (apartPointers.size > 0) return;
+      wrap.classList.remove("dragging");
+      if (!apartDrag) return;
+      const prev = apartDrag;
+      apartDrag = null;
+      if (prev.cardIdx >= 0) this.apartCardOffsets[prev.cardIdx]?.el.classList.remove("dragging");
+      if (e.type !== "pointerup" || prev.moved || prev.btn !== 0) return;
+      const now = performance.now();
+      const slop = e.pointerType === "touch" ? 30 : 12;
+      const isDbl =
+        now - apartLastTap.t < 340 &&
+        Math.hypot(e.clientX - apartLastTap.x, e.clientY - apartLastTap.y) < slop &&
+        apartLastTap.cardIdx === prev.cardIdx;
+      apartLastTap = isDbl ? { t: 0, x: 0, y: 0, cardIdx: -2 } : { t: now, x: e.clientX, y: e.clientY, cardIdx: prev.cardIdx };
+      if (isDbl) {
+        if (prev.cardIdx >= 0 && this.currentGeom) {
+          this.open(subPlan, prev.cardIdx, atlas, this.currentGeom, flowLinks);
+        } else {
+          this.resetApartView(true);
+        }
+        return;
+      }
+      if (prev.cardIdx >= 0) {
+        this.apartIndex = this.apartIndex === prev.cardIdx ? -1 : prev.cardIdx;
+      } else {
+        this.apartIndex = -1;
+      }
+      syncHighlight();
+    };
+    wrap.addEventListener("pointerup", endApartPointer);
+    wrap.addEventListener("pointercancel", endApartPointer);
+    wrap.addEventListener(
+      "wheel",
+      (e) => {
+        e.preventDefault();
+        closeFlowEditor();
+        const action = resolvePopupWheel(e);
+        if (action.kind === "pan") {
+          this.apartView.tx += action.dx;
+          this.apartView.ty += action.dy;
+        } else {
+          const rect = wrap.getBoundingClientRect();
+          this.apartView = zoomApartViewAt(
+            this.apartView,
+            1 / action.factor,
+            e.clientX - rect.left - rect.width / 2,
+            e.clientY - rect.top - rect.height / 2,
+          );
+        }
+        this.applyApartTransform(false);
+      },
+      { passive: false },
+    );
 
     this.splitRenderThumbs = () => {
       if (!this.renderer || !this.scene || !this.camera || !this.entries.length) return;

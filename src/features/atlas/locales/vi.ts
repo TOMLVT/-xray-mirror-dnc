@@ -829,7 +829,7 @@ export const VI: Record<keyof typeof EN, string> = {
   "detail.sizeOf": "cao {h} cm, rộng {w} cm, dày {d} cm",
   "detail.within": "Thuộc về",
   "split.popupOpen": "Xem chi tiết 3D: {name}",
-  "split.popupDragHint": "Kéo để xoay · Cuộn để phóng to",
+  "split.popupDragHint": "Kéo xoay / dời · Cuộn phóng to",
   "split.popupAutoRotate": "Tự động xoay",
   "split.popupWireframe": "Chế độ lưới 3D",
   "split.popupNotes": "Ghi chú giải phẫu & lâm sàng",

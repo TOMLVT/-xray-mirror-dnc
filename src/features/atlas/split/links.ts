@@ -5,6 +5,21 @@ import type { Bi } from "./recipes";
 /** What an arrow carries; sets its colour. */
 export type LinkKind = "oxy" | "deoxy" | "portal" | "air" | "bile" | "urine" | "food" | "milk" | "signal" | "light" | "force";
 
+/** Colour of each anatomical flow kind, shared by split view, board cards, and detail popup. */
+export const LINK_COLOR: Record<LinkKind, string> = {
+  oxy: "#d8402f",
+  deoxy: "#4a72d6",
+  portal: "#8060c4",
+  air: "#1f9db8",
+  bile: "#5c9c36",
+  urine: "#c9971a",
+  food: "#b8713a",
+  milk: "#c0679a",
+  signal: "#8a62c8",
+  light: "#dc9a12",
+  force: "#74808d",
+};
+
 export interface LinkSpec {
   from: string;
   to: string;

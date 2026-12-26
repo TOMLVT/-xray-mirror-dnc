@@ -827,7 +827,7 @@ export const EN = {
   "detail.sizeOf": "{h} cm high, {w} cm wide, {d} cm deep",
   "detail.within": "Belongs to",
   "split.popupOpen": "Inspect {name} in 3D",
-  "split.popupDragHint": "Drag to rotate · Scroll to zoom",
+  "split.popupDragHint": "Drag to orbit / pan · Scroll to zoom",
   "split.popupAutoRotate": "Auto-rotate",
   "split.popupWireframe": "Wireframe",
   "split.popupNotes": "Anatomical & clinical notes",

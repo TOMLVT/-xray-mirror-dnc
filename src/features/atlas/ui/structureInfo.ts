@@ -17,9 +17,10 @@ import { nameOf, otherName } from "./names";
 const cm = (n: number): string => (n * 100).toLocaleString(state.locale === "vi" ? "vi-VN" : "en-US", { maximumFractionDigits: n < 0.1 ? 1 : 0 });
 
 /** Names, codes, kind, size and where it belongs. */
-function identity(part: Part): HTMLElement {
+function identity(part: Part, name: string, contextCi = -1): HTMLElement {
   const a = state.atlas!;
-  const { ci, els } = part;
+  const ci = part.ci >= 0 ? part.ci : contextCi;
+  const { els } = part;
   const rows: HTMLElement[] = [];
   const row = (label: string, ...value: (Node | string)[]): void => {
     const dd = el("dd");
@@ -37,7 +38,9 @@ function identity(part: Part): HTMLElement {
   const b = a.bbox(els);
   if (b) row(tr("detail.size"), tr("detail.sizeOf", { h: cm(b[4] - b[1]), w: cm(b[3] - b[0]), d: cm(b[5] - b[2]) }));
   const path = ci >= 0 ? a.breadcrumb(ci, "partof") : [];
-  if (path.length > 1) row(tr("detail.within"), el("ol", { class: "sp-path" }, path.map((p) => el("li", { text: nameOf(p) }))));
+  const crumbs = path.map((p) => nameOf(p));
+  if (part.ci < 0 && ci >= 0 && name && name !== nameOf(ci)) crumbs.push(name);
+  if (crumbs.length > 1) row(tr("detail.within"), el("ol", { class: "sp-path" }, crumbs.map((text) => el("li", { text }))));
   const note = ci < 0 ? null : a.concepts[ci].from === "male" ? "insp.fromMale" : { copy: "insp.mirrorCopy" as const, source: "insp.mirrorSource" as const, "": null }[a.mirrorNote(ci) ?? ""];
   return el("section", { class: "sp-id" }, [
     el("dl", { class: "sp-facts" }, rows),
@@ -45,9 +48,9 @@ function identity(part: Part): HTMLElement {
   ]);
 }
 
-function info(part: Part, _name: string, act: InfoActions): HTMLElement {
-  const { ci } = part;
-  const box = el("div", { class: "sp-about" }, identity(part));
+function info(part: Part, name: string, act: InfoActions, contextCi = -1): HTMLElement {
+  const ci = part.ci >= 0 ? part.ci : contextCi;
+  const box = el("div", { class: "sp-about" }, identity(part, name, contextCi));
   if (ci < 0) return box;
   const mirror = mirrorEntry(state.atlas!.concepts[ci].name);
   if (mirror) {
@@ -99,8 +102,11 @@ function copyCanvas(src: HTMLCanvasElement): HTMLCanvasElement {
   return c;
 }
 
-function place(part: Part, name: string): HTMLElement {
-  const path = part.ci >= 0 ? state.atlas!.breadcrumb(part.ci, "partof") : [];
+function place(part: Part, name: string, contextCi = -1): HTMLElement {
+  const ci = part.ci >= 0 ? part.ci : contextCi;
+  const path = ci >= 0 ? state.atlas!.breadcrumb(ci, "partof") : [];
+  const crumbs = path.map((p) => nameOf(p));
+  if (part.ci < 0 && ci >= 0 && name && name !== nameOf(ci)) crumbs.push(name);
   const canvas = el("canvas", { width: String(PLACE_HI.w), height: String(PLACE_HI.h), "aria-hidden": "true" });
   const badge = el("span", { class: "sp-place-badge", "aria-hidden": "true" });
   const pic = el("div", { class: "sp-place-pic", role: "img", "aria-label": `${tr("body.where")}: ${name}` }, [canvas, badge]);
@@ -324,7 +330,7 @@ function place(part: Part, name: string): HTMLElement {
   pic.append(bar);
 
   const wrap = el("div", { class: "sp-place" }, [
-    path.length > 1 ? el("ol", { class: "sp-path" }, path.map((p) => el("li", { text: nameOf(p) }))) : null,
+    crumbs.length > 1 ? el("ol", { class: "sp-path" }, crumbs.map((text) => el("li", { text }))) : null,
     pic,
   ]);
   syncButtons();

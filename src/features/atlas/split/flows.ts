@@ -106,6 +106,35 @@ export function bestPorts(
   };
 }
 
+/**
+ * Like `bestPorts`, but when routing a non-adjacent same-row arc (`bottom -> bottom`) without pinned ports,
+ * checks other cards so a top-row skip arcs cleanly over the top instead of cutting across the row below.
+ */
+export function chooseFlowPorts(
+  from: CardRect,
+  to: CardRect,
+  allRects: readonly (CardRect | null)[],
+  fixedFrom?: PortSide,
+  fixedTo?: PortSide,
+): { fromPort: PortSide; toPort: PortSide } {
+  const ports = bestPorts(from, to, fixedFrom, fixedTo);
+  if (!fixedFrom && !fixedTo && ports.fromPort === "bottom" && ports.toPort === "bottom") {
+    const minX = Math.min(from.cx, to.cx);
+    const maxX = Math.max(from.cx, to.cx);
+    const midY = (from.cy + to.cy) / 2;
+    let below = 0;
+    let above = 0;
+    for (const r of allRects) {
+      if (!r || r === from || r === to) continue;
+      if (r.r < minX || r.l > maxX) continue;
+      if (r.cy > midY + Math.min(from.h, to.h) * 0.4) below++;
+      else if (r.cy < midY - Math.min(from.h, to.h) * 0.4) above++;
+    }
+    if (below > above) return { fromPort: "top", toPort: "top" };
+  }
+  return ports;
+}
+
 /** Nearest port on a card to an arbitrary point (used for live drag-to-connect snapping). */
 export function nearestPort(rect: CardRect, x: number, y: number): { side: PortSide; point: [number, number]; dist: number } {
   let bestSide: PortSide = "right";

@@ -28,7 +28,7 @@ import { at, categoryLabel, type AtlasKey } from "../i18n";
 import { elementColor, type Atlas, type Rgb } from "../data/model";
 import type { AtlasGeometry, AtlasRenderer } from "../viewer/renderer";
 import { layoutLayers, outline, placeNames, routeLinks, spreadLabels, stackLayers, type Area, type Outline, type Route, type Stack } from "./layout";
-import type { LinkKind } from "./links";
+import { LINK_COLOR, type LinkKind } from "./links";
 import { wallFor, type Plan, type PlanLayer } from "./plan";
 import { SPLIT_SOURCES, type SplitSource } from "./sources";
 
@@ -117,27 +117,10 @@ interface LinkView {
 
 interface CardView {
   root: HTMLDivElement;
-  foot: HTMLDivElement;
-  num: HTMLElement;
-  name: HTMLElement;
-  count: HTMLElement;
   inspect: HTMLButtonElement;
   ports: Record<PortSide, HTMLButtonElement>;
 }
 
-const LINK_COLOR: Record<LinkKind, string> = {
-  oxy: "#d8402f",
-  deoxy: "#4a72d6",
-  portal: "#8060c4",
-  air: "#1f9db8",
-  bile: "#5c9c36",
-  urine: "#c9971a",
-  food: "#b8713a",
-  milk: "#c0679a",
-  signal: "#8a62c8",
-  light: "#dc9a12",
-  force: "#74808d",
-};
 /** The stack is seen from a little to the side and above, the way its layers step back. */
 const TILT_YAW = 0.42;
 const TILT_PITCH = 0.2;
@@ -1129,15 +1112,6 @@ export class SplitView {
       inspect.addEventListener("pointerenter", () => this.setHover(i));
       inspect.addEventListener("pointerleave", () => this.setHover(-1));
 
-      const foot = el("div", "split-card-foot");
-      const num = el("i", "split-card-num", String(i + 1));
-      const name = el("span", "split-card-name");
-      const count = el("small", "split-card-count");
-      foot.append(num, name, count);
-      this.dragByCard(foot, i);
-      foot.addEventListener("pointerenter", () => this.setHover(i));
-      foot.addEventListener("pointerleave", () => this.setHover(-1));
-
       const ports = {} as Record<PortSide, HTMLButtonElement>;
       for (const side of PORT_SIDES) {
         const port = el("button", `split-port ${side}`);
@@ -1150,44 +1124,11 @@ export class SplitView {
         ports[side] = port;
       }
 
-      root.append(inspect, foot);
+      root.append(inspect);
       this.cardsLayer.append(root);
-      this.cards.push({ root, foot, num, name, count, inspect, ports });
+      this.cards.push({ root, inspect, ports });
       this.cardRects.push(null);
     });
-  }
-
-  /** Drag a card by its frosted footer to reposition/swap it; a plain click opens the 3D Detail Popup. */
-  private dragByCard(handle: HTMLElement, i: number): void {
-    let at: { x: number; y: number; id: number } | null = null;
-    let moving = false;
-    handle.addEventListener("pointerdown", (e) => {
-      if (e.button || at) return;
-      e.stopPropagation();
-      moving = false;
-      at = { x: e.clientX, y: e.clientY, id: e.pointerId };
-      handle.setPointerCapture(e.pointerId);
-    });
-    handle.addEventListener("pointermove", (e) => {
-      if (at?.id !== e.pointerId) return;
-      const [dx, dy] = [e.clientX - at.x, e.clientY - at.y];
-      if (!moving) {
-        if (Math.hypot(dx, dy) < (e.pointerType === "touch" ? 8 : 4) || !this.grab(i)) return;
-        moving = true;
-      }
-      this.carry(dx, dy);
-      at.x = e.clientX;
-      at.y = e.clientY;
-    });
-    const end = (e: PointerEvent): void => {
-      if (at?.id !== e.pointerId) return;
-      at = null;
-      if (moving) this.drop();
-      else if (e.type === "pointerup") this.inspectLayer(i);
-      moving = false;
-    };
-    handle.addEventListener("pointerup", end);
-    handle.addEventListener("pointercancel", end);
   }
 
   /** Figma-style drag-from-port to connect one layer card to another. */
@@ -1818,15 +1759,14 @@ export class SplitView {
       const card = this.cards[i];
       if (card) {
         if (useCards && o && !gone) {
-          const padX = 16;
-          const padTop = 14;
-          const footH = 44;
-          const minW = Math.max(156, (this.tagSizes[i]?.w ?? 120) + 34);
-          const rawW = Math.max(o.r - o.l + padX * 2, minW);
-          const rawH = Math.max(o.b - o.t + padTop + footH + 10, 130);
+          const pad = 18;
+          const minSide = 116;
+          const rawW = Math.max(o.r - o.l + pad * 2, minSide);
+          const rawH = Math.max(o.b - o.t + pad * 2, minSide);
           const cx = (o.l + o.r) / 2;
+          const cy = (o.t + o.b) / 2;
           const l = cx - rawW / 2;
-          const tPos = o.t - padTop;
+          const tPos = cy - rawH / 2;
           const rPos = l + rawW;
           const bPos = tPos + rawH;
           this.cardRects[i] = cardRect(l, tPos, rPos, bPos);
@@ -1959,9 +1899,6 @@ export class SplitView {
       t.hidden = was;
       const c = this.cards[i];
       if (c) {
-        c.name.textContent = name;
-        const elsLen = this.pieces[i].layer.els.length;
-        c.count.textContent = elsLen > 1 ? this.tr("insp.parts", { n: elsLen }) : "";
         c.inspect.title = this.tr("split.popupOpen", { name });
         c.inspect.setAttribute("aria-label", this.tr("split.popupOpen", { name }));
         for (const s of PORT_SIDES) {

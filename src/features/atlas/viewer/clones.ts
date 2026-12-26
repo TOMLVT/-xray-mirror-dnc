@@ -13,6 +13,7 @@ import { at } from "../i18n";
 import { marksChanged, presenting } from "../practice/controller";
 import { newId } from "../practice/model";
 import { SplitDetailPopup } from "../split/detailPopup";
+import { LINK_COLOR } from "../split/links";
 import type { Plan } from "../split/plan";
 import { setCommentsOpen } from "../ui/comments";
 import { showInspector } from "../ui/inspector";
@@ -98,7 +99,7 @@ function getDetailPopup(): SplitDetailPopup {
       locale: () => state.locale,
       nameOf,
       nameOfLayer: (layer) => ("concept" in layer.label ? nameOf(layer.label.concept) : "cat" in layer.label ? catName(layer.label.cat) : layer.label.text[state.locale]),
-      linkColor: () => "#4a72d6",
+      linkColor: (k) => LINK_COLOR[k],
       panels: detailPanels,
       onSeeInBody: (ci) => seeInBody?.(ci),
       onSelectConcept: () => undefined,

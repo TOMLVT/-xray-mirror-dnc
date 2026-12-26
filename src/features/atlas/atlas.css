@@ -198,12 +198,29 @@ svg { flex: none; }
 .side-item.on svg { background: color-mix(in srgb, var(--film) 14%, var(--panel)); stroke: var(--film); }
 
 /* Retro 2.5D icon set (synced with MyDNC style, soft ink weight) */
+svg.retro-ic {
+  fill: none !important;
+  stroke: none !important;
+}
 .icon-btn svg.retro-ic,
 .side-item svg.retro-ic {
   fill: none;
   stroke: none;
   color: color-mix(in srgb, var(--bone) 74%, transparent);
   transition: background-color 0.12s, color 0.15s ease;
+}
+.search-ic.retro-ic {
+  fill: none;
+  stroke: none;
+  color: var(--muted);
+}
+.search:focus-within .search-ic.retro-ic { color: var(--film); stroke: none; }
+.insp-tabs .tab svg.retro-ic,
+.tree-tabs .tab svg.retro-ic {
+  fill: none;
+  stroke: none;
+  width: 15px;
+  height: 15px;
 }
 .icon-btn svg.retro-ic { width: 17px; height: 17px; }
 .icon-btn.square.side-toggle svg.retro-ic,

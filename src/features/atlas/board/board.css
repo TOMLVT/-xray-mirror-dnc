@@ -186,23 +186,177 @@
 .shelf-ghost.card span { margin-top: 8px; }
 .shelf-ghost span { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); padding: 1px 8px; border-radius: 5px; background: var(--film); color: var(--film-ink); font-size: 12px; font-weight: 500; line-height: 20px; white-space: nowrap; }
 
-/* ---------- "new file" ---------- */
-dialog.new-file { width: min(620px, 94vw); padding: 20px; border-radius: 16px; }
-.new-file header { display: flex; align-items: center; margin-bottom: 16px; }
-.new-file h2 { flex: 1; margin: 0; font: 600 17px var(--sans); }
-.new-ways { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-.new-way { min-width: 0; padding: 10px 10px 14px; border: 1px solid var(--line); border-radius: 13px; background: none; color: var(--bone); text-align: left; }
-.new-way:hover, .new-way:focus-visible { border-color: var(--film); outline: none; box-shadow: none; }
-.new-way b { display: block; margin: 12px 4px 3px; font-size: 14.5px; font-weight: 600; }
-.new-way small { display: block; margin: 0 4px; color: var(--muted); font-size: 13px; line-height: 1.45; }
-.new-art { position: relative; display: block; aspect-ratio: 16 / 10; overflow: hidden; border-radius: 8px; background: #efefef; }
-.new-art img { display: block; width: 100%; height: 100%; object-fit: cover; mix-blend-mode: darken; }
+/* ---------- "new file" (macOS frosted-glass sheet) ---------- */
+@keyframes new-sheet-in {
+  from { opacity: 0; transform: translateY(14px) scale(0.955); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes new-sheet-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(8px) scale(0.97); }
+}
+@keyframes new-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes new-backdrop-out { from { opacity: 1; } to { opacity: 0; } }
+
+dialog.new-file {
+  width: min(656px, 94vw);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--glass-edge);
+  border-radius: 22px;
+  color: var(--bone);
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.6),
+    0 30px 76px -12px rgb(15 23 42 / 0.24),
+    0 0 0 0.5px rgb(15 23 42 / 0.08);
+  outline: none;
+  contain: layout paint style;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+}
+[data-theme="dark"] dialog.new-file {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.14),
+    0 32px 84px -12px rgb(0 0 0 / 0.56),
+    0 0 0 0.5px rgb(255 255 255 / 0.08);
+}
+dialog.new-file::backdrop {
+  background: rgb(15 23 42 / 0.14);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+[data-theme="dark"] dialog.new-file::backdrop {
+  background: rgb(0 0 0 / 0.26);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  dialog.new-file { background: var(--panel); }
+}
+dialog.new-file[open] { animation: new-sheet-in 0.34s cubic-bezier(0.16, 1, 0.3, 1); }
+dialog.new-file[open]::backdrop { animation: new-backdrop-in 0.26s ease-out; }
+dialog.new-file.closing { animation: new-sheet-out 0.19s cubic-bezier(0.4, 0, 1, 1) forwards; pointer-events: none; }
+dialog.new-file.closing::backdrop { animation: new-backdrop-out 0.19s ease-in forwards; }
+
+.new-file header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 20px 15px 24px;
+  border-bottom: 1px solid var(--glass-line);
+}
+.new-file h2 {
+  flex: 1;
+  margin: 0;
+  font: 600 17.5px/1.25 var(--sans);
+  letter-spacing: -0.015em;
+  color: var(--bone);
+}
+.new-close {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--glass-on);
+  color: var(--muted);
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, transform 0.14s ease;
+}
+.new-close:hover { background: var(--glass-hover); color: var(--bone); filter: brightness(0.95); }
+.new-close:active { transform: scale(0.92); }
+.new-close:focus-visible { outline: 2px solid color-mix(in srgb, var(--film) 65%, transparent); outline-offset: 2px; }
+.new-close svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+
+.new-ways {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  padding: 20px 24px 24px;
+}
+.new-way {
+  min-width: 0;
+  padding: 11px 11px 16px;
+  border: 1px solid var(--glass-line);
+  border-radius: 16px;
+  background: var(--glass-card);
+  color: var(--bone);
+  text-align: left;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.55), 0 1px 3px rgb(15 23 42 / 0.05);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s ease, box-shadow 0.22s ease, background-color 0.18s ease;
+}
+[data-theme="dark"] .new-way {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 2px 6px rgb(0 0 0 / 0.2);
+}
+.new-way:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--film) 62%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.7),
+    0 0 0 1px color-mix(in srgb, var(--film) 18%, transparent),
+    0 14px 30px -12px rgb(15 23 42 / 0.2);
+}
+[data-theme="dark"] .new-way:hover {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.14),
+    0 0 0 1px color-mix(in srgb, var(--film) 30%, transparent),
+    0 16px 34px -12px rgb(0 0 0 / 0.5);
+}
+.new-way:active { transform: translateY(0) scale(0.985); }
+.new-way:focus-visible {
+  outline: none;
+  border-color: var(--film);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--film) 28%, transparent);
+}
+.new-way b {
+  display: block;
+  margin: 13px 5px 4px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  transition: color 0.16s ease;
+}
+.new-way:hover b { color: var(--film); }
+.new-way small { display: block; margin: 0 5px; color: var(--muted); font-size: 13px; line-height: 1.48; }
+.new-art {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border-radius: 11px;
+  background: linear-gradient(180deg, #f5f7fb 0%, #eaeef4 100%);
+  box-shadow: inset 0 0 0 1px rgb(15 23 42 / 0.06);
+}
+.new-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  mix-blend-mode: darken;
+  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.new-way:hover .new-art img { transform: scale(1.03); }
 .new-art.board img { position: absolute; object-fit: contain; }
 .new-art .a { left: -8%; top: 14%; width: 62%; height: 72%; } .new-art .b { left: 50%; top: 4%; width: 48%; height: 50%; } .new-art .c { left: 54%; top: 50%; width: 40%; height: 46%; }
-.new-art i { position: absolute; left: 7%; top: 13%; width: 40%; height: 74%; border: 1px solid #007aff; }
-.new-art i::before, .new-art i::after { content: ""; position: absolute; width: 7px; height: 7px; border: 1px solid #007aff; background: #fff; }
+.new-art i { position: absolute; left: 7%; top: 13%; width: 40%; height: 74%; border: 1px solid #007aff; border-radius: 2px; }
+.new-art i::before, .new-art i::after { content: ""; position: absolute; width: 7px; height: 7px; border: 1px solid #007aff; background: #fff; border-radius: 1px; }
 .new-art i::before { left: -4px; top: -4px; box-shadow: none; } .new-art i::after { right: -4px; bottom: -4px; }
-@media (max-width: 520px) { .new-ways { grid-template-columns: 1fr; } .new-art { aspect-ratio: 16 / 8; } }
+@media (max-width: 520px) {
+  dialog.new-file { border-radius: 18px; }
+  .new-file header { padding: 15px 16px 13px 18px; }
+  .new-ways { grid-template-columns: 1fr; padding: 16px 18px 18px; gap: 12px; }
+  .new-art { aspect-ratio: 16 / 8; }
+}
+@media (prefers-reduced-motion: reduce) {
+  dialog.new-file[open], dialog.new-file[open]::backdrop, dialog.new-file.closing, dialog.new-file.closing::backdrop { animation: none; }
+  .new-way, .new-art img { transition: none; }
+}
 
 /* ---------- in the body ---------- */
 .bp-bar.body-bar { position: absolute; z-index: 4; top: 12px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); box-shadow: none; }

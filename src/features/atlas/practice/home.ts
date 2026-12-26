@@ -11,7 +11,7 @@ import { copyFile, createFromTemplate, filesChanged, goHome, openFile, renameFil
 import { chooseNew } from "./create";
 import { download, takeIn } from "./disk";
 import { icon } from "./icons";
-import { activePage, listFiles, type PracticeFile, type SortKey, timeAgo } from "./model";
+import { activePage, listFiles, paginate, paginationRange, type PageSlice, type PracticeFile, type SortKey, timeAgo, TRASH_PAGE_SIZE } from "./model";
 import { renderPracticePane } from "./panel";
 import { practiceStore } from "./store";
 import { type Template, templateName, templateNote, TEMPLATES, templateThumb } from "./templates";
@@ -28,9 +28,13 @@ let section: Section = "recent";
 let query = "";
 let body: Body = "all";
 let first = 0; // of the templates in the banner
+let trashPage = 1;
 let picked = new Set<string>();
 /** Where a range picked with Shift starts. */
 let anchor: string | null = null;
+
+const CHEV_LEFT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>';
+const CHEV_RIGHT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
 
 const layout = (): "grid" | "list" => (store.get(LAYOUT_KEY) === "list" ? "list" : "grid");
 const sort = (): SortKey => {
@@ -43,6 +47,7 @@ export const homeQuery = (): string => query;
 
 export function setHomeQuery(q: string): void {
   query = q;
+  trashPage = 1;
   if (state.mode !== "home") goHome();
   if (section === "templates") section = "recent";
   renderHome();
@@ -52,6 +57,7 @@ export function openHomeSection(id: string | null): void {
   const next = SECTIONS.find((s) => s === id) ?? "recent";
   if (next !== section) {
     picked.clear();
+    if (next === "trash") trashPage = 1;
     $("#homeStage").scrollTop = 0;
   }
   section = next;
@@ -84,14 +90,90 @@ export function renderHome(): void {
   }
   if (section === "recent" && !query && store.get(BANNER_KEY) !== "shut") page.appendChild(banner());
   const files = listed();
-  picked = new Set([...picked].filter((id) => files.some((f) => f.id === id)));
+  const paged = section === "trash" ? paginate(files, trashPage, TRASH_PAGE_SIZE) : null;
+  if (paged) trashPage = paged.page;
+  const shown = paged ? paged.items : files;
+  picked = new Set([...picked].filter((id) => shown.some((f) => f.id === id)));
   page.appendChild(bar(files.length));
   if (!files.length) page.appendChild(nothing());
-  else if (layout() === "list") page.appendChild(table(files));
-  else page.appendChild(el("div", { class: "file-grid", role: "listbox", "aria-multiselectable": "true", "aria-label": tr(`practice.${section}`) }, files.map(fileCard)));
+  else if (layout() === "list") page.appendChild(table(shown));
+  else page.appendChild(el("div", { class: "file-grid", role: "listbox", "aria-multiselectable": "true", "aria-label": tr(`practice.${section}`) }, shown.map(fileCard)));
+  if (paged && paged.pages > 1) page.appendChild(pager(paged));
   page.scrollTop = top;
   showPicked();
   scheduleThumbRepair();
+}
+
+function goTrashPage(next: number): void {
+  const files = listed();
+  const clamped = paginate(files, next, TRASH_PAGE_SIZE).page;
+  if (clamped === trashPage) return;
+  trashPage = clamped;
+  picked.clear();
+  anchor = null;
+  renderHome();
+  const stage = $("#homeStage");
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) stage.scrollTop = 0;
+  else stage.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function pager(slice: PageSlice<PracticeFile>): HTMLElement {
+  const info = el("span", {
+    class: "home-pager-info",
+    text: tr("practice.pagerSummary", { from: slice.from, to: slice.to, total: slice.total }),
+  });
+  const nav = el("nav", { class: "home-pager-nav", "aria-label": tr("practice.pagerLabel") });
+  const prev = el("button", {
+    type: "button",
+    class: "home-page-btn home-page-step",
+    title: tr("practice.pagerPrev"),
+    "aria-label": tr("practice.pagerPrev"),
+    html: CHEV_LEFT,
+  }) as HTMLButtonElement;
+  prev.disabled = slice.page <= 1;
+  prev.addEventListener("click", (e) => {
+    e.stopPropagation();
+    goTrashPage(slice.page - 1);
+  });
+  nav.appendChild(prev);
+
+  for (const token of paginationRange(slice.page, slice.pages)) {
+    if (token === "...") {
+      nav.appendChild(el("span", { class: "home-page-gap", "aria-hidden": "true", text: "…" }));
+      continue;
+    }
+    const cur = token === slice.page;
+    const btn = el("button", {
+      type: "button",
+      class: `home-page-btn${cur ? " on" : ""}`,
+      text: String(token),
+      "aria-label": tr("practice.pagerPage", { n: token }),
+      ...(cur ? { "aria-current": "page" } : {}),
+    });
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      goTrashPage(token);
+    });
+    nav.appendChild(btn);
+  }
+
+  const next = el("button", {
+    type: "button",
+    class: "home-page-btn home-page-step",
+    title: tr("practice.pagerNext"),
+    "aria-label": tr("practice.pagerNext"),
+    html: CHEV_RIGHT,
+  }) as HTMLButtonElement;
+  next.disabled = slice.page >= slice.pages;
+  next.addEventListener("click", (e) => {
+    e.stopPropagation();
+    goTrashPage(slice.page + 1);
+  });
+  nav.appendChild(next);
+
+  const wrap = el("div", { class: "home-pager" }, [info, nav]);
+  wrap.addEventListener("click", (e) => e.stopPropagation());
+  return wrap;
 }
 
 function renderHead(): void {
@@ -136,6 +218,7 @@ function bar(count: number): HTMLElement {
     const n = el("button", { type: "button", role: "tab", class: b === body ? "on" : "", "aria-selected": String(b === body), text: tr(`practice.${b}`) });
     n.addEventListener("click", () => {
       body = b;
+      trashPage = 1;
       renderHome();
     });
     tabs.appendChild(n);
@@ -150,6 +233,7 @@ function bar(count: number): HTMLElement {
         checked: k === sort(),
         run: () => {
           store.set(SORT_KEY, k);
+          trashPage = 1;
           renderHome();
         },
       })),
@@ -348,6 +432,10 @@ export function homeKey(e: KeyboardEvent): boolean {
   if (e.key === "Escape" && picked.size) {
     picked.clear();
     showPicked();
+    return true;
+  }
+  if (section === "trash" && !ctrl && (e.key === "PageDown" || e.key === "PageUp")) {
+    goTrashPage(trashPage + (e.key === "PageDown" ? 1 : -1));
     return true;
   }
   if (e.key.startsWith("Arrow") && ids.length && !ctrl) {

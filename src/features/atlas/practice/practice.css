@@ -7,6 +7,7 @@
 }
 .mini-btn:hover, .mini-btn[aria-expanded="true"] { background: var(--panel-2); }
 .mini-btn svg, .btn svg, .drop-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.mini-btn svg.retro-ic, .btn svg.retro-ic, .drop-btn svg.retro-ic { fill: none; stroke: none; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; white-space: nowrap;
   border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--bone); font-size: 13px; font-weight: 500;
@@ -150,6 +151,7 @@ dialog.confirm { width: min(400px, 92vw); padding: 20px; border-radius: 13px; }
 .file-ic { color: #0d8ce9; }
 .file-ic.female { color: #9747ff; }
 .file-ic svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.file-ic svg.retro-ic { fill: none; stroke: none; }
 
 #app[data-home] .home-stage { position: absolute; inset: 0; z-index: 4; display: block; overflow: auto; padding: 16px 32px 48px; background: var(--panel); container: files / inline-size; }
 .home-stage.drop { box-shadow: inset 0 0 0 3px var(--film); }
@@ -175,16 +177,43 @@ dialog.confirm { width: min(400px, 92vw); padding: 20px; border-radius: 13px; }
 .more-card b { margin-top: 10px; font-size: 13.5px; font-weight: 500; color: var(--film); }
 
 .home-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
-.home-tabs { display: flex; gap: 4px; margin-right: auto; }
-.home-tabs button { height: 32px; padding: 0 11px; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: 13.5px; }
-.home-tabs button:hover { color: var(--bone); }
-.home-tabs button.on { background: var(--panel-2); color: var(--bone); font-weight: 500; }
+.home-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: auto;
+  padding: 2px;
+  border-radius: var(--r-m);
+  background: var(--panel-2);
+}
+.home-tabs button {
+  height: 28px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--bone);
+  font-size: 13.5px;
+  font-weight: 400;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, box-shadow 0.15s ease;
+}
+.home-tabs button:hover:not(.on) { background: color-mix(in srgb, var(--panel) 60%, transparent); }
+.home-tabs button.on {
+  background: var(--panel);
+  color: var(--bone);
+  font-weight: 600;
+  box-shadow: 0 0 0 1px var(--line);
+}
 .drop-btn { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px 0 11px; border: 1px solid var(--line); border-radius: 6px; background: none; color: var(--bone); font-size: 13.5px; }
 .drop-btn:hover { background: var(--panel-2); }
 .layout-btns { display: flex; border-radius: 6px; background: var(--panel-2); }
 .layout-btns button { width: 34px; height: 32px; display: grid; place-items: center; padding: 0; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--muted); }
 .layout-btns button.on { border-color: var(--line); background: var(--panel); color: var(--bone); }
 .layout-btns svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.layout-btns svg.retro-ic { fill: none; stroke: none; width: 17px; height: 17px; color: color-mix(in srgb, var(--bone) 64%, transparent); transition: color 0.15s ease; }
+.layout-btns button:hover svg.retro-ic { color: color-mix(in srgb, var(--bone) 90%, transparent); }
+.layout-btns button.on svg.retro-ic { color: color-mix(in srgb, var(--bone) 92%, transparent); }
 
 .file-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(248px, 100%), 1fr)); gap: 32px; }
 /* one framed sheet: the picture, a hairline, then the name */
@@ -194,13 +223,16 @@ dialog.confirm { width: min(400px, 92vw); padding: 20px; border-radius: 13px; }
 .file-pic { aspect-ratio: 16 / 9; box-sizing: border-box; border-bottom: 1px solid color-mix(in srgb, var(--bone) 11%, transparent); overflow: hidden; display: grid; place-items: center; background: var(--stage); }
 .file-pic img { width: 100%; height: 100%; min-height: 0; object-fit: cover; }
 .file-pic svg { width: 44px; height: 44px; fill: none; stroke: var(--muted); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+.file-pic svg.retro-ic { fill: none; stroke: none; color: color-mix(in srgb, var(--muted) 72%, transparent); }
 .file-card footer { display: flex; align-items: center; gap: 14px; padding: 14px 18px; }
 .file-card footer div { flex: 1; min-width: 0; }
 .file-name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 500; }
 .file-card small { display: block; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--muted); }
 .star { width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px; background: var(--panel); color: var(--muted); }
 .star svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
-.star.on { color: #e8a100; } .star.on svg { fill: currentColor; }
+.star svg.retro-ic { fill: none; stroke: none; width: 16px; height: 16px; }
+.star-core { opacity: 0; transition: opacity 0.14s ease; }
+.star.on { color: #e8a100; } .star.on svg:not(.retro-ic) { fill: currentColor; } .star.on .star-core { opacity: 1; }
 .file-card .star { position: absolute; top: 10px; right: 10px; box-shadow: 0 0 0 1px var(--line); }
 .star:not(.on) { opacity: 0; }
 .file-card:hover .star, .file-row:hover .star, .file-card:focus-within .star, .star:focus-visible { opacity: 1; }
@@ -220,6 +252,76 @@ dialog.confirm { width: min(400px, 92vw); padding: 20px; border-radius: 13px; }
 .home-empty { padding: 72px 20px; text-align: center; }
 .home-empty b { font-size: 15px; }
 .home-empty p { margin: 6px auto 18px; max-width: 46ch; color: var(--muted); overflow-wrap: anywhere; }
+
+/* Trash pagination bar (synced with home-bar / macOS segmented controls) */
+.home-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  margin-top: 28px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.home-pager-info {
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.home-pager-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.home-page-btn {
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font: 500 13.5px/1 var(--sans);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
+}
+.home-page-btn svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.home-page-step { padding: 0; width: 32px; }
+.home-page-btn:hover:not(:disabled):not(.on) { background: var(--panel-2); color: var(--bone); }
+.home-page-btn:active:not(:disabled) { transform: scale(0.95); }
+.home-page-btn.on {
+  background: color-mix(in srgb, var(--film) 13%, var(--panel));
+  color: var(--film);
+  font-weight: 600;
+}
+.home-page-btn:disabled { opacity: 0.36; cursor: default; }
+.home-page-btn:focus-visible { outline: 2px solid color-mix(in srgb, var(--film) 60%, transparent); outline-offset: 1px; }
+.home-page-gap {
+  min-width: 24px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: 13px;
+  user-select: none;
+}
+@container files (max-width: 520px) {
+  .home-pager { justify-content: center; margin-top: 22px; }
+}
 @container files (max-width: 860px) {
   .banner { padding: 16px 18px 18px; }
   .banner-row { gap: 18px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -244,6 +346,7 @@ dialog.confirm { width: min(400px, 92vw); padding: 20px; border-radius: 13px; }
 .pane.practice > * { flex: none; }
 .field-search { position: relative; margin: 0 0 10px; }
 .field-search svg { position: absolute; left: 10px; top: 9px; width: 16px; height: 16px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; pointer-events: none; }
+.field-search svg.retro-ic { fill: none; stroke: none; color: var(--muted); }
 .field-search input { width: 100%; height: 34px; padding: 0 10px 0 34px; border: 1px solid transparent; border-radius: 6px; outline: none; background: var(--panel-2); font-size: 13.5px; }
 .field-search input:focus { border-color: var(--film); background: var(--panel); }
 .home-nav { display: flex; flex-direction: column; gap: 2px; }
@@ -251,7 +354,26 @@ dialog.confirm { width: min(400px, 92vw); padding: 20px; border-radius: 13px; }
 .home-nav button:hover { background: var(--panel-2); }
 .home-nav button.on { background: color-mix(in srgb, var(--film) 13%, var(--panel)); }
 .home-nav span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-nav-badge {
+  margin-left: auto;
+  flex: none;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #e8a100;
+  color: #fff;
+  font: 600 11px/1 var(--sans);
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
 .home-nav svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.home-nav svg.retro-ic { fill: none; stroke: none; width: 18px; height: 18px; color: color-mix(in srgb, var(--bone) 74%, transparent); transition: color 0.15s ease; }
+.home-nav button:hover svg.retro-ic { color: color-mix(in srgb, var(--bone) 94%, transparent); }
+.home-nav button.on svg.retro-ic { color: var(--film); }
 .home-nav hr { width: 100%; margin: 6px 0; border: 0; border-top: 1px solid var(--line); }
 .home-card { display: flex; align-items: center; gap: 8px; margin: 14px 0 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: none; color: var(--bone); text-align: left; }
 .home-card:hover { background: var(--panel-2); }
@@ -277,6 +399,7 @@ dialog.confirm { width: min(400px, 92vw); padding: 20px; border-radius: 13px; }
 .layer-name small { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; opacity: 0; }
 .file-layers li:hover small { opacity: 1; }
 .layer-name svg { width: 14px; height: 14px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.layer-name svg.retro-ic, .mark-go svg.retro-ic { color: var(--muted); }
 .file-layers .swatch { width: 14px; height: 14px; }
 .file-layers .off .layer-name { opacity: 0.45; }
 .file-layers .eye { opacity: 0; } .file-layers li:hover .eye, .file-layers .off .eye, .file-layers .eye:focus-visible { opacity: 1; }
@@ -337,6 +460,7 @@ dialog.confirm { width: min(400px, 92vw); padding: 20px; border-radius: 13px; }
 .file-tools button:hover, .file-tools button[aria-expanded="true"] { background: var(--bar-hover); }
 .file-tools button.on, .file-tools button.on:hover { background: var(--bar-on); color: var(--bar-on-ink); }
 .file-tools svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.file-tools svg.retro-ic { fill: none; stroke: none; width: 19px; height: 19px; }
 .file-tools .tool-drop { width: 18px; } .file-tools .tool-drop svg { width: 14px; height: 14px; }
 .tool-pair { display: flex; }
 .file-tools hr { align-self: stretch; width: 1px; margin: 5px 4px; border: 0; background: var(--bar-line); }

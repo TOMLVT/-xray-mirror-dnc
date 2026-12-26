@@ -17,12 +17,15 @@ import {
   newPage,
   openingBox,
   pageState,
+  paginate,
+  paginationRange,
   parseFile,
   type PracticeFile,
   removePage,
   seenFrom,
   startLayers,
   timeAgo,
+  TRASH_PAGE_SIZE,
 } from "../../src/features/atlas/practice/model";
 import type { AtlasGeometry } from "../../src/features/atlas/viewer/renderer";
 import { surfacePoint } from "../../src/features/atlas/viewer/surfacePoint";
@@ -176,6 +179,30 @@ describe("the place clicked on the model", () => {
 
   it("is nowhere when the ray misses", () => {
     expect(surfacePoint({ ...ray, from: [3, 3, 5] }, mesh, geo)).toBeNull();
+  });
+});
+
+describe("trash pagination", () => {
+  it("slices 12 cards per page and clamps out-of-range page numbers", () => {
+    const items = Array.from({ length: 28 }, (_, i) => i + 1);
+    expect(TRASH_PAGE_SIZE).toBe(12);
+
+    const p1 = paginate(items, 1, TRASH_PAGE_SIZE);
+    expect(p1).toEqual({ items: items.slice(0, 12), page: 1, pages: 3, total: 28, from: 1, to: 12 });
+
+    const p3 = paginate(items, 3, TRASH_PAGE_SIZE);
+    expect(p3).toEqual({ items: items.slice(24, 28), page: 3, pages: 3, total: 28, from: 25, to: 28 });
+
+    expect(paginate(items, 9, TRASH_PAGE_SIZE).page).toBe(3);
+    expect(paginate(items, 0, TRASH_PAGE_SIZE).page).toBe(1);
+    expect(paginate([], 2, TRASH_PAGE_SIZE)).toEqual({ items: [], page: 1, pages: 1, total: 0, from: 0, to: 0 });
+  });
+
+  it("produces compact page ranges with ellipses for large page counts", () => {
+    expect(paginationRange(1, 5)).toEqual([1, 2, 3, 4, 5]);
+    expect(paginationRange(2, 10)).toEqual([1, 2, 3, 4, 5, "...", 10]);
+    expect(paginationRange(6, 10)).toEqual([1, "...", 5, 6, 7, "...", 10]);
+    expect(paginationRange(9, 10)).toEqual([1, "...", 6, 7, 8, 9, 10]);
   });
 });
 

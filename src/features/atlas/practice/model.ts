@@ -359,3 +359,42 @@ export function importFiles(text: string, owner: string, now = Date.now()): Prac
 }
 
 export const cleanName = (s: string): string => s.replace(/\s+/g, " ").trim().slice(0, NAME_MAX);
+
+export const TRASH_PAGE_SIZE = 12;
+
+export interface PageSlice<T> {
+  items: T[];
+  page: number;
+  pages: number;
+  total: number;
+  from: number;
+  to: number;
+}
+
+/** Slice a list into a 1-indexed page of `size` items, clamping out-of-range page numbers cleanly. */
+export function paginate<T>(all: readonly T[], page: number, size: number): PageSlice<T> {
+  const per = Math.max(1, Math.floor(size));
+  const total = all.length;
+  const pages = Math.max(1, Math.ceil(total / per));
+  const safe = Math.max(1, Math.min(pages, Math.floor(page) || 1));
+  const start = (safe - 1) * per;
+  const items = all.slice(start, start + per);
+  return {
+    items,
+    page: safe,
+    pages,
+    total,
+    from: total ? start + 1 : 0,
+    to: total ? start + items.length : 0,
+  };
+}
+
+/** Compact page numbers with ellipsis so large page counts stay clean and predictable. */
+export function paginationRange(page: number, pages: number): (number | "...")[] {
+  const total = Math.max(1, Math.floor(pages));
+  const cur = Math.max(1, Math.min(total, Math.floor(page) || 1));
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+  if (cur <= 4) return [1, 2, 3, 4, 5, "...", total];
+  if (cur >= total - 3) return [1, "...", total - 4, total - 3, total - 2, total - 1, total];
+  return [1, "...", cur - 1, cur, cur + 1, "...", total];
+}

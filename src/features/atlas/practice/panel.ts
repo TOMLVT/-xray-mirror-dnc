@@ -1,14 +1,13 @@
 /** The practice page of the sidebar: places in the list of files, or the pages and layers of the open one. */
 
 import { $, $$, cssColor, el } from "../app/dom";
-import { catName, fmt, isNarrow, state, tr } from "../app/state";
+import { catName, fmt, state, tr } from "../app/state";
 import { inlineEdit } from "../ui/inlineEdit";
 import { applyVisibility } from "../ui/layers";
 import { type MenuAt, openMenu } from "../ui/menu";
 import { board } from "../board/board";
 import { boardLayers } from "../board/layers";
 import { currentSex } from "../ui/sexSwitch";
-import { closeDrawers, openSidePage } from "../ui/sidebar";
 import {
   addPage,
   canStep,
@@ -29,7 +28,7 @@ import {
   undo,
 } from "./controller";
 import { chooseNew } from "./create";
-import { download, pickImport } from "./disk";
+import { download } from "./disk";
 import { homeQuery, homeSection, openHomeSection, type Section, setHomeQuery } from "./home";
 import { icon, type IconName } from "./icons";
 import { editLabel, markPlace, markText, selectedMark, showMark } from "./marks";
@@ -61,49 +60,26 @@ function homeParts(pane: HTMLElement): void {
   const input = el("input", { id: "homeSearch", type: "search", placeholder: tr("practice.search"), "aria-label": tr("practice.search"), autocomplete: "off" });
   input.value = homeQuery();
   input.addEventListener("input", () => setHomeQuery(input.value));
-  pane.appendChild(el("div", { class: "field-search" }, [el("span", { html: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>' }), input]));
+  pane.appendChild(
+    el("div", { class: "field-search" }, [
+      el("span", {
+        html: '<svg class="retro-ic" viewBox="1.8 1.8 20.4 20.4" aria-hidden="true"><path fill-rule="evenodd" clip-rule="evenodd" d="M10.7 3.4C14.7 3.4 17.9 6.6 17.9 10.6C17.9 14.6 14.7 17.8 10.7 17.8C6.7 17.8 3.5 14.6 3.5 10.6C3.5 6.6 6.7 3.4 10.7 3.4ZM10.4 5.2C7.4 5.2 5.2 7.5 5.2 10.4C5.2 13.3 7.5 15.6 10.4 15.6C13.3 15.6 15.6 13.3 15.6 10.4C15.6 7.5 13.3 5.2 10.4 5.2Z" fill="currentColor"/><path d="M15.8 15.8L20.4 20.4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
+      }),
+      input,
+    ]),
+  );
 
+  const starredCount = practiceStore.all().filter((f) => !f.trashed && f.starred).length;
   const nav = el("nav", { class: "home-nav", "aria-label": tr("practice.title") });
   for (const [id, ic] of PLACES) {
     const on = state.mode === "home" && homeSection() === id;
     const b = el("button", { type: "button", class: on ? "on" : "", html: icon(ic), onclick: () => openHomeSection(id) }, null);
     b.appendChild(el("span", { text: tr(`practice.${id}`) }));
+    if (id === "starred" && starredCount > 0) b.appendChild(el("i", { class: "home-nav-badge", text: String(starredCount) }));
     if (on) b.setAttribute("aria-current", "page");
     nav.appendChild(b);
   }
-  // The rail of icons is put away on this page: this leads to the model without opening a file.
-  const free = el("button", { type: "button", id: "homeFree", html: icon("body") }, null);
-  free.appendChild(el("span", { text: tr("practice.free") }));
-  free.addEventListener("click", () => {
-    openSidePage("layers");
-    if (isNarrow()) closeDrawers();
-  });
-  nav.append(el("hr"), free);
   pane.appendChild(nav);
-
-  const files = practiceStore.all().filter((f) => !f.trashed);
-  const card = el("button", { type: "button", class: "home-card" }, [
-    el("span", {}, [el("b", { text: tr("practice.kept", { n: files.length }) }), el("small", { text: tr(practiceStore.lasting ? "practice.keptHere" : "practice.keptNot") })]),
-    el("i", { html: icon("next") }),
-  ]);
-  card.addEventListener("click", () =>
-    openMenu(card, [
-      { label: tr("practice.backup"), disabled: !files.length, run: () => download(files, tr("practice.backupName")) },
-      { label: tr("practice.import"), run: pickImport },
-    ]),
-  );
-  pane.appendChild(card);
-
-  const starred = files.filter((f) => f.starred).sort((a, b) => a.name.localeCompare(b.name, state.locale));
-  if (starred.length) {
-    const list = el("div", { class: "home-nav" });
-    for (const f of starred) {
-      const b = el("button", { type: "button", html: icon(sexOf(f) === "female" ? "female" : "male"), title: f.name, onclick: () => openFile(f.id) });
-      b.appendChild(el("span", { text: f.name }));
-      list.appendChild(b);
-    }
-    pane.append(el("h3", { class: "side-h", text: tr("practice.starred") }), list);
-  }
   pane.appendChild(el("button", { type: "button", class: "btn primary home-new", html: icon("plus"), onclick: chooseNew }, null)).append(tr("practice.new"));
 }
 

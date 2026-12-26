@@ -101,6 +101,8 @@ export function boardMenu(item: BoardItem | null, mesh: number, at: { x: number;
   const framed = list.filter((i) => i.frame !== undefined && !i.locked);
   const enclosingSplit = one ? splitFrameOf(one) : null;
   openMenu(at, [
+    organ && partsOf(organ).length > 1 && { label: tr("board.takeApart"), run: () => takeApart(organ) },
+    enclosingSplit && !enclosingSplit.locked && { label: tr("board.collapseTo", { name: itemName(enclosingSplit.split!.organ) }), run: () => collapseSplitFrame(enclosingSplit.id) },
     organ !== null && organ.card !== undefined && state.atlas!.findById(organ.concept) >= 0 && { label: tr("clone.inspect"), keys: "Enter", run: () => inspectItem(organ) },
     one !== null && !locked && { label: tr("flow.connectFrom"), keys: "L", run: () => setTool("flow") },
     { label: tr("board.copy"), keys: "Ctrl+C", run: () => copyPicked() },
@@ -108,8 +110,6 @@ export function boardMenu(item: BoardItem | null, mesh: number, at: { x: number;
     "-",
     organ && mesh >= 0 && { label: tr("practice.labelIt", { name: labelMenuName(mesh) }), run: () => placeOnBoard("label", organ, mesh, at.x, at.y) },
     organ && mesh >= 0 && { label: tr("practice.toolNote"), run: () => placeOnBoard("note", organ, mesh, at.x, at.y) },
-    organ && partsOf(organ).length > 1 && { label: tr("board.takeApart"), run: () => takeApart(organ) },
-    enclosingSplit && !enclosingSplit.locked && { label: tr("board.collapseTo", { name: itemName(enclosingSplit.split!.organ) }), run: () => collapseSplitFrame(enclosingSplit.id) },
     organs.length > 0 && { label: tr("body.see"), keys: "B", run: () => (organs.length === 1 ? inspectItem(organs[0], { inBody: true }) : showInBody()) },
     organs.length > 1 && { label: tr("board.sameScale"), run: () => sameScale() },
     list.length > 1 && { label: tr("board.tidy"), run: () => tidyPicked() },

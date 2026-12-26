@@ -100,7 +100,6 @@ export function renderToolbar(): void {
   if (board.data) {
     const where = el("div", { class: "tool-seg", role: "group", "aria-label": tr("body.where") }, [
       button("grid", tr("body.onBoard"), { "data-where": "board" }, backToBoard),
-      button("inBody", `${tr("bp.inBody")} (B)`, { "data-where": "body" }, showInBody),
     ]);
     bar.append(
       hand,

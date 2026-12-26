@@ -28,11 +28,11 @@ export interface Template {
 export const TEMPLATE_SOURCE = DEFAULT_SOURCE;
 
 export const TEMPLATES: readonly Template[] = [
-  { id: "heart", only: "FMA7088" },
   { id: "skeleton", layers: ["bone", "cartilage", "ligament"] },
-  { id: "brain", only: "FMA50801", yaw: Math.PI / 2 },
   { id: "muscles", layers: ["muscle", "bone", "cartilage"] },
   { id: "vessels", layers: ["artery", "vein"], vesselsOf: ["FMA7197", "FMA7088"] },
+  { id: "heart", only: "FMA7088" },
+  { id: "brain", only: "FMA50801", yaw: Math.PI / 2 },
   { id: "chest", axial: 742 },
   { id: "nerves", layers: ["nervous"] },
   { id: "skull", only: "FMA46565", layers: ["bone"], yaw: 0.6 },

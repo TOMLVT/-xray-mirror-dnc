@@ -6,6 +6,7 @@ import type { Rgb } from "../data/model";
 import { icon, type IconName } from "../practice/icons";
 import { bodySection, lookSection, section } from "../practice/props";
 import { otherName } from "../ui/names";
+import { syncSegPill } from "../ui/segSlider";
 import { syncInfoTab } from "../ui/structureInfo";
 import { restoreZoomMenu } from "../viewer/zoom";
 import {
@@ -184,8 +185,8 @@ function flowSections(fl: FlowConnector): HTMLElement[] {
   });
 
   // Route, line style, arrowhead segmented controls
-  const seg = <T extends string>(options: readonly T[], current: T, keyPrefix: string, onPick: (v: T) => void): HTMLElement =>
-    el(
+  const seg = <T extends string>(options: readonly T[], current: T, keyPrefix: string, onPick: (v: T) => void): HTMLElement => {
+    const box = el(
       "div",
       { class: "seg full-seg", role: "group" },
       options.map((opt) =>
@@ -198,6 +199,9 @@ function flowSections(fl: FlowConnector): HTMLElement[] {
         }),
       ),
     );
+    syncSegPill(box, `flow-${keyPrefix}`);
+    return box;
+  };
 
   // Color presets + custom picker
   const swatches = el("div", { class: "flow-swatches" });

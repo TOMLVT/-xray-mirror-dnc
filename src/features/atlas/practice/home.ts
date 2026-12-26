@@ -7,6 +7,7 @@ import { store } from "../app/storage";
 import { confirmDialog } from "../ui/confirm";
 import { inlineEdit } from "../ui/inlineEdit";
 import { type MenuAt, openMenu } from "../ui/menu";
+import { syncSegPill } from "../ui/segSlider";
 import { copyFile, createFromTemplate, filesChanged, goHome, openFile, renameFile, scheduleThumbRepair, sexOf, starFiles, trashFiles } from "./controller";
 import { chooseNew } from "./create";
 import { download, takeIn } from "./disk";
@@ -35,6 +36,8 @@ let anchor: string | null = null;
 
 const CHEV_LEFT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>';
 const CHEV_RIGHT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+const MORE_POCKET =
+  '<svg viewBox="0 0 300 64" preserveAspectRatio="none" aria-hidden="true"><path d="M0,0 H68 C98,0 106,38 150,38 C194,38 202,0 232,0 H300 V64 H0 Z"/></svg>';
 
 const layout = (): "grid" | "list" => (store.get(LAYOUT_KEY) === "list" ? "list" : "grid");
 const sort = (): SortKey => {
@@ -195,7 +198,10 @@ function banner(): HTMLElement {
   });
   const at = (i: number): Template => TEMPLATES[(first + i) % TEMPLATES.length];
   const more = el("button", { type: "button", class: "more-card", onclick: () => openHomeSection("templates") }, [
-    el("span", { class: "more-pile" }, [3, 4, 5].map((i) => el("img", { src: templateThumb(at(i)), alt: "", loading: "lazy" }))),
+    el("span", { class: "more-pile" }, [
+      ...[3, 4, 5].map((i) => el("img", { src: templateThumb(at(i)), alt: "", loading: "lazy" })),
+      el("span", { class: "more-pocket", "aria-hidden": "true", html: MORE_POCKET }),
+    ]),
     el("b", { text: tr("practice.moreTemplates") }),
   ]);
   return el("section", { class: "banner" }, [
@@ -253,7 +259,10 @@ function bar(count: number): HTMLElement {
     section === "trash" && count
       ? el("button", { type: "button", class: "drop-btn", text: tr("practice.emptyTrash"), onclick: () => void destroy(practiceStore.all().filter((f) => f.trashed !== null)) })
       : null;
-  return el("div", { class: "home-bar" }, [tabs, empty, by, ways]);
+  const barEl = el("div", { class: "home-bar" }, [tabs, empty, by, ways]);
+  syncSegPill(tabs, "home-tabs");
+  syncSegPill(ways, "home-layout");
+  return barEl;
 }
 
 function nothing(): HTMLElement {

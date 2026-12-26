@@ -2,6 +2,7 @@
 
 import { $, el } from "../app/dom";
 import { state, tr } from "../app/state";
+import { syncSegPill } from "../ui/segSlider";
 import { saveImage } from "../viewer/saveImage";
 import { setFilm, setXray } from "../viewer/viewStyle";
 import { restoreZoomMenu } from "../viewer/zoom";
@@ -47,6 +48,7 @@ export function bodySection(): HTMLElement {
     b.append(tr(`practice.${sex}`));
     bodies.appendChild(b);
   }
+  syncSegPill(bodies, "prop-body");
   return section(tr("sex.title"), null, [bodies]);
 }
 
@@ -56,6 +58,7 @@ export function lookSection(): HTMLElement {
   for (const [k, key] of [["basic", "vm.basic"], ["xray", "tool.xray"], ["film", "tool.film"]] as const) {
     seg.appendChild(el("button", { type: "button", class: k === look ? "on" : "", "aria-pressed": String(k === look), text: tr(key), onclick: () => setLook(k) }));
   }
+  syncSegPill(seg, "prop-look");
   return section(tr("vm.title"), null, [seg]);
 }
 

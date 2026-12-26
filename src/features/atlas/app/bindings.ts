@@ -13,6 +13,7 @@ import { bindSearch } from "../ui/search";
 import { bindSettings, openSettings, showSettingsSection, toggleSources } from "../ui/settingsDialog";
 import { closeDrawers, openDrawer, openSidePage, setInspMini, setSideMini, sideTab, toggleInspMini, toggleSideMini } from "../ui/sidebar";
 import { bindTreeDrag, revealInTree, setTreeKind, treeKey } from "../ui/tree";
+import { openCatalog } from "../viewer/catalogMode";
 import { isolateSelection } from "../viewer/isolation";
 import type { ViewName } from "../viewer/renderer";
 import { planeHeight, type PlaneKind, planeKind, setPlane, updatePlane } from "../viewer/sections";
@@ -25,7 +26,7 @@ import { $, $$ } from "./dom";
 import { bindKeyboard } from "./keyboard";
 import { setLocale } from "./language";
 import { openFilms, setMode } from "./modes";
-import { state } from "./state";
+import { isNarrow, state } from "./state";
 import { INSP_MINI_KEY, MINI_KEY, store } from "./storage";
 
 export function bindUI(): void {
@@ -66,6 +67,10 @@ export function bindUI(): void {
       else openSidePage(tab);
     });
   }
+  $("#btnFullCatalog").addEventListener("click", () => {
+    if (isNarrow()) closeDrawers();
+    openCatalog();
+  });
   $("#sideToggle").addEventListener("click", toggleSideMini);
   $("#inspToggle").addEventListener("click", toggleInspMini);
   $("#inspReopen").addEventListener("click", toggleInspMini);

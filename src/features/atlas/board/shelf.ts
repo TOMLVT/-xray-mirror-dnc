@@ -13,7 +13,6 @@ import { openMenu } from "../ui/menu";
 import { otherName } from "../ui/names";
 import { closeDrawers } from "../ui/sidebar";
 import { toastDone } from "../ui/toast";
-import { openCatalog } from "../viewer/catalogMode";
 import { select } from "../viewer/selection";
 import { addOrgan, board, cardLook, conceptName, makeOrgan, shape, tints, toBoard } from "./board";
 import { bindDragOut } from "./dragOut";
@@ -146,17 +145,15 @@ export function renderShelf(): void {
     });
     const filter = el("button", { type: "button", class: "drop-btn shelf-filter", "aria-haspopup": "menu" });
     filter.addEventListener("click", () => chooseLayer(filter));
-    const full = el("button", { type: "button", class: "text-btn shelf-full", onclick: () => openCatalog() });
     pane.append(
       el("div", { class: "field-search" }, [el("span", { html: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>' }), input]),
-      el("div", { class: "shelf-bar" }, [filter, full]),
+      el("div", { class: "shelf-bar" }, [filter]),
       el("div", { class: "shelf-list" }),
     );
   }
   const input = $<HTMLInputElement>("#shelfSearch");
   input.placeholder = tr("shelf.search");
   input.setAttribute("aria-label", tr("shelf.search"));
-  $(".shelf-full").textContent = tr("shelf.full");
   list();
 }
 

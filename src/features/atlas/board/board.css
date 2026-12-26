@@ -166,7 +166,6 @@
 .pane.shelf .field-search { position: sticky; top: 0; z-index: 1; margin: 0; padding: 0 0 10px; background: var(--panel); }
 .shelf-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 10px; }
 .shelf-filter { min-width: 0; margin-left: 0; }
-.shelf-full { flex: none; font-size: 13px; }
 .shelf-tip { margin: 0 0 10px; }
 .shelf-h { margin: 14px 0 8px; font: 600 13px/1.4 var(--sans); }
 .shelf-h:first-child { margin-top: 0; }

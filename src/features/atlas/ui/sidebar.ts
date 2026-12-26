@@ -50,6 +50,8 @@ export function showTab(tab: string): void {
     else b.removeAttribute("aria-current");
   }
   $("#sidebar").dataset.page = tab;
+  const fullBtn = document.querySelector<HTMLButtonElement>("#btnFullCatalog");
+  if (fullBtn) fullBtn.hidden = tab !== "shelf";
   nameSidePage();
   if (tab === "practice") renderPracticePane();
   if (tab === "shelf") renderShelf();

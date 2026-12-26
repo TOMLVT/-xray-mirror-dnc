@@ -88,8 +88,11 @@ svg { flex: none; }
 .doc-back:hover { color: var(--bone); }
 .doc-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 500; }
 .doc-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
+.icon-btn.square.shelf-full-btn { flex: none; margin: 0 0 0 4px; border: 0; }
 .icon-btn.square.side-toggle { flex: none; margin: 0 8px 0 4px; border: 0; }
-.icon-btn.square.side-toggle svg { width: 18px; height: 18px; }
+.icon-btn.square.side-toggle svg,
+.icon-btn.square.shelf-full-btn svg { width: 18px; height: 18px; }
+#app:is([data-home], [data-film], [data-catalog], .side-mini) .shelf-full-btn { display: none; }
 .side-toggle-dir { display: none; }
 
 /* search: a quiet field with a magnifier, at the top of the sidebar page */
@@ -224,6 +227,7 @@ svg.retro-ic {
 }
 .icon-btn svg.retro-ic { width: 17px; height: 17px; }
 .icon-btn.square.side-toggle svg.retro-ic,
+.icon-btn.square.shelf-full-btn svg.retro-ic,
 .icon-btn.square.insp-toggle svg.retro-ic,
 .icon-btn.square.insp-reopen svg.retro-ic { width: 18px; height: 18px; }
 .side-item svg.retro-ic { padding: 7px 9px; }
@@ -630,6 +634,7 @@ dialog::backdrop { background: rgba(8, 10, 14, 0.6); }
   .brand img { width: 30px; height: 32px; }
   .doc { padding-left: 0; }
   .icon-btn.square.side-toggle { display: none; }
+  .icon-btn.square.shelf-full-btn { margin: 0; }
   .search { order: 10; flex: 1 0 100%; max-width: none; }
   .tools { flex: none; gap: 5px; padding: 0; border: 0; }
   .tools .icon-btn span { display: none; }

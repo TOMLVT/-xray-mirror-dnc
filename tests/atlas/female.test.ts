@@ -41,6 +41,10 @@ describe("female atlas (Human Reference Atlas, Visible Human Female)", () => {
     }
     expect(atlas.search("tử cung", 1).map((i) => atlas.concepts[i].name)[0]).toMatch(/uterus|uterine/);
     expect(atlas.search("buong trung", 3).some((i) => /ovary/.test(atlas.concepts[i].name))).toBe(true);
+    // Names that already include left/right must not repeat "(left)" / "(right)".
+    const leftOvary = atlas.concepts.findIndex((c) => c.name === "left ovary");
+    expect(atlas.displayName(leftOvary)).toBe("Left ovary");
+    expect(atlas.viDisplayName(leftOvary)).toBe("Buồng trứng trái");
   });
 
   it("keeps the patient's left on +x", () => {

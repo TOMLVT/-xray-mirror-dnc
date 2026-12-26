@@ -38,7 +38,10 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
         <span id="docSub" class="doc-sub"></span>
       </div>
       <button class="icon-btn square side-toggle" id="sideToggle" type="button" aria-controls="sidebar" aria-expanded="true">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/><path class="side-toggle-dir" d="M16.5 9.2L13.7 12l2.8 2.8"/></svg>
+        <svg class="retro-ic" viewBox="2 2.5 20 19" aria-hidden="true">
+          <path fill-rule="evenodd" clip-rule="evenodd" d="M5.2 4H18.4C19.8 4 21 5.2 21 6.6V17.4C21 19 19.7 20.3 18.1 20.3H5.5C4.1 20.3 3 19.2 3 17.8V6.2C3 5 4 4 5.2 4ZM4.7 6.3V17.3C4.7 17.9 5.2 18.3 5.8 18.3H8.6V5.6H5.6C5.1 5.6 4.7 5.9 4.7 6.3ZM10.3 5.6V18.3H17.6C18.3 18.3 18.8 17.8 18.8 17.1V6.6C18.8 6 18.3 5.6 17.7 5.6H10.3Z" fill="currentColor"/>
+          <path class="side-toggle-dir" d="M16.5 9.2L13.7 12l2.8 2.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
       </button>
     </div>
 
@@ -53,7 +56,9 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
 
     <div class="tools">
       <button class="icon-btn square insp-toggle" id="inspToggle" type="button" aria-controls="inspector" aria-expanded="true">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></svg>
+        <svg class="retro-ic" viewBox="2 2.5 20 19" aria-hidden="true">
+          <path fill-rule="evenodd" clip-rule="evenodd" d="M5.2 4H18.4C19.8 4 21 5.2 21 6.6V17.4C21 19 19.7 20.3 18.1 20.3H5.5C4.1 20.3 3 19.2 3 17.8V6.2C3 5 4 4 5.2 4ZM4.7 6.3V17.3C4.7 17.9 5.2 18.3 5.8 18.3H13.5V5.6H5.6C5.1 5.6 4.7 5.9 4.7 6.3ZM15.2 5.6V18.3H17.6C18.3 18.3 18.8 17.8 18.8 17.1V6.6C18.8 6 18.3 5.6 17.7 5.6H15.2Z" fill="currentColor"/>
+        </svg>
       </button>
       <div id="authUserSlot" class="auth-slot" data-auth-variant="header"></div>
       <a class="icon-btn mirror-link" href="./index.html" hidden data-i18n-title="nav.mirrorTitle">
@@ -62,17 +67,35 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
       </a>
       <div class="tool-group">
         <button class="icon-btn square" id="themeToggle" type="button" aria-label="Switch theme">
-          <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
-          <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 14.2A8.4 8.4 0 0 1 9.8 3.8a8.4 8.4 0 1 0 10.4 10.4z"/></svg>
+          <svg class="icon-sun retro-ic" viewBox="1.5 1.5 21 21" aria-hidden="true">
+            <path fill-rule="evenodd" clip-rule="evenodd" d="M12.2 7.1C15 7.1 17.2 9.3 17.2 12.1C17.2 15 14.9 17.2 12.1 17.2C9.3 17.2 7.2 15 7.2 12.2C7.2 9.4 9.4 7.1 12.2 7.1ZM11.7 8.8C10.1 8.8 8.9 10 8.9 11.7C8.9 13.3 10.1 14.5 11.7 14.5C13.4 14.5 14.6 13.3 14.6 11.7C14.6 10 13.4 8.8 11.7 8.8Z" fill="currentColor"/>
+            <path d="M12 2.4V5M12 19V21.6M4.7 4.7L6.5 6.5M17.5 17.5L19.3 19.3M2.4 12H5M19 12H21.6M4.7 19.3L6.5 17.5M17.5 6.5L19.3 4.7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+          <svg class="icon-moon retro-ic" viewBox="1.8 1.8 20.4 20.4" aria-hidden="true">
+            <path fill-rule="evenodd" clip-rule="evenodd" d="M12.2 3.3C12.8 3.3 13.1 4 12.7 4.5C11.4 6 10.9 8.1 11.6 10.2C12.4 12.7 14.9 14.1 17.5 13.7C18.2 13.6 18.8 13.3 19.4 13C20 12.6 20.7 13.2 20.5 13.9C19.6 17.8 16.1 20.7 11.9 20.7C6.9 20.7 3.2 16.9 3.2 11.9C3.2 7.2 7 3.3 12.2 3.3ZM9.8 5.6C6.9 6.5 5 9 5 11.9C5 15.6 7.9 18.3 11.5 18.3C14.1 18.3 16.3 17.1 17.5 15.2C14.2 15.5 11 13.6 9.9 10.5C9.3 8.8 9.3 7.1 9.8 5.6Z" fill="currentColor"/>
+            <path d="M17.4 4.2L18 5.8L19.6 6.4L18 7L17.4 8.6L16.8 7L15.2 6.4L16.8 5.8L17.4 4.2Z" fill="currentColor"/>
+          </svg>
         </button>
         <button id="btnSettings" class="icon-btn square" type="button" aria-haspopup="dialog" aria-controls="settingsDialog" data-i18n-title="set.open" aria-label="Settings">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+          <svg class="retro-ic retro-gear" viewBox="1.1 1.4 21.6 21.6" aria-hidden="true">
+            <g class="retro-gear-rotor">
+              <path fill-rule="evenodd" clip-rule="evenodd" d="M10.4 2.4L13.5 2.2L14.1 4.6C14.8 4.8 15.4 5.1 16 5.4L18.1 4.2L20.3 6.4L19.1 8.5C19.5 9.1 19.8 9.8 20 10.5L22.2 11.1L22 14.3L19.6 14.9C19.3 15.6 19 16.2 18.6 16.8L19.8 18.9L17.5 21.1L15.3 19.9C14.7 20.2 14 20.5 13.3 20.7L12.7 22.4L9.5 22.2L8.9 19.9C8.2 19.7 7.6 19.4 7 19L4.9 20.2L2.8 18L4 15.8C3.6 15.2 3.3 14.6 3.1 13.9L1.6 13.3L1.8 10.2L4.1 9.6C4.4 8.9 4.7 8.3 5.1 7.7L4 5.7L6.3 3.5L8.4 4.7C9 4.4 9.7 4.2 10.3 4L10.4 2.4ZM11.7 6.5C8.5 6.5 6 9 6 12.1C6 15.2 8.5 17.6 11.7 17.6C14.9 17.6 17.4 15.2 17.4 12.1C17.4 9 14.9 6.5 11.7 6.5Z" fill="currentColor"/>
+              <path fill-rule="evenodd" clip-rule="evenodd" d="M11.9 7.8L15.7 9.9L15.6 14.3L11.8 16.4L8.1 14.2L8.2 9.9L11.9 7.8ZM11.6 9.4L9.5 10.6L9.4 13.1L11.5 14.3L13.7 13.1L13.8 10.6L11.6 9.4Z" fill="currentColor"/>
+            </g>
+          </svg>
         </button>
       </div>
       <button id="btnPresent" class="icon-btn square" type="button" data-i18n-title="practice.present" aria-label="Present">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5l12 7.5-12 7.5z"/></svg>
+        <svg class="retro-ic" viewBox="2.5 2 19.5 20" aria-hidden="true">
+          <path fill-rule="evenodd" clip-rule="evenodd" d="M6.4 3.8C6.4 3 7.3 2.5 8 2.9L19.8 10.7C20.5 11.2 20.5 12.3 19.8 12.8L8.1 20.5C7.3 21 6.4 20.5 6.4 19.6V3.8ZM8.1 5.8V17.2L16.5 11.5L8.1 5.8Z" fill="currentColor"/>
+        </svg>
       </button>
-      <button id="btnShare" class="btn primary" type="button" aria-haspopup="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14.5V3.2M8.2 6.8L12 3l3.8 3.8M8.5 10H7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-1.5"/></svg><span></span></button>
+      <button id="btnShare" class="btn primary" type="button" aria-haspopup="menu">
+        <svg class="retro-ic" viewBox="2 1.8 20 20.2" aria-hidden="true">
+          <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2.4L17.8 8.6H14.5V14.4H9.5V8.6H6.2L12 2.4ZM12 4.8L9.6 7.3H11.1V12.8H12.9V7.3H14.4L12 4.8Z" fill="currentColor"/>
+          <path d="M3.6 14.1H6.1V17.4H17.5V14.1H20.4V19.4C20.4 20.3 19.7 21 18.8 21H5.2C4.3 21 3.6 20.3 3.6 19.4V14.1Z" fill="currentColor"/>
+        </svg><span></span>
+      </button>
       <button class="icon-btn only-narrow" id="btnInfo" type="button" aria-controls="inspector" aria-expanded="false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>
         <span data-i18n="tool.info">Details</span>
@@ -83,27 +106,53 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
   <aside class="sidebar" id="sidebar">
     <nav class="side-menu" id="sideMenu">
       <button class="side-item" data-tab="practice" type="button" aria-controls="sidePage">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5z"/><path d="M13.5 3v5.5H19"/></svg>
+        <svg class="retro-ic" viewBox="2 1.8 20 20.4" aria-hidden="true">
+          <path fill-rule="evenodd" clip-rule="evenodd" d="M6.4 2.8H14.2L19.6 8.2V19.4C19.6 20.4 18.8 21.2 17.8 21.2H6.4C5.3 21.2 4.5 20.4 4.5 19.3V4.7C4.5 3.6 5.3 2.8 6.4 2.8ZM6.2 4.6V18.8H17.1V9.2H13.3V4.6H6.2ZM14.9 5.3V7.6H17.2L14.9 5.3Z" fill="currentColor"/>
+          <path d="M8.2 12.2H14.4M8.2 15.3H12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
         <span data-i18n="rail.practice">Practice</span>
       </button>
       <button class="side-item" data-tab="layers" type="button" aria-controls="sidePage">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 12.2l9 5 9-5"/><path d="M3 16.4l9 5 9-5"/></svg>
+        <svg class="retro-ic" viewBox="1.8 1.8 20.4 20.4" aria-hidden="true">
+          <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2.8L21 7.8L12 13L3 7.8L12 2.8ZM12 4.7L6.2 7.9L12 11.1L17.8 7.9L12 4.7Z" fill="currentColor"/>
+          <path d="M3.2 11.8L12 16.8L20.8 11.8L21.5 13.2L12 18.7L2.5 13.2L3.2 11.8Z" fill="currentColor"/>
+          <path d="M3.2 15.6L12 20.6L20.8 15.6L21.5 17.1L12 22.4L2.5 17.1L3.2 15.6Z" fill="currentColor"/>
+        </svg>
         <span data-i18n="rail.layers">Layers</span>
       </button>
       <button class="side-item" data-tab="tree" type="button" aria-controls="sidePage">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="5" rx="1.4"/><rect x="14" y="9.5" width="7" height="5" rx="1.4"/><rect x="14" y="16.5" width="7" height="5" rx="1.4"/><path d="M6.5 8v9.5a1.5 1.5 0 0 0 1.5 1.5h6M6.5 12H14"/></svg>
+        <svg class="retro-ic" viewBox="1.8 1.8 20.4 20.4" aria-hidden="true">
+          <path fill-rule="evenodd" clip-rule="evenodd" d="M4.2 2.8H10.2C11 2.8 11.6 3.4 11.6 4.2V7.6C11.6 8.4 11 9.1 10.2 9.1H4.2C3.4 9.1 2.8 8.4 2.8 7.6V4.2C2.8 3.4 3.4 2.8 4.2 2.8ZM4.4 4.3V7.1H9.5V4.3H4.4Z" fill="currentColor"/>
+          <path fill-rule="evenodd" clip-rule="evenodd" d="M14.2 9.2H20.1C20.9 9.2 21.5 9.8 21.5 10.6V14C21.5 14.8 20.9 15.5 20.1 15.5H14.2C13.4 15.5 12.8 14.8 12.8 14V10.6C12.8 9.8 13.4 9.2 14.2 9.2ZM14.4 10.7V13.5H19.4V10.7H14.4Z" fill="currentColor"/>
+          <path fill-rule="evenodd" clip-rule="evenodd" d="M14.2 15.9H20.1C20.9 15.9 21.5 16.5 21.5 17.3V20.5C21.5 21.3 20.9 21.9 20.1 21.9H14.2C13.4 21.9 12.8 21.3 12.8 20.5V17.3C12.8 16.5 13.4 15.9 14.2 15.9ZM14.4 17.4V20H19.4V17.4H14.4Z" fill="currentColor"/>
+          <path d="M6.6 8.9V17.6C6.6 18.6 7.4 19.3 8.4 19.3H13.2M6.6 12.4H13.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
         <span data-i18n="rail.tree">Structures</span>
       </button>
       <button class="side-item" data-tab="catalog" type="button" aria-controls="sidePage">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><path d="M17 13.2l3.5 1.9v3.9L17 20.9l-3.5-1.9v-3.9z"/></svg>
+        <svg class="retro-ic" viewBox="2 2 20 20" aria-hidden="true">
+          <g transform="skewX(-4) translate(0.85, 0)">
+            <path fill-rule="evenodd" clip-rule="evenodd" d="M4.6 3.2H9.6C10.5 3.2 11.2 3.9 11.2 4.8V9.8C11.2 10.7 10.5 11.4 9.6 11.4H4.6C3.7 11.4 3 10.7 3 9.8V4.8C3 3.9 3.7 3.2 4.6 3.2ZM4.7 4.8V9.2H9.1V4.8H4.7Z" fill="currentColor"/>
+            <path fill-rule="evenodd" clip-rule="evenodd" d="M14.2 3.2H19.2C20.1 3.2 20.8 3.9 20.8 4.8V9.8C20.8 10.7 20.1 11.4 19.2 11.4H14.2C13.3 11.4 12.6 10.7 12.6 9.8V4.8C12.6 3.9 13.3 3.2 14.2 3.2ZM14.3 4.8V9.2H18.7V4.8H14.3Z" fill="currentColor"/>
+            <path fill-rule="evenodd" clip-rule="evenodd" d="M4.6 12.8H9.6C10.5 12.8 11.2 13.5 11.2 14.4V19.4C11.2 20.3 10.5 21 9.6 21H4.6C3.7 21 3 20.3 3 19.4V14.4C3 13.5 3.7 12.8 4.6 12.8ZM4.7 14.4V18.8H9.1V14.4H4.7Z" fill="currentColor"/>
+            <path fill-rule="evenodd" clip-rule="evenodd" d="M16.7 12.4L20.8 14.7V19.1L16.7 21.4L12.6 19.1V14.7L16.7 12.4ZM16.6 14.2L14.2 15.5V18L16.6 19.3L19 18V15.5L16.6 14.2Z" fill="currentColor"/>
+          </g>
+        </svg>
         <span data-i18n="rail.catalog">Model library</span>
       </button>
       <button class="side-item" data-tab="sections" type="button" aria-controls="sidePage">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10V6a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v4M6 14v4a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3v-4"/><path d="M2.5 12h19" stroke-dasharray="3 2.6"/></svg>
+        <svg class="retro-ic" viewBox="1.8 1.8 20.4 20.4" aria-hidden="true">
+          <path d="M5.4 9.7V6C5.4 4.2 6.8 2.8 8.6 2.8H15.4C17.2 2.8 18.6 4.2 18.6 6V9.7H16.5V5.8C16.5 5.1 15.9 4.5 15.2 4.5H8.6C7.8 4.5 7.2 5.1 7.2 5.8V9.7H5.4Z" fill="currentColor"/>
+          <path d="M5.4 14.3H7.2V17.7C7.2 18.4 7.8 19 8.6 19H15.2C15.9 19 16.5 18.4 16.5 17.7V14.3H18.6V18.2C18.6 20 17.2 21.3 15.4 21.3H8.6C6.8 21.3 5.4 20 5.4 18.2V14.3Z" fill="currentColor"/>
+          <path d="M2.6 12H21.4" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-dasharray="3.2 2.6"/>
+        </svg>
         <span data-i18n="rail.sections">Sections</span>
       </button>
       <button class="side-item" data-tab="films" type="button" aria-controls="sidePage">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M10 9v6l5-3z"/></svg>
+        <svg class="retro-ic" viewBox="1.8 2.5 20.4 19" aria-hidden="true">
+          <path fill-rule="evenodd" clip-rule="evenodd" d="M5.4 4H18.4C19.9 4 21.2 5.2 21.2 6.8V17.3C21.2 18.9 19.9 20.2 18.3 20.2H5.6C4.1 20.2 2.8 18.9 2.8 17.4V6.6C2.8 5.2 4 4 5.4 4ZM4.6 6.7V17C4.6 17.7 5.2 18.2 5.9 18.2H17.6C18.3 18.2 18.9 17.7 18.9 17V6.7C18.9 6.1 18.4 5.6 17.7 5.6H5.8C5.1 5.6 4.6 6.1 4.6 6.7Z" fill="currentColor"/>
+          <path d="M9.8 8.6L15.4 11.9L9.8 15.2V8.6Z" fill="currentColor"/>
+        </svg>
         <span data-i18n="rail.films">Clinical films</span>
       </button>
     </nav>
@@ -165,7 +214,9 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
 
   <main class="stage" id="stage">
     <button class="icon-btn square insp-reopen" id="inspReopen" type="button" aria-controls="inspector" aria-expanded="false">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></svg>
+      <svg class="retro-ic" viewBox="2 2.5 20 19" aria-hidden="true">
+        <path fill-rule="evenodd" clip-rule="evenodd" d="M5.2 4H18.4C19.8 4 21 5.2 21 6.6V17.4C21 19 19.7 20.3 18.1 20.3H5.5C4.1 20.3 3 19.2 3 17.8V6.2C3 5 4 4 5.2 4ZM4.7 6.3V17.3C4.7 17.9 5.2 18.3 5.8 18.3H13.5V5.6H5.6C5.1 5.6 4.7 5.9 4.7 6.3ZM15.2 5.6V18.3H17.6C18.3 18.3 18.8 17.8 18.8 17.1V6.6C18.8 6 18.3 5.6 17.7 5.6H15.2Z" fill="currentColor"/>
+      </svg>
     </button>
     <canvas id="viewport" tabindex="0" aria-label="3D anatomy view"></canvas>
     <div id="orient" class="orient" aria-hidden="true" hidden>

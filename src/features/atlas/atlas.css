@@ -195,6 +195,29 @@ svg { flex: none; }
 .side-item:hover svg { background: var(--panel-2); }
 .side-item.on { font-weight: 600; }
 .side-item.on svg { background: color-mix(in srgb, var(--film) 14%, var(--panel)); stroke: var(--film); }
+
+/* Retro 2.5D icon set (synced with MyDNC style, soft ink weight) */
+.icon-btn svg.retro-ic,
+.side-item svg.retro-ic {
+  fill: none;
+  stroke: none;
+  color: color-mix(in srgb, var(--bone) 74%, transparent);
+  transition: background-color 0.12s, color 0.15s ease;
+}
+.icon-btn svg.retro-ic { width: 17px; height: 17px; }
+.icon-btn.square.side-toggle svg.retro-ic,
+.icon-btn.square.insp-toggle svg.retro-ic,
+.icon-btn.square.insp-reopen svg.retro-ic { width: 18px; height: 18px; }
+.side-item svg.retro-ic { padding: 7px 9px; }
+.icon-btn:hover svg.retro-ic,
+.side-item:hover svg.retro-ic { color: color-mix(in srgb, var(--bone) 92%, transparent); }
+.side-item.on svg.retro-ic {
+  background: color-mix(in srgb, var(--film) 14%, var(--panel));
+  color: var(--film);
+  stroke: none;
+}
+.retro-gear-rotor { transform-origin: 12px 12.2px; transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1); }
+#btnSettings:hover .retro-gear-rotor { transform: rotate(32deg); }
 .side-title { display: none; } /* the rail on the left already labels the active page */
 
 /* folded down to the icons */

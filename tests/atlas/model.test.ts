@@ -108,6 +108,28 @@ describe("Atlas queries", () => {
     expect(atlas.categoryOf(atlas.findById("FMA45628"))).toBe("vein"); // portal venous system
   });
 
+  it("does not append (left)/(right) or (trái)/(phải) to unpaired structures", () => {
+    for (const id of [
+      "FMA7246", // pulmonary valve
+      "FMA8612", // pulmonary trunk
+      "FMA7240", // septal leaflet of tricuspid valve
+      "FMA15742", // hepatovenous segment iv
+      "FMA7148", // stomach
+      "FMA7196", // spleen
+      "FMA7202", // gallbladder
+      "FMA7206", // duodenum
+      "FMA14542", // appendix
+      "FMA14818", // appendicular artery
+    ]) {
+      const ci = atlas.findById(id);
+      expect(atlas.displayName(ci), id).not.toMatch(/\((left|right)\)/i);
+      expect(atlas.viDisplayName(ci), id).not.toMatch(/\((trái|phải)\)/i);
+    }
+    // Paired structures still show their side normally.
+    expect(atlas.viDisplayName(atlas.findById("FMA7310"))).toBe("Phổi trái");
+    expect(atlas.viDisplayName(atlas.findById("FMA7309"))).toBe("Phổi phải");
+  });
+
   it("only quizzes on fully visible, specific structures", () => {
     const all = new Uint8Array(atlas.elements.length).fill(1);
     const pool = atlas.quizPool(all);

@@ -123,8 +123,25 @@ describe("atlas reference descriptions", () => {
     expect(referenceLinks({ article: glans, exact: true }, "vi").map((l) => l.kind)).toEqual(["wikipedia", "wikipedia", "ta98"]);
     // No checked Vietnamese text: the English one is offered instead.
     expect(moreText(findReference(data, "radius")!.article, "vi")).toMatchObject({ lang: "en" });
-    // Texts known to be wrong stay out: "biceps pronates", "taste map", ulnar artery ending in the deep arch.
-    for (const t of ["Biceps", "Tongue", "Ulnar artery", "Face"]) expect(data.articles.find((a) => a.t === t)?.more, t).toBeUndefined();
+    // Texts known to be wrong stay out: "biceps pronates", "taste map", ulnar artery ending in the deep arch, sensory ganglia called motor, ascending aorta start misread as end.
+    for (const t of ["Biceps", "Tongue", "Ulnar artery", "Face", "Ganglion", "Ascending aorta", "Anterior interosseous nerve", "Superior thyroid artery"])
+      expect(data.articles.find((a) => a.t === t)?.more, t).toBeUndefined();
+    const ganglion = data.articles.find((a) => a.t === "Ganglion")!;
+    expect(ganglion.own).toBe(1);
+    expect(ganglion.vi).toContain("Hạch sinh ba và hạch rễ lưng là các hạch cảm giác");
+    expect(ganglion.vi).not.toContain("thần kinh vận động");
+    const ascAorta = data.articles.find((a) => a.t === "Ascending aorta")!;
+    expect(ascAorta.own).toBe(1);
+    expect(ascAorta.vi).toContain("ngang bờ dưới sụn sườn 3");
+    expect(ascAorta.vi).not.toContain("đến bờ dưới sụn sườn ba");
+    const ain = data.articles.find((a) => a.t === "Anterior interosseous nerve")!;
+    expect(ain.own).toBe(1);
+    expect(ain.vi).toContain("cơ gấp ngón tay cái dài, phần ngoài cơ gấp các ngón sâu và cơ sấp vuông");
+    expect(ain.vi).not.toContain("phía sau");
+    const supThyroid = data.articles.find((a) => a.t === "Superior thyroid artery")!;
+    expect(supThyroid.own).toBe(1);
+    expect(supThyroid.vi).toContain("ngay phía dưới sừng lớn của xương móng");
+    expect(supThyroid.vi).not.toContain("ngay phía trên sừng lớn của xương móng");
     expect(viName("glans penis").text).toBe("Quy đầu dương vật");
   });
 

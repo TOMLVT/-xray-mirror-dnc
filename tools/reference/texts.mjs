@@ -383,6 +383,8 @@ const VI = {
   "Posterior tibial artery": "Động mạch chày sau tiếp theo động mạch khoeo, đi trong khu cẳng chân sau, cho động mạch mác và chia thành hai động mạch gan chân. Mạch bắt được ở sau mắt cá trong.",
   "Dorsalis pedis artery": "Động mạch mu chân tiếp theo động mạch chày trước, đi ở mu chân đến khoang gian xương đốt bàn I. Mạch bắt được ở phía ngoài gân cơ duỗi ngón cái dài.",
   "Internal thoracic artery": "Động mạch ngực trong tách từ động mạch dưới đòn, đi sau các sụn sườn dọc bờ xương ức, tận cùng bằng động mạch thượng vị trên và động mạch cơ hoành. Mạch thường được dùng làm cầu nối động mạch vành.",
+  "Ascending aorta": "Động mạch chủ lên bắt đầu ở đáy thất trái, ngang bờ dưới sụn sườn 3, sau nửa trái xương ức, đi lên sau xương ức rồi nối tiếp với cung động mạch chủ ở ngang bờ trên khớp ức sườn 2 bên phải.",
+  "Superior thyroid artery": "Động mạch giáp trên xuất phát từ động mạch cảnh ngoài ngay phía dưới sừng lớn của xương móng và tận cùng ở tuyến giáp.",
   "Brachiocephalic vein": "Tĩnh mạch cánh tay đầu tạo bởi tĩnh mạch cảnh trong và tĩnh mạch dưới đòn, sau khớp ức – đòn. Hai tĩnh mạch hợp lại thành tĩnh mạch chủ trên; bên trái dài và nằm ngang hơn.",
   "Hepatic veins": "Các tĩnh mạch gan, thường gồm ba tĩnh mạch chính phải, giữa và trái, dẫn máu từ gan đổ vào tĩnh mạch chủ dưới ngay dưới cơ hoành.",
   "Cephalic vein": "Tĩnh mạch đầu là tĩnh mạch nông phía ngoài chi trên, bắt đầu từ mu tay, đi trong rãnh delta – ngực và đổ vào tĩnh mạch nách.",
@@ -395,6 +397,7 @@ const VI = {
   "Maxillary nerve": "Thần kinh hàm trên (V2) là nhánh cảm giác của thần kinh sinh ba, ra khỏi sọ qua lỗ tròn. Thần kinh nhận cảm giác vùng giữa mặt, răng hàm trên, khẩu cái, ổ mũi và xoang hàm.",
   "Mandibular nerve": "Thần kinh hàm dưới (V3) là nhánh lớn nhất của thần kinh sinh ba, ra khỏi sọ qua lỗ bầu dục. Thần kinh vận động các cơ nhai và nhận cảm giác vùng hàm dưới, răng dưới, hai phần ba trước lưỡi (cảm giác chung).",
   "Recurrent laryngeal nerve": "Thần kinh thanh quản quặt ngược là nhánh của thần kinh lang thang; bên phải vòng dưới động mạch dưới đòn, bên trái vòng dưới cung động mạch chủ. Thần kinh vận động các cơ nội tại thanh quản, trừ cơ nhẫn – giáp; tổn thương gây khàn tiếng.",
+  "Anterior interosseous nerve": "Thần kinh gian cốt trước là nhánh của thần kinh giữa ở cẳng tay, chi phối cơ gấp ngón tay cái dài, phần ngoài cơ gấp các ngón sâu và cơ sấp vuông. Thần kinh đi kèm động mạch gian cốt trước dọc mặt trước màng gian cốt cẳng tay và tận cùng ở cơ sấp vuông cùng khớp cổ tay.",
   // ---------- brain ----------
   "Caudate nucleus": "Nhân đuôi là nhân nền hình chữ C ôm theo não thất bên, gồm đầu, thân và đuôi. Cùng nhân bèo sẫm tạo thành thể vân, tham gia điều hòa vận động và học tập.",
   "Putamen": "Nhân bèo sẫm là phần ngoài của nhân bèo, thuộc các nhân nền. Cùng nhân đuôi, nhân này nhận sợi từ vỏ não và dopamine từ chất đen, tham gia điều hòa vận động.",
@@ -407,6 +410,7 @@ const VI = {
   "Fourth ventricle": "Não thất tư nằm giữa cầu não, hành não ở trước và tiểu não ở sau. Dịch não tủy từ đây ra khoang dưới nhện qua một lỗ giữa và hai lỗ bên.",
   "Dura mater": "Màng cứng là lớp ngoài cùng, dày và bền nhất của ba lớp màng não. Các nếp của màng cứng tạo liềm đại não và lều tiểu não; giữa các lá có xoang tĩnh mạch dẫn máu từ não.",
   "Internal capsule": "Bao trong là dải chất trắng giữa đồi thị, nhân đuôi ở trong và nhân bèo ở ngoài, gồm trụ trước, gối và trụ sau. Bao trong chứa bó vỏ – tủy; tổn thương nhỏ cũng có thể gây liệt nửa người đối bên.",
+  "Ganglion": "Hạch thần kinh là tập hợp thân các nơron thuộc hệ thần kinh ngoại biên, nằm dọc theo dây thần kinh hoặc ngay cạnh các cơ quan. Trong hệ thần kinh tự chủ có các hạch giao cảm (như hai chuỗi hạch cạnh cột sống và hạch tạng ở khoang bụng) và các hạch đối giao cảm. Hạch sinh ba và hạch rễ lưng là các hạch cảm giác, chứa thân của nơron cảm giác.",
 };
 
 /** English texts for the few articles whose introduction is about animals in general. */

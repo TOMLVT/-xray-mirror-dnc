@@ -147,6 +147,8 @@ export class Atlas {
   readonly catCount: Record<string, number> = {};
   glossary: Record<string, GlossaryEntry> | null = null;
   private readonly lower: string[];
+  /** Side label to append in parentheses: only when a side-less name actually comes in a left/right pair. */
+  private readonly sideTag: (string | undefined)[];
   /** Vietnamese names built from the English ones (see vi.ts), and whether each is a full translation. */
   readonly viNames: string[];
   readonly viComplete: boolean[];
@@ -162,7 +164,23 @@ export class Atlas {
     // The source files some meshes under an ontology class ("body of organ") or in the wrong layer.
     useSpecificNames(this.elements, this.concepts);
     useRightLayers(this.elements, this.concepts, this.categories);
-    this.lower = this.concepts.map((c) => (c.side ? `${c.name} (${c.side})` : c.name).toLowerCase());
+    // Only show a parenthetical side when the same side-less name actually exists on both sides;
+    // unpaired organs (stomach, spleen, pulmonary valve, liver segments...) must not get "(left)" / "(right)".
+    const sidesByName = new Map<string, Set<string>>();
+    for (const c of this.concepts) {
+      if (c.side !== "left" && c.side !== "right") continue;
+      const key = c.name.toLowerCase();
+      if (/\b(left|right)\b/.test(key)) continue;
+      let set = sidesByName.get(key);
+      if (!set) sidesByName.set(key, (set = new Set()));
+      set.add(c.side);
+    }
+    this.sideTag = this.concepts.map((c) => {
+      if (c.side !== "left" && c.side !== "right") return undefined;
+      const key = c.name.toLowerCase();
+      return !/\b(left|right)\b/.test(key) && (sidesByName.get(key)?.size ?? 0) > 1 ? c.side : undefined;
+    });
+    this.lower = this.concepts.map((c, ci) => (this.sideTag[ci] ? `${c.name} (${this.sideTag[ci]})` : c.name).toLowerCase());
     for (const e of this.elements) this.catCount[e.t] = (this.catCount[e.t] ?? 0) + 1;
     const vi = this.concepts.map((c, ci) => viName(c.name, c.el.length ? this.categoryOf(ci) : undefined));
     this.viNames = vi.map((v) => v.text);
@@ -189,14 +207,15 @@ export class Atlas {
 
   displayName(ci: number): string {
     const c = this.concepts[ci];
-    const n = c.side ? `${c.name} (${c.side})` : c.name;
+    const side = this.sideTag[ci];
+    const n = side ? `${c.name} (${side})` : c.name;
     return n.charAt(0).toUpperCase() + n.slice(1);
   }
 
-  /** Built Vietnamese name with the concept's side, or "" when some words have no translation. */
+  /** Built Vietnamese name with the concept's side (when paired), or "" when some words have no translation. */
   viDisplayName(ci: number): string {
     if (!this.viComplete[ci]) return "";
-    const side = { left: "trái", right: "phải" }[this.concepts[ci].side ?? ""];
+    const side = { left: "trái", right: "phải" }[this.sideTag[ci] ?? ""];
     const n = this.viNames[ci];
     return side && !n.endsWith(` ${side}`) ? `${n} (${side})` : n;
   }

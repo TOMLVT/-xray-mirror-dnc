@@ -311,7 +311,7 @@
   top: 0;
   box-sizing: border-box;
   border: 1px solid var(--frame-line);
-  border-radius: 1px; /* its ground is a plain rectangle of the picture (see drawBeside) */
+  border-radius: 12px;
   box-shadow: 0 8px 28px -16px rgb(15 23 42 / 0.22);
   pointer-events: none;
 }
@@ -671,8 +671,122 @@
 .split-popup-stage.film .sp-tool-btn:hover { background: rgb(255 255 255 / 0.09); color: inherit; }
 .split-popup-stage.film .sp-tool-btn.on,
 .split-popup-stage.film .sp-tool-btn.on:hover { background: rgb(10 132 255 / 0.26); color: #7cbcff; }
-.split-popup-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+.split-popup-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: grab;
+  touch-action: none;
+  transition: opacity 0.28s ease, transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
 .split-popup-canvas:active { cursor: grabbing; }
+.split-popup-stage.is-apart .split-popup-canvas {
+  opacity: 0;
+  transform: scale(0.92);
+  pointer-events: none;
+}
+
+/* Exploded layer cards inside the 3D detail popup */
+.sp-split-stage {
+  position: absolute;
+  inset: 0;
+  padding: 18px 18px 66px;
+  overflow: auto;
+  display: grid;
+  place-items: center;
+}
+.sp-split-stage[hidden] { display: none; }
+.sp-split-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+.sp-split-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 10px;
+  border-radius: 18px;
+  border: 1.5px solid rgb(15 23 42 / 0.08);
+  background: rgb(255 255 255 / 0.88);
+  box-shadow: 0 8px 22px -10px rgb(15 23 42 / 0.14);
+  cursor: pointer;
+  will-change: transform, opacity;
+  transition:
+    transform 0.48s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--i, 0) * 32ms),
+    opacity 0.34s ease calc(var(--i, 0) * 28ms),
+    border-color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+.sp-split-stage.entering .sp-split-card {
+  transition: none;
+  opacity: 0;
+  transform: translate(var(--dx, 0px), var(--dy, 0px)) scale(0.45);
+}
+.sp-split-stage.leaving .sp-split-card {
+  transition: transform 0.22s cubic-bezier(0.4, 0, 1, 1), opacity 0.18s ease;
+  opacity: 0;
+  transform: translate(var(--dx, 0px), var(--dy, 0px)) scale(0.5);
+}
+.sp-split-stage.shown .sp-split-card {
+  opacity: 1;
+  transform: translate(0, 0) scale(1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .split-popup-canvas, .sp-split-card { transition: none !important; }
+}
+[data-theme="dark"] .sp-split-card,
+.split-popup-stage.film .sp-split-card {
+  background: rgb(22 30 44 / 0.78);
+  border-color: rgb(255 255 255 / 0.14);
+  box-shadow: 0 10px 26px -10px rgb(0 0 0 / 0.45);
+}
+.sp-split-stage.shown .sp-split-card:hover {
+  border-color: color-mix(in srgb, var(--film) 50%, transparent);
+  transform: translateY(-2px);
+  transition-delay: 0ms;
+}
+.sp-split-card.on {
+  border-color: var(--film);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--film) 18%, transparent), 0 10px 24px -10px rgb(0 122 255 / 0.22);
+}
+.sp-split-thumb {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  display: block;
+  object-fit: contain;
+}
+.sp-split-inspect {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 1px solid rgb(15 23 42 / 0.1);
+  background: rgb(255 255 255 / 0.88);
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+  opacity: 0.75;
+  transition: opacity 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+[data-theme="dark"] .sp-split-inspect,
+.split-popup-stage.film .sp-split-inspect {
+  background: rgb(30 40 56 / 0.85);
+  border-color: rgb(255 255 255 / 0.16);
+  color: #cbd5e1;
+}
+.sp-split-inspect svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.sp-split-card:hover .sp-split-inspect,
+.sp-split-card.on .sp-split-inspect,
+.sp-split-inspect:hover { opacity: 1; color: var(--film); border-color: var(--film); transform: scale(1.06); }
 
 .split-popup-views {
   position: absolute;
@@ -722,6 +836,7 @@
 
 .split-popup-tools {
   position: absolute;
+  z-index: 6;
   bottom: 14px;
   left: 50%;
   transform: translateX(-50%);

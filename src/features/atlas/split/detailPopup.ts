@@ -3,12 +3,12 @@ import * as THREE from "three";
 import type { Locale } from "@/types/common.types";
 import { at, type AtlasKey } from "../i18n";
 import { elementColor, type Atlas, type Rgb } from "../data/model";
-import type { Part } from "../data/parts";
+import { partsIn, type Part } from "../data/parts";
 import type { AtlasGeometry } from "../viewer/renderer";
 import type { FlowLink } from "./flows";
 import type { LinkKind } from "./links";
 import { PartTree } from "./partTree";
-import type { Plan, PlanLayer } from "./plan";
+import { planFor, type Plan, type PlanLayer } from "./plan";
 
 /** What a panel can do with the picture beside it. */
 export interface InfoActions {
@@ -115,6 +115,8 @@ const ICON = {
   zoomOut: '<path d="M5 12h14"/>',
   reset: '<path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/>',
   expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  apart: '<path d="M9.5 9.5L4 4M4 8.5V4h4.5M14.5 14.5L20 20M20 15.5V20h-4.5M14.5 9.5L20 4M15.5 4H20v4.5M9.5 14.5L4 20M8.5 20H4v-4.5"/>',
+  inspect: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.1"/>',
   body: '<circle cx="12" cy="6.6" r="1.6"/><path d="M9 10h6l-.8 4.2h-1l-.4 4h-1.6l-.4-4h-1z"/><path d="M3.5 7.5v-4h4M20.5 7.5v-4h-4M3.5 16.5v4h4M20.5 16.5v4h-4"/>',
   parts: '<rect x="3" y="3" width="7" height="5" rx="1.4"/><rect x="14" y="9.5" width="7" height="5" rx="1.4"/><rect x="14" y="16.5" width="7" height="5" rx="1.4"/><path d="M6.5 8v9.5a1.5 1.5 0 0 0 1.5 1.5h6M6.5 12H14"/>',
@@ -260,6 +262,11 @@ export class SplitDetailPopup {
   private autoRotate = false;
   private lookMode: LookMode = "basic";
   private inBody = false;
+  private apart = false;
+  private apartIndex = -1;
+  private apartTimer = 0;
+  private splitStageEl: HTMLElement | null = null;
+  private splitRenderThumbs: (() => void) | null = null;
   private bodyGroup: THREE.Group | null = null;
   private bodyMeshes: BodyMeshEntry[] = [];
   private ensureBody: (() => void) | null = null;
@@ -377,6 +384,12 @@ export class SplitDetailPopup {
     this.raf = 0;
     this.resizeObs?.disconnect();
     this.resizeObs = null;
+    clearTimeout(this.apartTimer);
+    this.apartTimer = 0;
+    this.splitStageEl = null;
+    this.splitRenderThumbs = null;
+    this.apart = false;
+    this.apartIndex = -1;
     for (const item of this.entries) {
       item.mesh.geometry.dispose();
       item.solidMat.dispose();
@@ -516,6 +529,7 @@ export class SplitDetailPopup {
         this.lookMode = mode;
         syncLooks();
         this.updateMaterials();
+        if (this.apart) this.splitRenderThumbs?.();
       });
       lookBtns.push([mode, b]);
       lookSeg.append(b);
@@ -541,7 +555,72 @@ export class SplitDetailPopup {
       this.lookAt(null);
     });
     toolsBar.append(btnAuto, mkSep(), lookSeg, mkSep(), btnZoomOut, btnZoomIn, btnReset);
+    const whole: Part = { ci: own, cat: "cat" in layer.label ? layer.label.cat : null, els: layer.els };
+    const subPlan = this.subPlanFor(atlas, whole, plan);
+    let btnApart: HTMLButtonElement | null = null;
+    const setApart = (on: boolean): void => {
+      if (!subPlan || this.apart === on) return;
+      this.apart = on;
+      clearTimeout(this.apartTimer);
+      btnApart?.classList.toggle("on", on);
+      btnApart?.setAttribute("aria-pressed", String(on));
+      if (btnApart) {
+        const lbl = this.tr(on ? "split.join" : "split.open");
+        btnApart.title = lbl;
+        btnApart.setAttribute("aria-label", lbl);
+      }
+      if (on) {
+        if (this.inBody) {
+          this.inBody = false;
+          btnBody.classList.remove("on");
+          btnBody.setAttribute("aria-pressed", "false");
+          if (this.bodyGroup) this.bodyGroup.visible = false;
+        }
+        if (!this.splitStageEl) this.buildSplitStage(stageWrap, subPlan, atlas);
+        const wrap = this.splitStageEl!;
+        wrap.hidden = false;
+        wrap.classList.remove("leaving", "shown");
+        wrap.classList.add("entering");
+        stageWrap.classList.add("is-apart");
+        viewsBar.hidden = true;
+        hint.hidden = true;
+        this.splitRenderThumbs?.();
+        // Position each card's origin at the stage centre, then animate outward smoothly.
+        const sbox = wrap.getBoundingClientRect();
+        const cx = sbox.left + sbox.width / 2;
+        const cy = sbox.top + sbox.height / 2;
+        wrap.querySelectorAll<HTMLElement>(".sp-split-card").forEach((c, i) => {
+          const r = c.getBoundingClientRect();
+          c.style.setProperty("--dx", `${(cx - (r.left + r.width / 2)).toFixed(1)}px`);
+          c.style.setProperty("--dy", `${(cy - (r.top + r.height / 2)).toFixed(1)}px`);
+          c.style.setProperty("--i", String(i));
+        });
+        void wrap.offsetWidth;
+        wrap.classList.remove("entering");
+        wrap.classList.add("shown");
+      } else {
+        const wrap = this.splitStageEl;
+        stageWrap.classList.remove("is-apart");
+        viewsBar.hidden = false;
+        hint.hidden = false;
+        this.apartIndex = -1;
+        this.lit = this.chosen && !this.chosen.whole ? new Set(this.chosen.part.els) : null;
+        this.updateMaterials();
+        if (wrap) {
+          wrap.classList.remove("shown", "entering");
+          wrap.classList.add("leaving");
+          this.apartTimer = window.setTimeout(() => {
+            if (!this.apart && this.splitStageEl === wrap) {
+              wrap.hidden = true;
+              wrap.classList.remove("leaving");
+            }
+          }, 230);
+        }
+      }
+    };
+
     const btnBody = mkBtn("sp-tool-btn", ICON.body, this.tr("body.see"), () => {
+      if (this.apart) setApart(false);
       this.inBody = !this.inBody;
       btnBody.classList.toggle("on", this.inBody);
       btnBody.setAttribute("aria-pressed", String(this.inBody));
@@ -561,6 +640,11 @@ export class SplitDetailPopup {
     btnBody.classList.toggle("on", this.inBody);
     btnBody.setAttribute("aria-pressed", String(this.inBody));
     toolsBar.append(mkSep(), btnBody);
+    if (subPlan) {
+      btnApart = mkBtn("sp-tool-btn", ICON.apart, this.tr("split.open"), () => setApart(!this.apart));
+      btnApart.setAttribute("aria-pressed", "false");
+      toolsBar.append(btnApart);
+    }
     const { onOpenFull } = this.cb;
     if (onOpenFull) {
       const btnFull = mkBtn("sp-tool-btn", ICON.expand, this.tr("split.popupFullView"), () => {
@@ -574,7 +658,6 @@ export class SplitDetailPopup {
 
     // Right: two tabs, what there is to know about the part chosen and where it lies
     const info = createEl("div", "split-popup-info");
-    const whole: Part = { ci: own, cat: "cat" in layer.label ? layer.label.cat : null, els: layer.els };
     const nameOfPart = (p: Part): string => (p.ci >= 0 ? this.cb.nameOf(p.ci) : p === whole ? layerName : this.cb.panels.catName(p.cat ?? ""));
     const tree = new PartTree(
       atlas,
@@ -1035,5 +1118,150 @@ export class SplitDetailPopup {
         item.mesh.material = item.solidMat;
       }
     }
+  }
+
+  /** Build a split plan for the currently shown structure or layer (supporting recursive splitting). */
+  private subPlanFor(atlas: Atlas, whole: Part, current: Plan): Plan | null {
+    if (whole.els.length < 2) return null;
+    if (whole.ci >= 0) {
+      const recipePlan = planFor(atlas, whole.ci);
+      if (recipePlan && recipePlan.layers.length >= 2 && (current.layers.length <= 1 || current.ci !== whole.ci)) {
+        return recipePlan;
+      }
+    }
+    const kids = partsIn(atlas, whole);
+    if (kids.length < 2) return null;
+    const layers: PlanLayer[] = kids.map((p, i) => ({
+      id: p.ci >= 0 ? `c_${p.ci}` : `g_${p.cat ?? i}`,
+      label: p.ci >= 0 ? { concept: p.ci } : { cat: p.cat ?? "" },
+      note: null,
+      els: p.els,
+      color: elementColor(atlas, p.els[0]),
+    }));
+    return {
+      ci: whole.ci,
+      order: "depth",
+      layers,
+      links: [],
+      sources: [],
+      strays: [],
+      colors: new Map(current.colors),
+    };
+  }
+
+  private buildSplitStage(stageWrap: HTMLElement, subPlan: Plan, atlas: Atlas): void {
+    const wrap = createEl("div", "sp-split-stage");
+    wrap.hidden = true;
+    const grid = createEl("div", "sp-split-grid");
+    const cols = subPlan.layers.length <= 4 ? 2 : 3;
+    grid.style.setProperty("--cols", String(cols));
+
+    const cards: HTMLElement[] = [];
+    const thumbs: HTMLCanvasElement[] = [];
+    const flowLinks: FlowLink[] = subPlan.links.map((l, i) => ({ ...l, id: `sp_${i}` }));
+
+    const syncSelectedCard = (): void => {
+      cards.forEach((c, i) => c.classList.toggle("on", this.apartIndex === i));
+    };
+
+    subPlan.layers.forEach((layer, idx) => {
+      const card = createEl("div", "sp-split-card");
+      const layerTitle = this.cb.nameOfLayer(layer);
+      card.title = layerTitle;
+      card.setAttribute("aria-label", layerTitle);
+      const thumb = createEl("canvas", "sp-split-thumb");
+      thumb.width = 320;
+      thumb.height = 240;
+      thumbs.push(thumb);
+
+      const inspectBtn = createEl("button", "sp-split-inspect");
+      inspectBtn.type = "button";
+      inspectBtn.innerHTML = svg(ICON.inspect);
+      const inspectLabel = this.tr("clone.inspect");
+      inspectBtn.title = inspectLabel;
+      inspectBtn.setAttribute("aria-label", inspectLabel);
+      inspectBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (!this.currentGeom) return;
+        this.open(subPlan, idx, atlas, this.currentGeom, flowLinks);
+      });
+
+      card.append(thumb, inspectBtn);
+      card.addEventListener("click", () => {
+        this.apartIndex = this.apartIndex === idx ? -1 : idx;
+        syncSelectedCard();
+      });
+      card.addEventListener("dblclick", () => {
+        if (!this.currentGeom) return;
+        this.open(subPlan, idx, atlas, this.currentGeom, flowLinks);
+      });
+      cards.push(card);
+      grid.append(card);
+    });
+
+    wrap.append(grid);
+    stageWrap.insertBefore(wrap, stageWrap.querySelector(".split-popup-tools"));
+    this.splitStageEl = wrap;
+
+    this.splitRenderThumbs = () => {
+      if (!this.renderer || !this.scene || !this.camera || !this.entries.length) return;
+      const renderer = this.renderer;
+      const scene = this.scene;
+      const camera = this.camera;
+      const prevW = stageWrap.clientWidth || 400;
+      const prevH = stageWrap.clientHeight || 400;
+      const prevBodyVis = this.bodyGroup?.visible ?? false;
+      if (this.bodyGroup) this.bodyGroup.visible = false;
+
+      const W = 320;
+      const H = 240;
+      renderer.setSize(W, H, false);
+      camera.aspect = W / H;
+      camera.updateProjectionMatrix();
+
+      const savedVis = this.entries.map((e) => e.mesh.visible);
+      const savedColors = this.entries.map((e) => e.baseColor.clone());
+      const prevLit = this.lit;
+      this.lit = null;
+
+      subPlan.layers.forEach((layer, idx) => {
+        const elSet = new Set(layer.els);
+        for (const item of this.entries) {
+          const on = elSet.has(item.elIndex);
+          item.mesh.visible = on;
+          if (on) {
+            const c = subPlan.colors.get(item.elIndex);
+            if (c) item.baseColor.setRGB(c[0], c[1], c[2]);
+          }
+        }
+        this.updateMaterials();
+        const p = this.placeOf?.(layer.els);
+        const at = p?.at ?? new THREE.Vector3(0, 0, 0);
+        const d = Math.max(0.75, 2.35 * (p?.size ?? 1));
+        const yaw = 0.25;
+        const pitch = 0.12;
+        const cp = Math.cos(pitch);
+        camera.position.set(d * cp * Math.sin(yaw), d * Math.sin(pitch), d * cp * Math.cos(yaw)).add(at);
+        camera.lookAt(at);
+        renderer.render(scene, camera);
+
+        const ctx = thumbs[idx].getContext("2d");
+        if (ctx) {
+          ctx.clearRect(0, 0, W, H);
+          ctx.drawImage(renderer.domElement, 0, 0, W, H);
+        }
+      });
+
+      this.entries.forEach((item, i) => {
+        item.mesh.visible = savedVis[i];
+        item.baseColor.copy(savedColors[i]);
+      });
+      this.lit = prevLit;
+      this.updateMaterials();
+      if (this.bodyGroup) this.bodyGroup.visible = prevBodyVis;
+      renderer.setSize(Math.max(1, prevW), Math.max(1, prevH), false);
+      camera.aspect = Math.max(1, prevW) / Math.max(1, prevH);
+      camera.updateProjectionMatrix();
+    };
   }
 }

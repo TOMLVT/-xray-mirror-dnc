@@ -912,8 +912,31 @@ export class AtlasRenderer {
       gl.clearColor(r, g, b, 1);
       gl.enable(gl.SCISSOR_TEST);
       for (const p of this.panels) {
-        gl.scissor(Math.round(p.x * k), Math.round(this.canvas.height - (p.y + p.h) * k), Math.max(0, Math.round(p.w * k)), Math.max(0, Math.round(p.h * k)));
-        gl.clear(gl.COLOR_BUFFER_BIT);
+        const x = Math.round(p.x * k);
+        const y = Math.round(this.canvas.height - (p.y + p.h) * k);
+        const w = Math.max(0, Math.round(p.w * k));
+        const h = Math.max(0, Math.round(p.h * k));
+        if (!w || !h) continue;
+        const rad = Math.min(Math.round(12 * k), Math.floor(w / 2), Math.floor(h / 2));
+        if (rad <= 1) {
+          gl.scissor(x, y, w, h);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+          continue;
+        }
+        if (h > rad * 2) {
+          gl.scissor(x, y + rad, w, h - rad * 2);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+        }
+        for (let i = 0; i < rad; i++) {
+          const dy = rad - (i + 0.5);
+          const dx = Math.round(rad - Math.sqrt(Math.max(0, rad * rad - dy * dy)));
+          const sw = w - dx * 2;
+          if (sw <= 0) continue;
+          gl.scissor(x + dx, y + i, sw, 1);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+          gl.scissor(x + dx, y + h - 1 - i, sw, 1);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+        }
       }
       gl.disable(gl.SCISSOR_TEST);
     }

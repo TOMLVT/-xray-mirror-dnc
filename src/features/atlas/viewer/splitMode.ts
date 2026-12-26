@@ -3,10 +3,12 @@
 import { logAtlasAction } from "../app/actionLog";
 import { $ } from "../app/dom";
 import { state, tr } from "../app/state";
+import { board } from "../board/board";
 import { Atlas } from "../data/model";
 import type { SessionCamera } from "../data/session";
 import { type Plan, planFor } from "../split/plan";
 import { updateActions } from "../ui/inspector";
+import { splitActiveOnStage } from "./frames";
 import { isolate } from "./isolation";
 import { planeKind, setPlane } from "./sections";
 import { focusSelection, select } from "./selection";
@@ -77,8 +79,13 @@ export function splitBack(): boolean {
 
 /** The card's button, the bar's button and the L key. */
 export function toggleSplit(): void {
-  if (state.split.open) closeSplit();
-  else if (state.mode === "explore") openSplit(cardSubject());
+  if (state.split.open) {
+    closeSplit();
+    return;
+  }
+  if (state.mode !== "explore") return;
+  if (state.file && !board.on && !board.inBody && splitActiveOnStage()) return;
+  openSplit(cardSubject());
 }
 
 /** What the card describes: the structure on screen in layers, or else the one selected. */

@@ -6,7 +6,8 @@ import { state } from "../app/state";
 import { showInspector, updateActions } from "../ui/inspector";
 import { applyVisibility, ensureVisible } from "../ui/layers";
 import { markTree, revealInTree } from "../ui/tree";
-import { clearCloneSelection } from "./clones";
+import { clearCloneSelection, cloneEls, selectedClones } from "./clones";
+import { frameById, picked } from "./stagePage";
 import { endIsolation, restoreIsolation } from "./isolation";
 
 export function select(ci: number, { focus = false, reveal = true }: { focus?: boolean; reveal?: boolean } = {}): void {
@@ -43,13 +44,25 @@ export function select(ci: number, { focus = false, reveal = true }: { focus?: b
 let unmarked = false;
 
 /**
- * Mark the selected structure in blue, so it stands out among the others. On its own (isolated, or laid out in layers)
- * there is nothing to tell it from, and it shows its own colours; a part picked from it is marked again.
+ * Mark the selected structure (or selected stage card / split frame) in blue, so it stands out among the others.
+ * On its own (isolated, or laid out in layers) there is nothing to tell it from, and it shows its own colours;
+ * a part picked from it is marked again.
  */
-export function paintMark(): void {
+export function paintMark(force = false): void {
+  if (force) unmarked = false;
   const alone = (state.isolated >= 0 && state.selection === state.isolated) || (state.split.open && state.split.plan!.ci === state.selection);
   state.renderer.selected.fill(0);
-  if (state.mode === "explore" && state.selection >= 0 && !unmarked && !alone) for (const e of state.atlas!.concepts[state.selection].el) state.renderer.selected[e] = 1;
+  if (state.mode === "explore" && !unmarked) {
+    const clones = selectedClones();
+    const splitFrame = picked.frame ? frameById(picked.frame)?.split : undefined;
+    if (clones.length) {
+      for (const c of clones) for (const e of cloneEls(c)) state.renderer.selected[e] = 1;
+    } else if (splitFrame) {
+      for (const e of cloneEls(splitFrame.clone)) state.renderer.selected[e] = 1;
+    } else if (state.selection >= 0 && !alone) {
+      for (const e of state.atlas!.concepts[state.selection].el) state.renderer.selected[e] = 1;
+    }
+  }
   state.renderer.requestRender();
 }
 

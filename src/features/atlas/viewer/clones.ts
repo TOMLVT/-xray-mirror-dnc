@@ -18,13 +18,15 @@ import { LINK_COLOR } from "../split/links";
 import type { Plan } from "../split/plan";
 import { setCommentsOpen } from "../ui/comments";
 import { showInspector } from "../ui/inspector";
+import { applyVisibility, ensureVisible } from "../ui/layers";
 import { nameOf } from "../ui/names";
 import { detailPanels } from "../ui/structureInfo";
 import { toast, toastDone } from "../ui/toast";
+import { markTree } from "../ui/tree";
 import { dropInFrame, forgetCopied, framePanels, syncFrames } from "./frames";
 import { stageFlowDropTarget, syncStageFlows } from "./stageFlows";
 import { cameraBasis, type ExtraItem } from "./renderer";
-import { select } from "./selection";
+import { paintMark, select } from "./selection";
 import { planOf } from "./splitMode";
 import { buildCloneTransform, cloneWorldBox, facedModel, FRONT, MAX_CLONE_SCALE, MAX_CLONES, MIN_CLONE_SCALE, onPlane, type StageClone } from "./cloneModel";
 import { facing, frameById, holdStage, picked, setStage, stageClones, toPage, toWorld, wayOnPage } from "./stagePage";
@@ -275,11 +277,18 @@ export function selectClone(id: string | null, add = false): void {
     if (ci >= 0) {
       state.selection = ci;
       state.focused = false;
-      state.renderer.selected.fill(0); // highlight the clone, not the original in the body
+      const els = selectedClones().flatMap((item) => cloneEls(item));
+      if (els.some((e) => !state.renderer.visible[e])) {
+        ensureVisible(els);
+        applyVisibility();
+      }
+      paintMark(true);
+      markTree();
       showInspector();
+      return;
     }
   }
-  state.renderer.requestRender();
+  paintMark();
 }
 
 export function selectClones(ids: Iterable<string>): void {

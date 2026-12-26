@@ -5,7 +5,11 @@ import { $, cssColor, el } from "../app/dom";
 import { settleScroll } from "../app/sessionStore";
 import { catName, fmt, state, tr } from "../app/state";
 import type { AtlasKey } from "../i18n";
+import { board } from "../board/board";
 import { ICONS as SPLIT_ICONS } from "../split/view";
+import { cloneEls, cloneName, selectedClone } from "../viewer/clones";
+import { splitParts, stageSplitParts } from "../viewer/frames";
+import { frameById, picked } from "../viewer/stagePage";
 import { select } from "../viewer/selection";
 import { cardSubject, planOf, renderSplitCard, updateSplitHint } from "../viewer/splitMode";
 import { aboutNodes, readAbout } from "./about";
@@ -35,8 +39,24 @@ export function updateActions(): void {
   const iso = state.isolateSnap !== null;
   set("#actIsolate", iso, iso ? ICON.showAll : ICON.isolate, iso ? "insp.showAll" : "insp.isolate", iso ? "insp.showAllTitle" : "insp.isolateTitle");
   const apart = state.split.open;
-  set("#actSplit", apart, apart ? SPLIT_ICONS.join : SPLIT_ICONS.split, apart ? "split.join" : "split.open", apart ? "split.joinTitle" : "split.openTitle");
-  $("#actSplit").hidden = !planOf(cardSubject()); // some structures have no layers to show
+  const onModelFile = Boolean(state.file) && !board.on && !board.inBody && !apart;
+  const activeSplitFrame = onModelFile ? frameById(picked.frame)?.split : undefined;
+  const activeClone = onModelFile ? selectedClone() : null;
+  const splitOn = apart || Boolean(activeSplitFrame);
+  set(
+    "#actSplit",
+    splitOn,
+    splitOn ? SPLIT_ICONS.join : SPLIT_ICONS.split,
+    apart ? "split.join" : activeSplitFrame ? "board.collapse" : "split.open",
+    splitOn ? "split.joinTitle" : "split.openTitle",
+  );
+  const subj = cardSubject();
+  const canSplit =
+    Boolean(activeSplitFrame) ||
+    (activeClone
+      ? stageSplitParts(activeClone).length > 1
+      : Boolean(planOf(subj)) || (onModelFile && state.atlas !== null && subj >= 0 && splitParts(state.atlas.concepts[subj].id).length > 1));
+  $("#actSplit").hidden = !canSplit; // some structures have no layers to show
 }
 
 export function showInspector(): void {
@@ -100,7 +120,8 @@ export function showInspector(): void {
     $("#mirrorRef").hidden = false;
     $("#mirrorRefText").textContent = `${mirror.name[state.locale]}: ${mirror.desc[state.locale]}`;
   }
-  $("#pin span").textContent = name;
+  const activeClone = selectedClone();
+  $("#pin span").textContent = activeClone && (activeClone.splitLayer || activeClone.label) ? cloneName(activeClone) : name;
   resetAi();
   void loadWiki(ci).then(settleScroll);
   positionPin();
@@ -126,7 +147,9 @@ export function positionPin(): void {
     pin.hidden = true;
     return;
   }
-  const els = state.atlas.concepts[state.selection].el.filter((e) => state.renderer.visible[e]);
+  const activeClone = selectedClone();
+  const rawEls = activeClone?.meshes?.length ? cloneEls(activeClone) : state.atlas.concepts[state.selection].el;
+  const els = rawEls.filter((e) => state.renderer.visible[e]);
   const b = els.length ? state.atlas.bbox(els) : null;
   // With the layers laid out, only a part picked among them is pinned; the layers carry their own names.
   if (state.split.open && (state.split.active >= 0 || state.split.plan!.ci === state.selection)) {

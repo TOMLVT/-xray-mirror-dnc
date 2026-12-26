@@ -30,7 +30,7 @@ import {
 } from "../viewer/clones";
 import {
   anyPicked, canPasteSet, collapseStageSplitFrame, copySet, duplicateSet, focusFrame, focusPicked, groupPicked, pasteSet, removeFrame, removePicked, renameFrame, selectFrame, splitCard,
-  stageSplitFrameOf, stageSplitParts, takeOut, tidyFrame, ungroupFrame, ungroupPicked,
+  splitParts, stageSplitFrameOf, stageSplitParts, takeOut, tidyFrame, ungroupFrame, ungroupPicked,
 } from "../viewer/frames";
 import { editStageFlowLabel, selectedStageFlowId } from "../viewer/stageFlows";
 import { frameById, membersOf, picked } from "../viewer/stagePage";
@@ -275,7 +275,11 @@ export function stageMenu(
   openMenu(at, [
     { label: tr("zoom.selection"), keys: "Shift+2", run: focusSelection },
     { label: tr(state.isolateSnap ? "insp.showAll" : "insp.isolate"), keys: "I", run: isolateSelection },
-    planOf(subject) !== null && { label: tr(state.split.open ? "split.join" : "split.open"), keys: "L", run: toggleSplit },
+    (planOf(subject) !== null || (Boolean(state.file) && splitParts(conceptId).length > 1)) && {
+      label: tr(state.split.open ? "split.join" : "split.open"),
+      keys: "L",
+      run: toggleSplit,
+    },
     { label: tr("insp.hide"), keys: "H", run: hideSelection },
     "-",
     { label: tr("clone.copy"), keys: "Ctrl+C", run: () => copyStructure(conceptId) },

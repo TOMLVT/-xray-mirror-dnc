@@ -16,14 +16,17 @@ import { freeName, newId } from "../practice/model";
 import { stageMenu } from "../practice/workspace";
 import { LINK_COLOR } from "../split/links";
 import { inlineEdit } from "../ui/inlineEdit";
+import { showInspector } from "../ui/inspector";
+import { applyVisibility, ensureVisible } from "../ui/layers";
 import { toast, toastDone } from "../ui/toast";
+import { markTree } from "../ui/tree";
 import {
   cardMetres, cardRect, clearCloneSelection, cloneEls, cloneName, clonePos, commitClones, ensureCardsLayer, focusClone, moveCloneBy, pagePos, removeClones, type ResizeDir, resizeFrame,
-  roomFor, selectClone, selectClones, selectedCloneId, selectedClones,
+  roomFor, selectClone, selectClones, selectedClone, selectedCloneId, selectedClones,
 } from "./clones";
 import { FRONT, frameRect, hugRect, MAX_CLONE_SCALE, MAX_CLONES, memberRect, MIN_CLONE_SCALE, onPlane, reframe, rotation, type StageClone, type StageFrame, tidyMembers, withNewIds } from "./cloneModel";
 import { cameraBasis } from "./renderer";
-import { clearSelection, unmark } from "./selection";
+import { clearSelection, paintMark, unmark, visibleBox } from "./selection";
 import { planOf } from "./splitMode";
 import { stageFlowDropTarget } from "./stageFlows";
 import { frameById, membersOf, picked, setStage, stageClones, stageFlows, stageFrames, toPage, toWorld, wayOnPage } from "./stagePage";
@@ -178,7 +181,26 @@ export const selectedFrame = (): StageFrame | undefined => frameById(picked.fram
 
 export function selectFrame(id: string): void {
   if (picked.frame === id) return;
-  // What is marked in the body is let go, as when a card is picked.
+  const f = frameById(id);
+  if (f?.split && state.atlas) {
+    clearCloneSelection();
+    picked.frame = id;
+    const ci = state.atlas.findById(f.split.clone.concept);
+    if (ci >= 0) {
+      state.selection = ci;
+      state.focused = false;
+      const els = cloneEls(f.split.clone);
+      if (els.some((e) => !state.renderer.visible[e])) {
+        ensureVisible(els);
+        applyVisibility();
+      }
+      paintMark(true);
+      markTree();
+      showInspector();
+      return;
+    }
+  }
+  // What is marked in the body is let go, as when a non-split frame is picked.
   if (state.isolateSnap) unmark();
   else if (state.selection >= 0) clearSelection();
   clearCloneSelection();
@@ -562,16 +584,36 @@ function rotatedExtents(rawBox: readonly number[], yaw: number, pitch: number, r
   return [Math.max(1e-4, maxX - minX), Math.max(1e-4, maxY - minY)];
 }
 
+/** Screen-space horizontal bounds of the 3D body so a new split frame can open cleanly beside it. */
+function bodyScreenSpan(): { l: number; r: number } {
+  const b = visibleBox();
+  const w = state.renderer.canvas.clientWidth;
+  if (!b) return { l: w * 0.35, r: w * 0.65 };
+  let minX = Infinity;
+  let maxX = -Infinity;
+  for (let i = 0; i < 8; i++) {
+    const p = state.renderer.project([b[i & 1 ? 3 : 0], b[i & 2 ? 4 : 1], b[i & 4 ? 5 : 2]]);
+    if (!p) continue;
+    minX = Math.min(minX, p[0]);
+    maxX = Math.max(maxX, p[0]);
+  }
+  if (minX > maxX) return { l: w * 0.35, r: w * 0.65 };
+  return { l: Math.max(0, minX), r: Math.min(w, maxX) };
+}
+
 /**
- * Take a detached 3D card apart professionally: each part becomes a uniform frosted-glass card
- * inside a clearly named split frame, with anatomical data flows and textbook colours from the
- * split plan, plus one-click collapse back to the original structure card.
+ * Shared implementation for splitting either an existing stage card or a body-selected structure
+ * into uniform frosted-glass cards inside a named split frame with anatomical data flows.
  */
-export function splitCard(c: StageClone): void {
+function buildStageSplitFrame(
+  c: StageClone,
+  opts: { replacingExisting: boolean; origWpx: number; origHpx: number; sideHint?: -1 | 1; framePosOverride?: (frameWpx: number, s: number) => [number, number, number] },
+): boolean {
   const a = state.atlas;
-  if (!a) return;
+  if (!a) return false;
   const parts = stageSplitParts(c);
-  if (parts.length < 2 || !roomFor(parts.length - 1)) return;
+  const netNeeded = opts.replacingExisting ? parts.length - 1 : parts.length;
+  if (parts.length < 2 || !roomFor(netNeeded)) return false;
 
   const ci = a.findById(c.concept);
   const plan = !c.meshes && ci >= 0 ? planOf(ci) : null;
@@ -583,10 +625,7 @@ export function splitCard(c: StageClone): void {
   const organLabel = cloneName(c);
   const pos = pagePos(c);
   const s = state.renderer.worldPerPixel(clonePos(c));
-  const r = cardRect(c.id);
-  const origWpx = r ? r.r - r.l : 180;
-  const origHpx = r ? r.b - r.t : 164;
-  const origSpan = Math.max(origWpx, origHpx);
+  const origSpan = Math.max(opts.origWpx, opts.origHpx);
   const k = Math.max(0.75, Math.min(1.2, origSpan / 220));
   const cardWpx = Math.round(172 * k);
   const cardHpx = Math.round(156 * k);
@@ -647,17 +686,19 @@ export function splitCard(c: StageClone): void {
   }
 
   const layout = layoutSplitDiagram(made.length, pendingFlows, cardWpx, cardHpx);
-  const frameWm = (layout.frame.r - layout.frame.l) * s;
-  const frameHm = (layout.frame.b - layout.frame.t) * s;
+  const frameWpx = layout.frame.r - layout.frame.l;
+  const frameHpx = layout.frame.b - layout.frame.t;
+  const frameWm = frameWpx * s;
+  const frameHm = frameHpx * s;
 
-  // Spread cleanly away from the 3D body on the side where the card stood.
-  const side = r ? ((r.l + r.r) / 2 < state.renderer.canvas.clientWidth / 2 ? -1 : 1) : 1;
-  const shiftX = (side * Math.max(0, frameWm - origWpx * s)) / 2;
+  const side = opts.sideHint ?? 1;
+  const shiftX = (side * Math.max(0, frameWm - opts.origWpx * s)) / 2;
+  const framePos = opts.framePosOverride ? opts.framePosOverride(frameWpx, s) : onPlane(pos, [shiftX, 0], FRONT);
   const frameName = freeName(tr("board.splitFrame", { name: organLabel }), stageFrames().map((x) => x.name));
   const f: StageFrame = {
     id: newId(),
     name: frameName,
-    pos: onPlane(pos, [shiftX, 0], FRONT),
+    pos: framePos,
     size: [frameWm, frameHm],
     split: {
       clone: origin,
@@ -671,7 +712,7 @@ export function splitCard(c: StageClone): void {
   });
 
   // Retarget any external flows from the original card onto the split frame, then append internal anatomical flows.
-  const existingFlows = retargetFlowsForSplit(stageFlows(), c.id, f.id);
+  const existingFlows = opts.replacingExisting ? retargetFlowsForSplit(stageFlows(), c.id, f.id) : stageFlows();
   const flowBudget = Math.max(0, MAX_FLOWS - existingFlows.length);
   const newFlows: FlowConnector[] = [];
   pendingFlows.slice(0, flowBudget).forEach((spec, idx) => {
@@ -690,8 +731,11 @@ export function splitCard(c: StageClone): void {
     );
   });
 
-  const leftFrames = stageFrames().filter((x) => x.id !== c.frame || membersOf(x.id).some((m) => m.id !== c.id));
-  setStage([...stageClones().filter((x) => x.id !== c.id), ...made], [...leftFrames, f], [...existingFlows, ...newFlows]);
+  const baseClones = opts.replacingExisting ? stageClones().filter((x) => x.id !== c.id) : stageClones();
+  const baseFrames = opts.replacingExisting
+    ? stageFrames().filter((x) => x.id !== c.frame || membersOf(x.id).some((m) => m.id !== c.id))
+    : stageFrames();
+  setStage([...baseClones, ...made], [...baseFrames, f], [...existingFlows, ...newFlows]);
   selectFrame(f.id);
   commitClones();
   showWhole(f);
@@ -700,6 +744,83 @@ export function splitCard(c: StageClone): void {
     ? tr("board.apartFlows", { name: organLabel, n: made.length, f: newFlows.length })
     : tr("board.apartFrame", { name: organLabel, n: made.length });
   toastDone(msg, { label: tr("board.collapse"), run: () => collapseStageSplitFrame(f.id) });
+  return true;
+}
+
+/**
+ * Take a detached 3D card apart professionally: each part becomes a uniform frosted-glass card
+ * inside a clearly named split frame, with anatomical data flows and textbook colours from the
+ * split plan, plus one-click collapse back to the original structure card.
+ */
+export function splitCard(c: StageClone): boolean {
+  const r = cardRect(c.id);
+  const origWpx = r ? r.r - r.l : 180;
+  const origHpx = r ? r.b - r.t : 164;
+  const sideHint: -1 | 1 = r && (r.l + r.r) / 2 < state.renderer.canvas.clientWidth / 2 ? -1 : 1;
+  return buildStageSplitFrame(c, { replacingExisting: true, origWpx, origHpx, sideHint });
+}
+
+/** Split a structure selected on the 3D body directly into a named split frame beside the body. */
+export function splitConceptIntoFrame(ci: number): boolean {
+  const a = state.atlas;
+  if (!a || ci < 0) return false;
+  const concept = a.concepts[ci].id;
+  const els = a.concepts[ci].el;
+  const rawBox = els.length ? a.bbox(els) : null;
+  if (!rawBox) return false;
+
+  const canvasRect = state.renderer.canvas.getBoundingClientRect();
+  const stageW = canvasRect.width;
+  const stageH = canvasRect.height;
+  const bodySpan = bodyScreenSpan();
+  const leftSpace = bodySpan.l;
+  const rightSpace = stageW - bodySpan.r;
+  const side: -1 | 1 = leftSpace >= rightSpace ? -1 : 1;
+
+  const organMid = [(rawBox[0] + rawBox[3]) / 2, (rawBox[1] + rawBox[4]) / 2, (rawBox[2] + rawBox[5]) / 2];
+  const organPt = state.renderer.project(organMid);
+  const anchorY = organPt ? Math.max(stageH * 0.24, Math.min(stageH * 0.72, organPt[1])) : stageH * 0.48;
+  const initX = side < 0 ? Math.max(96, bodySpan.l - 120) : Math.min(stageW - 96, bodySpan.r + 120);
+  const initWorld = state.renderer.screenToFocalWorld(canvasRect.left + initX, canvasRect.top + anchorY);
+  const s = state.renderer.worldPerPixel(initWorld);
+  const [pw, ph] = rotatedExtents(rawBox, 0, 0, 0);
+  const longPx = Math.max(pw, ph) / Math.max(1e-6, s);
+  const scale = Math.max(MIN_CLONE_SCALE, Math.min(MAX_CLONE_SCALE, Math.round((Math.max(110, Math.min(180, longPx)) / Math.max(1, longPx)) * 1000) / 1000));
+
+  const virtualClone: StageClone = {
+    id: newId(),
+    concept,
+    pos: toPage(initWorld),
+    yaw: 0,
+    pitch: 0,
+    scale,
+  };
+
+  return buildStageSplitFrame(virtualClone, {
+    replacingExisting: false,
+    origWpx: 180,
+    origHpx: 164,
+    sideHint: side,
+    framePosOverride: (frameWpx) => {
+      const margin = 36;
+      const cx = side < 0 ? bodySpan.l - margin - frameWpx / 2 : bodySpan.r + margin + frameWpx / 2;
+      return toPage(state.renderer.screenToFocalWorld(canvasRect.left + cx, canvasRect.top + anchorY));
+    },
+  });
+}
+
+/**
+ * Invoked by the Inspector "Tách lớp" button / L key on a 3D model practice page:
+ * collapses an active split frame, splits the selected detached card in place, or splits the
+ * body-selected organ into a split frame beside the body.
+ */
+export function splitActiveOnStage(): boolean {
+  const activeFrame = frameById(picked.frame);
+  if (activeFrame?.split) return collapseStageSplitFrame(activeFrame.id);
+  const c = selectedClone();
+  if (c && stageSplitParts(c).length > 1) return splitCard(c);
+  if (state.selection >= 0) return splitConceptIntoFrame(state.selection);
+  return false;
 }
 
 /** Collapse a split frame and its subpart cards back into the original 3D structure card, preserving external flows. */

@@ -225,7 +225,10 @@ function banner(): HTMLElement {
 
 function templateCard(t: Template): HTMLElement {
   return el("button", { type: "button", class: "tpl-card", "data-template": t.id, onclick: () => createFromTemplate(t.id) }, [
-    el("img", { src: templateThumb(t), alt: "", loading: "lazy" }),
+    el("span", { class: "tpl-thumb" }, [
+      el("span", { class: "tpl-glass", "aria-hidden": "true" }),
+      el("img", { src: templateThumb(t), alt: "", loading: "lazy" }),
+    ]),
     el("b", { text: tr(templateName(t)) }),
     el("small", { text: tr(templateNote(t)) }),
   ]);

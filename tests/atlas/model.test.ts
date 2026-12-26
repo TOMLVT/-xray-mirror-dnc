@@ -187,6 +187,19 @@ describe("Vietnamese names and search", () => {
     expect(viName("Fourth ventricle", "nervous").text).toBe("Não thất thứ tư");
   });
 
+  it("distinguishes thumb (pollicis) and big toe (hallucis) muscles", () => {
+    expect(viName("Left flexor pollicis longus", "muscle").text).toBe("Cơ gấp ngón tay cái dài trái");
+    expect(viName("Left flexor hallucis longus", "muscle").text).toBe("Cơ gấp ngón chân cái dài trái");
+    expect(viName("Extensor pollicis longus", "muscle").text).toBe("Cơ duỗi ngón tay cái dài");
+    expect(viName("Extensor hallucis longus", "muscle").text).toBe("Cơ duỗi ngón chân cái dài");
+    expect(viName("Extensor pollicis brevis", "muscle").text).toBe("Cơ duỗi ngón tay cái ngắn");
+    expect(viName("Extensor hallucis brevis", "muscle").text).toBe("Cơ duỗi ngón chân cái ngắn");
+    expect(viName("Oblique head of adductor pollicis", "muscle").text).toBe("Đầu chéo cơ khép ngón tay cái");
+    expect(viName("Oblique head of adductor hallucis", "muscle").text).toBe("Đầu chéo cơ khép ngón chân cái");
+    expect(viName("Transverse head of adductor pollicis", "muscle").text).toBe("Đầu ngang cơ khép ngón tay cái");
+    expect(viName("Transverse head of adductor hallucis", "muscle").text).toBe("Đầu ngang cơ khép ngón chân cái");
+  });
+
   it("translates nearly every structure in the bundled atlas", () => {
     const real = atlas.concepts.map((c, i) => [c, i] as const).filter(([c]) => !c.synthetic);
     const full = real.filter(([, i]) => atlas.viComplete[i]).length;

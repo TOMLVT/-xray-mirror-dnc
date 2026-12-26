@@ -115,6 +115,7 @@ export function bindStage(): void {
     // them, and one with the right button or Shift turns them. A layer looked at on its own turns with any drag on it.
     const plain = state.split.open && e.button === 0 && !e.shiftKey && !panning();
     const hit = state.atlas ? state.renderer.pickHit(e.clientX, e.clientY) : null;
+    const bodyHit = hit ?? (state.atlas && state.renderer.xray ? state.renderer.pickHit(e.clientX, e.clientY, true) : null);
     const under = plain && hit?.kind === "body" ? hit.mesh : -1;
     const s = canvas.getBoundingClientRect();
     const layer = plain && state.split.active < 0 ? state.split.layerUnder(under, e.clientX - s.left, e.clientY - s.top) : -1;
@@ -122,10 +123,10 @@ export function bindStage(): void {
     const clone = allowClone ? (hit?.kind === "extra" ? cloneAt(hit.index) : cloneAtScreen(e.clientX, e.clientY)) : null;
     const cloneId = clone && (e.button === 0 || e.button === 2) ? clone.id : null;
     const frame = allowClone && !clone ? frameAtScreen(e.clientX, e.clientY) : null;
-    const straight = state.file !== null && !presenting && !hit && !clone && !frame && (e.button === 2 || (e.button === 0 && e.shiftKey));
+    const straight = state.file !== null && !presenting && !bodyHit && !clone && !frame && (e.button === 2 || (e.button === 0 && e.shiftKey));
     const draw = allowClone && ((framing() && e.button === 0) || straight) ? { x: e.clientX, y: e.clientY } : null;
     const frameId = frame && !presenting && e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.metaKey ? frame.id : null;
-    const emptyPan = !state.split.open && e.button === 0 && !e.shiftKey && (!hit || frame !== null) && !clone;
+    const emptyPan = !state.split.open && e.button === 0 && !e.shiftKey && (!bodyHit || frame !== null) && !clone;
     const pan =
       !cloneId &&
       !frameId &&
@@ -142,7 +143,7 @@ export function bindStage(): void {
       axis: null,
       sum: { x: 0, y: 0 },
       pan,
-      about: hit?.kind === "body" && !state.split.open ? bodyMiddle(e.clientY) : null,
+      about: bodyHit?.kind === "body" && !state.split.open ? bodyMiddle(e.clientY) : null,
       layer,
       cloneId,
       frameId,
@@ -254,7 +255,8 @@ export function bindStage(): void {
         const frameIdHover = portNode && !hoverClone ? portNode : hoverFr?.id ?? null;
         setHoverFrame(frameIdHover);
         const onFrame = frameIdHover !== null;
-        canvas.style.cursor = placing() || panning() || connecting() ? "" : onFrame ? "default" : i >= 0 ? TURN_CURSOR : "";
+        const onBodyHover = i >= 0 || (!onFrame && state.renderer.xray && state.renderer.pickHit(x, y, true)?.kind === "body");
+        canvas.style.cursor = placing() || panning() || connecting() ? "" : onFrame ? "default" : onBodyHover ? TURN_CURSOR : "";
         if (i < 0 || onFrame) {
           tip.hidden = true;
           return;

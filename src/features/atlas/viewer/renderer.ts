@@ -1132,7 +1132,7 @@ export class AtlasRenderer {
   }
 
   /** Hit test returning either a body mesh or a detached 3D clone under the client coordinates. */
-  pickHit(clientX: number, clientY: number): { kind: "body"; mesh: number } | { kind: "extra"; index: number } | null {
+  pickHit(clientX: number, clientY: number, allVisible = false): { kind: "body"; mesh: number } | { kind: "extra"; index: number } | null {
     if (!this.n || !this.vao) return null;
     this.resize();
     const W = this.canvas.width;
@@ -1141,7 +1141,7 @@ export class AtlasRenderer {
     const x = Math.floor((clientX - rect.left) * (W / rect.width));
     const y = Math.floor((rect.bottom - clientY) * (H / rect.height));
     if (x < 0 || y < 0 || x >= W || y >= H) return null;
-    const px = this.readIds(x, y, 1, 1);
+    const px = this.readIds(x, y, 1, 1, allVisible);
     const id = px[0] | (px[1] << 8) | (px[2] << 16);
     if (id <= 0) return null;
     if (id <= this.n) return { kind: "body", mesh: id - 1 };
@@ -1203,7 +1203,7 @@ export class AtlasRenderer {
   }
 
   /** Draw every visible element in a colour that is its number, and read a part of that picture. */
-  private readIds(x: number, y: number, w: number, h: number): Uint8Array {
+  private readIds(x: number, y: number, w: number, h: number, allVisible = false): Uint8Array {
     const gl = this.gl;
     const W = this.canvas.width;
     const H = this.canvas.height;
@@ -1262,7 +1262,7 @@ export class AtlasRenderer {
       gl.clear(gl.DEPTH_BUFFER_BIT);
       for (const i of els) {
         if (!this.visible[i]) continue;
-        if (this.xray && anySel && !this.selected[i]) continue; // in X-ray, only solid structures are clickable
+        if (!allVisible && this.xray && anySel && !this.selected[i]) continue; // in X-ray, only solid structures are clickable
         const k = i + 1;
         id[0] = (k & 255) / 255;
         id[1] = ((k >> 8) & 255) / 255;

@@ -292,7 +292,7 @@ export function bindBoard(): void {
   box.addEventListener("contextmenu", (e) => e.preventDefault());
   box.addEventListener("pointerdown", (e) => {
     const t = e.target as HTMLElement;
-    if (!board.on || t.closest(".bd-card button, .inline-edit, .editing, .bd-port, .bd-flow-handle, .bd-flow-pill, .bd-flow-bar, .bd-flow-edit, .bd-flow-hit")) return;
+    if (!board.on || t.closest(".bd-card button, .stage-frame-collapse, .inline-edit, .editing, .bd-port, .bd-flow-handle, .bd-flow-pill, .bd-flow-bar, .bd-flow-edit, .bd-flow-hit")) return;
     if (typing() || isEditingFlowLabel()) (document.activeElement as HTMLElement | null)?.blur();
     e.preventDefault(); // no text is marked, and no autoscroll
     box.focus({ preventScroll: true });

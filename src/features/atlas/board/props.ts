@@ -9,8 +9,8 @@ import { otherName } from "../ui/names";
 import { syncInfoTab } from "../ui/structureInfo";
 import { restoreZoomMenu } from "../viewer/zoom";
 import {
-  alignPicked, board, boxOfAll, cardPicked, commit, distributePicked, duplicatePicked, faceTo, flipFlow, flowById, grow, hideItems, itemColor, itemCss, itemName, items, localBox, lockItems,
-  orderPicked, pick, partsOf, pickedItems, pickedOrgans, removeFlow, removeItems, sameScale, setTurning, takeApart, tidyPicked, updateFlow,
+  alignPicked, board, boxOfAll, cardPicked, collapseSplitFrame, commit, distributePicked, duplicatePicked, faceTo, flipFlow, flowById, grow, hideItems, itemColor, itemCss, itemName, items, localBox, lockItems,
+  orderPicked, pick, partsOf, pickedItems, pickedOrgans, removeFlow, removeItems, sameScale, setTurning, splitFrameOf, splitFrameStats, takeApart, tidyPicked, updateFlow,
 } from "./board";
 import { FLOW_ARROWS, FLOW_LABEL_MAX, FLOW_PALETTE, FLOW_PORTS, FLOW_ROUTES, FLOW_STYLES, type FlowConnector, type FlowPort } from "./flowModel";
 import { flowEndpointName } from "./flows";
@@ -403,16 +403,43 @@ function pickedSections(picked: BoardItem[]): HTMLElement[] {
   }
   if (frame) {
     const inside = membersOf(items(), frame.id).length;
-    out.push(section(tr("frame.tool"), null, [
-      el("p", { class: "note", text: tr("frame.holds", { n: inside }) }),
-      el("div", { class: "btn-pair" }, [button("tidy", tr("frame.tidy"), () => tidyBoardFrame(frame)), button("frame", tr("frame.remove"), unframePicked)]),
-    ]));
+    if (frame.split) {
+      const stats = splitFrameStats(frame);
+      const summary = stats.flows > 0
+        ? tr("board.splitFrameNoteFlows", { n: stats.parts, f: stats.flows })
+        : tr("board.splitFrameNote", { n: stats.parts });
+      const detailLine = stats.order ? `${summary} · ${tr(`split.order.${stats.order}` as never)}` : summary;
+      const collapseBtn = button("collapse", tr("board.collapseTo", { name: stats.originName }), () => collapseSplitFrame(frame.id)) as HTMLButtonElement;
+      collapseBtn.classList.add("primary-action");
+      collapseBtn.disabled = frame.locked;
+      out.push(section(tr("frame.tool"), null, [
+        el("div", { class: "split-frame-meta" }, [
+          el("b", { text: tr("board.splitOrigin", { name: stats.originName }) }),
+          el("span", { text: detailLine }),
+        ]),
+        collapseBtn,
+        el("div", { class: "btn-pair" }, [button("tidy", tr("frame.tidy"), () => tidyBoardFrame(frame)), button("frame", tr("frame.remove"), unframePicked)]),
+      ]));
+    } else {
+      out.push(section(tr("frame.tool"), null, [
+        el("p", { class: "note", text: tr("frame.holds", { n: inside }) }),
+        el("div", { class: "btn-pair" }, [button("tidy", tr("frame.tidy"), () => tidyBoardFrame(frame)), button("frame", tr("frame.remove"), unframePicked)]),
+      ]));
+    }
   }
   if (!frames) out.push(lookOf(picked, off));
   if (organ) {
     const parts = partsOf(organ).length;
+    const enclosingSplit = splitFrameOf(organ);
+    const actions: HTMLElement[] = [];
     if (parts > 1 && !organ.locked) {
-      out.push(el("section", { class: "prop" }, [button("apart", tr("board.takeApart"), () => takeApart(organ))]));
+      actions.push(button("apart", tr("board.takeApart"), () => takeApart(organ)));
+    }
+    if (enclosingSplit && !enclosingSplit.locked) {
+      actions.push(button("collapse", tr("board.collapseTo", { name: itemName(enclosingSplit.split!.organ) }), () => collapseSplitFrame(enclosingSplit.id)));
+    }
+    if (actions.length) {
+      out.push(el("section", { class: "prop" }, actions.length > 1 ? el("div", { class: "btn-pair" }, actions) : actions));
     }
   }
   return out;

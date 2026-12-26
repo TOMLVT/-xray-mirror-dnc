@@ -40,6 +40,10 @@ export interface OrganItem extends Base {
   pitch: number;
   /** It lies on a card, as beside the body: how wide and high that is. */
   card?: [number, number];
+  /** Source structure concept ID when created by splitting an organ (inherits recipe tints & detail notes). */
+  splitSource?: string;
+  /** Layer ID inside the source structure's split plan (e.g. "coronary", "wall"). */
+  splitLayer?: string;
 }
 
 export interface TextItem extends Base {
@@ -49,11 +53,23 @@ export interface TextItem extends Base {
   size: number;
 }
 
+export type SplitOrder = "depth" | "flow" | "region" | "kind";
+
+/** Metadata stored on a frame produced by splitting an organ so it can be collapsed back cleanly. */
+export interface SplitOrigin {
+  /** Snapshot of the original organ item before it was split into parts. */
+  organ: OrganItem;
+  /** Anatomical ordering of the split plan, if split from a plan. */
+  order?: SplitOrder;
+}
+
 /** A panel that gathers others. It lies under all of them, and is neither turned nor coloured. */
 export interface FrameItem extends Base {
   kind: "frame";
   w: number;
   h: number;
+  /** Present when this frame holds parts split from an organ and supports collapsing back. */
+  split?: SplitOrigin;
 }
 
 export type BoardItem = OrganItem | TextItem | FrameItem;
@@ -341,16 +357,30 @@ const keys = (x: unknown): boolean => x === undefined || (Array.isArray(x) && x.
 export const MAX_ITEMS = 500;
 export const BOARD_TEXT_MAX = 2000;
 
-const itemOk = (i: unknown): boolean =>
-  isObj(i) && str(i.id, 64) && str(i.name, 200) && num(i.x) && num(i.y) && num(i.roll) && num(i.alpha, 0, 1) &&
+const isSplitOrder = (x: unknown): x is SplitOrder => x === "depth" || x === "flow" || x === "region" || x === "kind";
+
+const baseOk = (i: Obj): boolean =>
+  str(i.id, 64) && str(i.name, 200) && num(i.x) && num(i.y) && num(i.roll) && num(i.alpha, 0, 1) &&
   (i.color === null || (Array.isArray(i.color) && i.color.length === 3 && i.color.every((c) => num(c, 0, 1)))) &&
-  typeof i.hidden === "boolean" && typeof i.locked === "boolean" && (i.frame === undefined || str(i.frame, 64)) &&
+  typeof i.hidden === "boolean" && typeof i.locked === "boolean" && (i.frame === undefined || str(i.frame, 64));
+
+const organOk = (i: unknown): boolean =>
+  isObj(i) && baseOk(i) && i.kind === "organ" && str(i.concept, 200) && keys(i.meshes) && keys(i.off) &&
+  num(i.scale, 1e-3) && num(i.yaw) && num(i.pitch) &&
+  (i.card === undefined || (Array.isArray(i.card) && i.card.length === 2 && i.card.every((n) => num(n, 1e-3)))) &&
+  (i.splitSource === undefined || str(i.splitSource, 200)) &&
+  (i.splitLayer === undefined || str(i.splitLayer, 64));
+
+const splitOriginOk = (s: unknown): boolean =>
+  isObj(s) && organOk(s.organ) && (s.order === undefined || isSplitOrder(s.order));
+
+const itemOk = (i: unknown): boolean =>
+  isObj(i) && baseOk(i) &&
   (i.kind === "text"
     ? str(i.text, BOARD_TEXT_MAX) && num(i.size, 1, 1e5)
     : i.kind === "frame"
-    ? num(i.w, 1e-3) && num(i.h, 1e-3)
-    : i.kind === "organ" && str(i.concept, 200) && keys(i.meshes) && keys(i.off) && num(i.scale, 1e-3) && num(i.yaw) && num(i.pitch) &&
-      (i.card === undefined || (Array.isArray(i.card) && i.card.length === 2 && i.card.every((n) => num(n, 1e-3)))));
+    ? num(i.w, 1e-3) && num(i.h, 1e-3) && (i.split === undefined || splitOriginOk(i.split))
+    : organOk(i));
 
 export const boardOk = (b: unknown): b is Board =>
   isObj(b) && Array.isArray(b.items) && b.items.length <= MAX_ITEMS && b.items.every(itemOk) && typeof b.names === "boolean" &&

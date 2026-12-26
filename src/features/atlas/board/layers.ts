@@ -5,7 +5,7 @@ import { state, tr } from "../app/state";
 import { icon } from "../practice/icons";
 import { markText, pageMarks, showMark } from "../practice/marks";
 import { inlineEdit } from "../ui/inlineEdit";
-import { board, commit, flows, flowTitle, hideItems, itemColor, itemName, items, lockItems, meshColor, partOn, partsOf, pick, pickFlow, removeFlow, renameItem, repaint, togglePart } from "./board";
+import { board, collapseSplitFrame, commit, flows, flowTitle, hideItems, itemColor, itemName, items, lockItems, meshColor, partOn, partsOf, pick, pickFlow, removeFlow, renameItem, repaint, togglePart } from "./board";
 import { editBoardFlowLabel } from "./flows";
 import { boardMenu, flowMenu } from "./menu";
 import type { FlowConnector } from "./flowModel";
@@ -89,7 +89,7 @@ function flowRow(f: FlowConnector): HTMLElement {
   return li;
 }
 
-const small = (ic: "eye" | "eyeOff" | "lock" | "unlock", label: string, on: boolean, run: () => void): HTMLElement => {
+const small = (ic: "eye" | "eyeOff" | "lock" | "unlock" | "collapse", label: string, on: boolean, run: () => void): HTMLElement => {
   const b = el("button", { type: "button", class: on ? "mini-btn stay" : "mini-btn", title: label, "aria-label": label, html: icon(ic) });
   b.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -121,12 +121,16 @@ function row(it: BoardItem): HTMLElement {
     }
     caret.setAttribute("aria-expanded", String(open.has(it.id)));
   });
-  const mark = it.kind !== "organ" ? el("i", { class: "layer-ic", html: icon(it.kind) }) : el("i", { class: "swatch" });
+  const mark = it.kind !== "organ" ? el("i", { class: "layer-ic", html: icon(it.kind === "frame" && it.split ? "apart" : it.kind) }) : el("i", { class: "swatch" });
   if (it.kind === "organ") mark.style.background = cssColor(itemColor(it));
   const name = el("span", { text: itemName(it) });
+  const collapseBtn = it.kind === "frame" && it.split && !it.locked
+    ? small("collapse", tr("board.collapseTo", { name: itemName(it.split.organ) }), false, () => collapseSplitFrame(it.id))
+    : null;
   const li = el("li", { "data-item-row": it.id, role: "option", tabindex: "0", draggable: "true", class: it.hidden ? "off" : "", title: itemName(it) }, [
     caret,
     el("div", { class: "layer-name" }, [mark, name]),
+    collapseBtn,
     small(it.locked ? "lock" : "unlock", tr(it.locked ? "board.unlock" : "board.lock"), it.locked, () => lockItems([it])),
     small(it.hidden ? "eyeOff" : "eye", tr(it.hidden ? "practice.show1" : "insp.hide"), it.hidden, () => hideItems([it])),
   ]);

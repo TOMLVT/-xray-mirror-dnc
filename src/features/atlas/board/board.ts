@@ -12,18 +12,20 @@ import { pageMarks } from "../practice/marks";
 import { syncToolbar } from "../practice/workspace";
 import { toast, toastDone } from "../ui/toast";
 import { nameOf } from "../ui/names";
+import { LINK_COLOR } from "../split/links";
 import { planOf } from "../viewer/splitMode";
 import { clearInBody, paintInBody, syncBodyBar, syncInBody } from "./inBody";
 import { showPickedRows } from "./layers";
 import {
-  align, type AlignTo, type Board, type BoardItem, type BoardView, cardFor, cardRect, clampZoom, frameBox, distribute, fitView, freePlace, MAX_ITEMS, moved, type OrderTo,
-  type OrganItem, type Pt, type Rect, reorder, spin, type TextItem, tidy, tops, turnedBox, union, withMembers, zoomAt,
+  align, type AlignTo, type Board, type BoardItem, type BoardView, cardFor, cardRect, clampZoom, type FrameItem, frameBox, distribute, fitView, freePlace, MAX_ITEMS, membersOf, moved, type OrderTo,
+  type OrganItem, type Pt, type Rect, reorder, spin, type SplitOrder, type TextItem, tidy, tops, turnedBox, union, withMembers, zoomAt,
 } from "./model";
 import { cloneFlowsForIds, DEFAULT_FLOW, type FlowConnector, makeFlow, MAX_FLOWS, pruneFlows } from "./flowModel";
 import { boardFrames, settle } from "./frames";
 import { drawOverlay, hideOverlay } from "./overlay";
 import { refreshBoardProps, showBoardProps } from "./props";
 import { boxFrom, drawnAt, facing, placeOn, type Shape, shapeOf, sightThrough } from "./shape";
+import { layoutSplitDiagram, retargetFlowsForCollapse, retargetFlowsForSplit, type SplitLayoutLink } from "./splitLayout";
 
 /** Height of the letters of new words, and the longer side of a structure just put down. */
 const TEXT_SIZE = 32;
@@ -109,6 +111,7 @@ export function resumeBoard(): void {
 }
 
 let tinted: { atlas: unknown; of: Map<number, Rgb> } | null = null;
+let splitTinted: { atlas: unknown; bySource: Map<string, Map<number, Rgb>> } | null = null;
 /** The source files the tissue of the liver ("hepatovenous segment") under veins; on its own it is not shown in blue. */
 export function tints(): ReadonlyMap<number, Rgb> {
   const a = state.atlas!;
@@ -120,6 +123,22 @@ export function tints(): ReadonlyMap<number, Rgb> {
     tinted = { atlas: a, of };
   }
   return tinted.of;
+}
+/** Per-mesh textbook colours for a board organ, merging split-plan colours when it came from splitting an organ. */
+export function itemTints(it: OrganItem): ReadonlyMap<number, Rgb> {
+  const base = tints();
+  const a = state.atlas;
+  if (!a || !it.splitSource) return base;
+  if (splitTinted?.atlas !== a) splitTinted = { atlas: a, bySource: new Map() };
+  let merged = splitTinted.bySource.get(it.splitSource);
+  if (!merged) {
+    const plan = planOf(a.findById(it.splitSource));
+    if (!plan?.colors.size) return base;
+    merged = new Map(base);
+    for (const [elIdx, rgb] of plan.colors) merged.set(elIdx, rgb);
+    splitTinted.bySource.set(it.splitSource, merged);
+  }
+  return merged;
 }
 export const meshColor = (i: number): Rgb => tints().get(i) ?? elementColor(state.atlas!, i);
 
@@ -138,7 +157,7 @@ export function layScene(): void {
     if (!s) continue;
     const off = it.off?.length ? new Set(it.off) : null;
     drawn.push(it);
-    scene.push({ els: off ? s.els.filter((e) => !off.has(elements[e].k)) : s.els, ...drawnAt(s, it, board.data.view, w, h), alpha: it.alpha, color: it.color, tints: tints() });
+    scene.push({ els: off ? s.els.filter((e) => !off.has(elements[e].k)) : s.els, ...drawnAt(s, it, board.data.view, w, h), alpha: it.alpha, color: it.color, tints: itemTints(it) });
   }
   state.renderer.scene = scene;
   // The ground of the frames is part of the picture, under everything.
@@ -246,11 +265,16 @@ export function sight(it: OrganItem, clientX: number, clientY: number): ReturnTy
   return s && sightThrough(s, it, toBoard(clientX, clientY));
 }
 
-/** Its own name, or that of the structure. */
+/** Its own name, or that of the structure (or split plan layer in the current interface language). */
 export function itemName(it: BoardItem): string {
   if (it.name) return it.name;
   if (it.kind === "text") return it.text.replace(/\s+/g, " ").trim() || tr("board.text");
   if (it.kind === "frame") return tr("frame.tool");
+  if (it.splitSource && it.splitLayer && state.atlas) {
+    const plan = planOf(state.atlas.findById(it.splitSource));
+    const layer = plan?.layers.find((l) => l.id === it.splitLayer);
+    if (layer) return state.split.nameOfLayer(layer);
+  }
   return conceptName(it.concept);
 }
 export function conceptName(concept: string): string {
@@ -260,15 +284,41 @@ export function conceptName(concept: string): string {
   return ci >= 0 ? nameOf(ci) : concept;
 }
 
-/** The colour that stands for it in lists: its own, or that of its largest mesh. */
+/** The colour that stands for it in lists: its own, its split layer colour, or that of its largest mesh. */
 export function itemColor(it: OrganItem): Rgb {
   if (it.color) return it.color;
   const a = state.atlas;
+  if (a && it.splitSource && it.splitLayer) {
+    const layer = planOf(a.findById(it.splitSource))?.layers.find((l) => l.id === it.splitLayer);
+    if (layer) return layer.color;
+  }
   const s = shape(it);
   if (!a || !s) return [0.6, 0.6, 0.6];
-  return meshColor(s.els.reduce((x, e) => (a.elements[e].n > a.elements[x].n ? e : x)));
+  const elIdx = s.els.reduce((x, e) => (a.elements[e].n > a.elements[x].n ? e : x));
+  return itemTints(it).get(elIdx) ?? elementColor(a, elIdx);
 }
 export const itemCss = (it: OrganItem): string => cssColor(itemColor(it));
+
+/** The split frame for an item: the frame itself if it was created by splitting, or its enclosing split frame. */
+export function splitFrameOf(it: BoardItem | null | undefined): FrameItem | null {
+  if (!it) return null;
+  if (it.kind === "frame") return it.split ? it : null;
+  const parent = itemById(it.frame);
+  return parent?.kind === "frame" && parent.split ? parent : null;
+}
+
+/** Summary stats for a split frame: member count, internal flow count, origin organ name, and plan order. */
+export function splitFrameStats(f: FrameItem): { parts: number; flows: number; originName: string; order?: SplitOrder } {
+  const members = membersOf(items(), f.id);
+  const memberIds = new Set(members.map((m) => m.id));
+  const internalFlows = flows().filter((fl) => memberIds.has(fl.from) && memberIds.has(fl.to)).length;
+  return {
+    parts: members.length,
+    flows: internalFlows,
+    originName: f.split ? itemName(f.split.organ) : "",
+    order: f.split?.order,
+  };
+}
 
 // ---- picking ----
 
@@ -729,6 +779,8 @@ export interface Part {
   /** Structure it is, when it is just one. */
   concept: string | null;
   els: number[];
+  /** Split-plan layer ID (e.g. "coronary", "wall") when derived from an anatomical split plan. */
+  layerId?: string;
 }
 
 const MOST_PARTS = 80;
@@ -745,6 +797,7 @@ export function partsOf(it: OrganItem): Part[] {
         name: state.split.nameOfLayer(l),
         concept: "concept" in l.label ? a.concepts[l.label.concept].id : null,
         els: l.els.filter((e) => on.has(e)),
+        layerId: l.id,
       }))
     : [...Map.groupBy(s.els, (e) => a.conceptOf(e))].map(([ci, els]) => ({ name: nameOf(ci), concept: a.concepts[ci].id, els }));
   const some = parts.filter((p) => p.els.length);
@@ -766,28 +819,214 @@ export function togglePart(it: OrganItem, p: Part): void {
   commit();
 }
 
-/** Take a structure apart: each part becomes a thing of its own, still in its place, with the marks that are on it. */
+/**
+ * Take a structure apart professionally: each visible part becomes a uniform frosted-glass card
+ * inside a clearly named split frame, with anatomical data flows and textbook layer colours from
+ * the split plan, plus full one-click collapse back to the original organ.
+ */
 export function takeApart(it: OrganItem): void {
   const s = shape(it);
   const a = state.atlas;
   const parts = partsOf(it).filter((p) => partOn(it, p));
-  if (!board.data || !s || !a || parts.length < 2 || !room(parts.length - 1)) return;
-  const { back } = facing(it.yaw, it.pitch);
-  const made = parts.map((p) => {
-    const meshes = p.els.map((e) => a.elements[e].k).filter((k) => !it.off?.includes(k));
-    const o: OrganItem = { ...structuredClone(it), id: newId(), name: p.concept ? "" : p.name, concept: p.concept ?? it.concept, meshes };
+  // Replacing 1 organ with `parts.length` cards + 1 split frame adds `parts.length` items net.
+  if (!board.data || !s || !a || parts.length < 2 || !room(parts.length)) return;
+
+  const plan = it.meshes ? null : planOf(a.findById(it.concept));
+  const origin = structuredClone(it);
+  const organLabel = itemName(it);
+
+  // Uniform, readable card size scaled gently with the source organ.
+  const origBox = boxOf(it);
+  const origSpan = Math.max(origBox.r - origBox.l, origBox.b - origBox.t);
+  const k = Math.max(0.75, Math.min(1.25, origSpan / 220));
+  const cardW = Math.round(176 * k);
+  const cardH = Math.round(160 * k);
+  const innerPad = Math.round(20 * k);
+
+  const made: OrganItem[] = parts.map((p) => {
+    const meshes = p.els.map((e) => a.elements[e].k).filter((key) => !it.off?.includes(key));
+    const o: OrganItem = {
+      ...structuredClone(it),
+      id: newId(),
+      name: p.layerId || p.concept ? "" : p.name,
+      concept: p.concept ?? it.concept,
+      meshes,
+      roll: 0,
+      hidden: false,
+      locked: false,
+      card: [cardW, cardH],
+      ...(plan ? { splitSource: it.concept } : {}),
+      ...(p.layerId ? { splitLayer: p.layerId } : {}),
+    };
     delete o.off;
-    delete o.card; // together they still are the whole
-    const c = shape(o)?.center ?? s.center;
-    [o.x, o.y] = placeOn(s, it, c);
-    return { o, near: c[0] * back[0] + c[1] * back[1] + c[2] * back[2] };
+    delete o.frame;
+    const ps = shape(o);
+    if (ps) {
+      const pb = boxFrom(ps, { scale: 1, yaw: o.yaw, pitch: o.pitch });
+      const pw = Math.max(1e-6, 2 * Math.max(-pb.l, pb.r, 0));
+      const ph = Math.max(1e-6, 2 * Math.max(-pb.t, pb.b, 0));
+      o.scale = Math.min((cardW - 2 * innerPad) / pw, (cardH - 2 * innerPad) / ph);
+    }
+    return o;
   });
-  made.sort((p, q) => p.near - q.near);
-  for (const m of pageMarks()) if (m.item === it.id) m.item = made.find(({ o }) => o.meshes!.includes(m.mesh))?.o.id ?? m.item;
-  board.data.items.splice(board.data.items.indexOf(it), 1, ...made.map(({ o }) => o));
-  pick(made.map(({ o }) => o.id));
+
+  // Collect anatomical data flows between the visible split layers (matching Split mode).
+  interface PendingFlow extends SplitLayoutLink {
+    color: string;
+  }
+  const pendingFlows: PendingFlow[] = [];
+  if (plan?.links.length) {
+    const idxByLayerId = new Map<string, number>();
+    parts.forEach((p, idx) => {
+      if (p.layerId) idxByLayerId.set(p.layerId, idx);
+    });
+    for (const link of plan.links) {
+      const fromLayer = plan.layers[link.from];
+      const toLayer = plan.layers[link.to];
+      if (!fromLayer || !toLayer) continue;
+      const fromIdx = idxByLayerId.get(fromLayer.id);
+      const toIdx = idxByLayerId.get(toLayer.id);
+      if (fromIdx === undefined || toIdx === undefined || fromIdx === toIdx) continue;
+      pendingFlows.push({
+        from: fromIdx,
+        to: toIdx,
+        label: link.text[state.locale],
+        color: LINK_COLOR[link.kind],
+      });
+    }
+  }
+
+  const layout = layoutSplitDiagram(made.length, pendingFlows, cardW, cardH);
+  const fw = layout.frame.r - layout.frame.l;
+  const fh = layout.frame.b - layout.frame.t;
+
+  // Place the split frame at the organ's centre if clear, otherwise in the nearest non-overlapping open spot.
+  const otherBoxes = board.data.items.filter((x) => !x.hidden && x.id !== it.id && x.id !== it.frame).map(boxOf);
+  const [fx, fy] = freePlace([it.x, it.y], fw, fh, otherBoxes, 40);
+
+  const frameName = freeName(tr("board.splitFrame", { name: organLabel }), boardFrames().map((f) => f.name));
+  const frame: FrameItem = {
+    id: newId(),
+    kind: "frame",
+    name: frameName,
+    x: fx,
+    y: fy,
+    w: fw,
+    h: fh,
+    roll: 0,
+    alpha: 1,
+    color: null,
+    hidden: false,
+    locked: false,
+    split: {
+      organ: origin,
+      ...(plan ? { order: plan.order } : {}),
+    },
+  };
+
+  made.forEach((o, i) => {
+    o.x = fx + layout.centers[i][0];
+    o.y = fy + layout.centers[i][1];
+    o.frame = frame.id;
+  });
+
+  // Move any labels/notes from the original organ onto the matching subpart card.
+  for (const m of pageMarks()) {
+    if (m.item === it.id) m.item = made.find((o) => o.meshes?.includes(m.mesh))?.id ?? made[0].id;
+  }
+
+  // Replace the original organ with the split frame (layered under cards) + all subpart cards.
+  const at = board.data.items.indexOf(it);
+  if (at >= 0) board.data.items.splice(at, 1);
+  const frameSlot = board.data.items.findLastIndex((i) => i.kind === "frame") + 1;
+  board.data.items.splice(frameSlot, 0, frame);
+  board.data.items.push(...made);
+
+  // Preserve external flows attached to the organ by retargeting them to the split frame,
+  // then add the anatomical data flows between the split cards.
+  const existingFlows = retargetFlowsForSplit(board.data.flows ?? [], it.id, frame.id);
+  const flowBudget = Math.max(0, MAX_FLOWS - existingFlows.length);
+  const newFlows: FlowConnector[] = [];
+  pendingFlows.slice(0, flowBudget).forEach((spec, idx) => {
+    const ports = layout.ports[idx] ?? {};
+    newFlows.push(
+      makeFlow(newId(), made[spec.from].id, made[spec.to].id, {
+        ...(ports.fromPort ? { fromPort: ports.fromPort } : {}),
+        ...(ports.toPort ? { toPort: ports.toPort } : {}),
+        label: spec.label,
+        color: spec.color,
+        route: "curved",
+        style: "animated",
+        arrow: "end",
+        width: 2,
+      }),
+    );
+  });
+  const allFlows = [...existingFlows, ...newFlows];
+  if (allFlows.length) board.data.flows = allFlows;
+  else delete board.data.flows;
+
+  pick([frame.id]);
   commit();
-  toastDone(tr("board.apart", { n: made.length }), { label: tr("board.tidy"), run: () => tidyPicked() });
+
+  // Smoothly frame the newly expanded breakdown if it reaches beyond the current viewport.
+  const [sw, sh] = stageSize();
+  const [l, t] = toStage([fx - fw / 2, fy - fh / 2]);
+  const [r, b] = toStage([fx + fw / 2, fy + fh / 2]);
+  if (l < 24 || t < 56 || r > sw - 24 || b > sh - 24) fitBoard([frame]);
+
+  const msg = newFlows.length
+    ? tr("board.apartFlows", { name: organLabel, n: made.length, f: newFlows.length })
+    : tr("board.apartFrame", { name: organLabel, n: made.length });
+  toastDone(msg, { label: tr("board.collapse"), run: () => collapseSplitFrame(frame.id) });
+}
+
+/** Collapse a split frame and its subpart cards back into the original organ, keeping external flows & marks. */
+export function collapseSplitFrame(frameId: string): boolean {
+  if (!board.data) return false;
+  const frame = itemById(frameId);
+  if (frame?.kind !== "frame" || !frame.split || frame.locked) return false;
+
+  const members = membersOf(items(), frame.id);
+  const removedIds = new Set<string>([frame.id, ...members.map((m) => m.id)]);
+
+  const restored = structuredClone(frame.split.organ);
+  if (itemById(restored.id) && !removedIds.has(restored.id)) restored.id = newId();
+  restored.x = frame.x;
+  restored.y = frame.y;
+  restored.hidden = frame.hidden;
+  restored.locked = false;
+  delete restored.frame;
+
+  for (const m of pageMarks()) {
+    if (m.item && removedIds.has(m.item)) m.item = restored.id;
+  }
+
+  board.data.items = board.data.items.filter((i) => !removedIds.has(i.id));
+  board.data.items.push(restored);
+  settle([restored]);
+
+  if (board.data.flows?.length) {
+    const kept = retargetFlowsForCollapse(board.data.flows, removedIds, restored.id);
+    if (kept.length) board.data.flows = kept;
+    else delete board.data.flows;
+    if (board.pickedFlow && !kept.some((fl) => fl.id === board.pickedFlow)) board.pickedFlow = null;
+  }
+
+  pick([restored.id]);
+  commit();
+
+  // Bring the restored organ comfortably into sight if the user had zoomed far out for the split frame.
+  const [sw, sh] = stageSize();
+  const rb = boxOf(restored);
+  const [l, t] = toStage([rb.l, rb.t]);
+  const [r, b] = toStage([rb.r, rb.b]);
+  if (l < 12 || t < 12 || r > sw - 12 || b > sh - 12 || Math.max(r - l, b - t) < 48) {
+    fitBoard([restored]);
+  }
+
+  toastDone(tr("board.collapsed", { name: itemName(restored) }));
+  return true;
 }
 
 // ---- drawing over the picture ----

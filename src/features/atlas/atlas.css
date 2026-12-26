@@ -731,19 +731,39 @@ dialog::backdrop { background: rgba(8, 10, 14, 0.6); }
 
 /* drag handle on the inspector's left edge: widen or narrow the right panel */
 .insp-resizer {
-  grid-area: insp; justify-self: start; align-self: stretch; z-index: 6;
-  width: 10px; margin-left: -5px; cursor: col-resize; touch-action: none; position: relative;
+  grid-column: 3; grid-row: 1 / -1; justify-self: start; align-self: stretch; z-index: 8;
+  width: 12px; margin-left: -6px; cursor: col-resize; touch-action: none; position: relative;
 }
 .insp-resizer::after {
-  content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 2px; border-radius: 2px;
+  content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; transform: translateX(-50%); border-radius: 2px;
   background: var(--film); opacity: 0; transition: opacity 0.15s;
 }
-.insp-resizer:hover::after, .insp-resizer:focus-visible::after, .insp-resizer.active::after { opacity: 0.8; }
+.insp-resizer:hover::after, .insp-resizer:focus-visible::after, .insp-resizer.active::after { opacity: 0.85; }
 .insp-resizer:focus-visible { outline: none; }
+.resizer-grip {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 1;
+  width: 18px; height: 36px; border-radius: 999px; display: grid; place-items: center; pointer-events: none;
+  background: var(--panel); border: 1px solid var(--line); color: var(--muted);
+  box-shadow: 0 2px 8px rgb(15 23 42 / 0.1);
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+[data-theme="dark"] .resizer-grip { box-shadow: 0 2px 10px rgb(0 0 0 / 0.36); }
+.resizer-grip svg { width: 14px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+:is(.insp-resizer, .sp-resizer):is(:hover, :focus-visible) .resizer-grip {
+  border-color: var(--film); color: var(--film);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--film) 16%, transparent), 0 3px 10px rgb(15 23 42 / 0.14);
+  transform: translate(-50%, -50%) scale(1.06);
+}
+:is(.insp-resizer, .sp-resizer).active .resizer-grip {
+  background: var(--film); border-color: var(--film); color: var(--film-ink, #fff);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--film) 22%, transparent), 0 4px 12px rgb(15 23 42 / 0.2);
+  transform: translate(-50%, -50%) scale(1.06);
+}
 body.resizing-insp { cursor: col-resize; user-select: none; }
 body.resizing-insp #viewport { pointer-events: none; }
 /* the same handle on the sidebar's right edge */
-.side-resizer { grid-area: side; justify-self: end; margin-left: 0; margin-right: -9px; } /* sits just outside, clear of the scrollbar */
+.side-resizer { grid-column: 1; grid-row: 1 / -1; justify-self: end; margin-left: 0; margin-right: -6px; }
+#app:is(.presenting, .ui-hidden) .insp-resizer { display: none; }
 @media (max-width: 900px) { .insp-resizer { display: none; } }
 
 /* slim scrollbars: thin, no arrows, a quiet thumb that darkens when hovered */

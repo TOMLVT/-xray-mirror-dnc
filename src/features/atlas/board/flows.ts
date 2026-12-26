@@ -621,6 +621,31 @@ function syncHandles(fl: FlowConnector | null, geo: FlowGeometry | null): void {
   }
 }
 
+/** Slightly nudge overlapping flow pills vertically so adjacent labels remain readable. */
+function spreadPillCenters(entries: readonly { id: string; pt: Pt; w: number; h: number }[]): Map<string, Pt> {
+  const pts: Pt[] = entries.map((e) => [e.pt[0], e.pt[1]]);
+  const pad = 6;
+  for (let pass = 0; pass < 4; pass++) {
+    for (let i = 0; i < entries.length; i++) {
+      for (let j = i + 1; j < entries.length; j++) {
+        const dx = pts[j][0] - pts[i][0];
+        const dy = pts[j][1] - pts[i][1];
+        const minX = (entries[i].w + entries[j].w) / 2 + pad;
+        const minY = (entries[i].h + entries[j].h) / 2 + pad;
+        if (Math.abs(dx) < minX && Math.abs(dy) < minY) {
+          const push = (minY - Math.abs(dy)) / 2 + 1;
+          const dir = dy >= 0 ? 1 : -1;
+          pts[i][1] -= dir * push;
+          pts[j][1] += dir * push;
+        }
+      }
+    }
+  }
+  const out = new Map<string, Pt>();
+  entries.forEach((e, i) => out.set(e.id, pts[i]));
+  return out;
+}
+
 /** Sync all flow SVGs, labels, anchor ports, endpoint handles, and preview curve. Called every frame by drawOverlay(). */
 export function drawBoardFlows(): void {
   if (!board.on || !board.data || !hosts) return;
@@ -658,6 +683,7 @@ export function drawBoardFlows(): void {
 
   const seenFlows = new Set<string>();
   geometries.clear();
+  const pillEntries: { id: string; pt: Pt; w: number; h: number; pill: HTMLButtonElement }[] = [];
 
   for (const v of visible) {
     const { f } = v;
@@ -704,7 +730,17 @@ export function drawBoardFlows(): void {
       d.pill.title = flowTitle(f);
       d.pill.classList.toggle("on", selected);
       d.pill.classList.toggle("hover", hovered);
-      d.pill.style.transform = `translate(${geo.mid[0].toFixed(1)}px, ${geo.mid[1].toFixed(1)}px) translate(-50%, -50%)`;
+      const estW = d.pill.offsetWidth || Math.min(220, f.label.length * 7.2 + 24);
+      const estH = d.pill.offsetHeight || 24;
+      pillEntries.push({ id: f.id, pt: geo.mid, w: estW, h: estH, pill: d.pill });
+    }
+  }
+
+  if (pillEntries.length) {
+    const placed = spreadPillCenters(pillEntries);
+    for (const entry of pillEntries) {
+      const pt = placed.get(entry.id) ?? entry.pt;
+      entry.pill.style.transform = `translate(${pt[0].toFixed(1)}px, ${pt[1].toFixed(1)}px) translate(-50%, -50%)`;
     }
   }
 
@@ -853,6 +889,8 @@ export function paintBoardFlows(ctx: CanvasRenderingContext2D, k: number, drawLa
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
 
+  const labelQueue: { id: string; label: string; col: string; pt: Pt; w: number; h: number }[] = [];
+
   for (const v of visible) {
     const { f } = v;
     const slot = slots.get(f.id) ?? { from: 0, to: 0 };
@@ -878,23 +916,29 @@ export function paintBoardFlows(ctx: CanvasRenderingContext2D, k: number, drawLa
     ctx.restore();
 
     if (drawLabels && f.label.trim()) {
-      ctx.save();
       ctx.font = wordsFont(12);
       const tw = ctx.measureText(f.label).width;
-      const pw = tw + 18;
-      const ph = 24;
-      const [mx, my] = geo.mid;
+      labelQueue.push({ id: f.id, label: f.label, col, pt: geo.mid, w: tw + 18, h: 24 });
+    }
+  }
+
+  if (labelQueue.length) {
+    const placed = spreadPillCenters(labelQueue);
+    for (const item of labelQueue) {
+      const [mx, my] = placed.get(item.id) ?? item.pt;
+      ctx.save();
+      ctx.font = wordsFont(12);
       ctx.beginPath();
-      ctx.roundRect(mx - pw / 2, my - ph / 2, pw, ph, 12);
+      ctx.roundRect(mx - item.w / 2, my - item.h / 2, item.w, item.h, 12);
       ctx.fillStyle = dark ? "rgba(28,36,48,0.92)" : "rgba(255,255,255,0.94)";
       ctx.fill();
       ctx.lineWidth = 1.2;
-      ctx.strokeStyle = col;
+      ctx.strokeStyle = item.col;
       ctx.stroke();
       ctx.fillStyle = ink;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(f.label, mx, my + 0.5);
+      ctx.fillText(item.label, mx, my + 0.5);
       ctx.restore();
     }
   }

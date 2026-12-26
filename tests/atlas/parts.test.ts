@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { Atlas, type AtlasIndex } from "@/features/atlas/data/model";
-import { partsIn, type Part } from "@/features/atlas/data/parts";
+import { indexParts, partsIn, searchParts, type Part } from "@/features/atlas/data/parts";
+import { categoryLabel } from "@/features/atlas/i18n";
 
 const read = (id: string): Atlas => new Atlas(JSON.parse(readFileSync(new URL(`../../public/atlas/${id}/index.json`, import.meta.url), "utf8")) as AtlasIndex);
 const atlas = read("bp3d43-lite");
@@ -61,5 +62,54 @@ describe("the parts of a structure", () => {
     a.concepts.forEach((c, ci) => {
       if (c.el.length > 1 && c.el.length < 300) walk({ ci, cat: null, els: c.el }, new Set());
     });
+  });
+
+  it("indexes and searches constituent parts in Vietnamese and English, scoped to the structure", () => {
+    const heart = whole(atlas, "heart");
+    const nameOf = (p: Part): string => (p.ci >= 0 ? (atlas.viNames[p.ci] || atlas.concepts[p.ci].name) : categoryLabel("vi", p.cat ?? "", p.cat ?? ""));
+    const otherOf = (p: Part): string => (p.ci >= 0 ? atlas.concepts[p.ci].name : "");
+    const idx = indexParts(atlas, heart, nameOf, otherOf);
+
+    expect(idx.nodes.length).toBeGreaterThan(5);
+
+    // Vietnamese with and without accents finds cardiac parts, never unrelated structures like femur
+    const byVi = searchParts(atlas, idx, "tâm thất");
+    const byPlain = searchParts(atlas, idx, "tam that");
+    expect(byVi.total).toBeGreaterThan(0);
+    expect(byPlain.total).toBeGreaterThan(0);
+    expect(byVi.tops.length).toBeGreaterThan(0);
+    expect(byVi.best).not.toBeNull();
+
+    // Unrelated organ outside heart returns 0 results even though it exists in the atlas
+    expect(searchParts(atlas, idx, "xương đùi").total).toBe(0);
+    expect(searchParts(atlas, idx, "femur").total).toBe(0);
+
+    // English query works
+    const byEn = searchParts(atlas, idx, "coronary");
+    expect(byEn.total).toBeGreaterThan(0);
+
+    // Category-group nodes (ci === -1, e.g. "Động mạch") are searchable too
+    const byCat = searchParts(atlas, idx, "động mạch");
+    expect(byCat.total).toBeGreaterThan(0);
+    expect(byCat.matched.size).toBe(byCat.total);
+
+    // Empty query returns empty result
+    expect(searchParts(atlas, idx, "   ")).toEqual({ total: 0, tops: [], matched: new Set(), ways: new Set(), best: null });
+  });
+
+  it("searches large compound structures (organ region) quickly and promotes matching branches cleanly", () => {
+    const region = whole(atlas, "organ region");
+    const nameOf = (p: Part): string => (p.ci >= 0 ? (atlas.viNames[p.ci] || atlas.concepts[p.ci].name) : categoryLabel("vi", p.cat ?? "", p.cat ?? ""));
+    const otherOf = (p: Part): string => (p.ci >= 0 ? atlas.concepts[p.ci].name : "");
+    const idx = indexParts(atlas, region, nameOf, otherOf);
+
+    const res = searchParts(atlas, idx, "động mạch");
+    expect(res.total).toBeGreaterThan(5);
+    expect(res.tops.length).toBeGreaterThan(0);
+    expect(res.tops.length).toBeLessThanOrEqual(res.total);
+    // Searching a term that also appears in the root ("cơ quan") still surfaces constituent children at top level
+    const organHits = searchParts(atlas, idx, "cơ quan");
+    expect(organHits.total).toBeGreaterThan(1);
+    expect(organHits.tops.every((t) => t !== idx.root)).toBe(true);
   });
 });

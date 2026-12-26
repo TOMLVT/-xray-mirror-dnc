@@ -6,9 +6,10 @@
 import { tr } from "../app/state";
 import { freeName, newId } from "../practice/model";
 import { toast } from "../ui/toast";
-import { board, boxOf, boxOfAll, commit, fitBoard, itemById, items, pick, pickedItems, room, shiftItems } from "./board";
+import { board, boxOf, boxOfAll, commit, fitBoard, flows, itemById, items, pick, pickedItems, room, shiftItems } from "./board";
 import { pruneFlows } from "./flowModel";
 import { type BoardItem, type FrameItem, frameBox, hugBox, membersOf, middleOf, type Pt, type Rect, setFrameBox, tidy, union } from "./model";
+import { layoutSplitDiagram } from "./splitLayout";
 
 /** What a mere click with the tool makes, in pixels. */
 const CLICK_SIZE = [360, 260] as const;
@@ -124,11 +125,41 @@ export function takeOutOfFrame(list: readonly BoardItem[]): void {
   commit();
 }
 
-/** Rows and columns in a frame, and the frame close round them. */
+/** Rows and columns in a frame, and the frame close round them (flow-aware when flows or split parts are inside). */
 export function tidyBoardFrame(f: FrameItem): void {
   const list = membersOf(items(), f.id);
   if (!list.length) return;
   const { l, t } = frameBox(f);
+  const idxById = new Map(list.map((it, i) => [it.id, i]));
+  const internal = flows().filter((fl) => idxById.has(fl.from) && idxById.has(fl.to));
+  if (f.split || internal.length > 0) {
+    const boxes = list.map(boxOf);
+    const maxW = Math.max(...boxes.map((b) => b.r - b.l));
+    const maxH = Math.max(...boxes.map((b) => b.b - b.t));
+    const specs = internal.map((fl) => ({ from: idxById.get(fl.from)!, to: idxById.get(fl.to)!, label: fl.label }));
+    const layout = layoutSplitDiagram(list.length, specs, maxW, maxH);
+    const fw = layout.frame.r - layout.frame.l;
+    const fh = layout.frame.b - layout.frame.t;
+    const fx = l + fw / 2;
+    const fy = t + fh / 2;
+    list.forEach((it, i) => {
+      const b = boxes[i];
+      const cx = (b.l + b.r) / 2;
+      const cy = (b.t + b.b) / 2;
+      it.x += fx + layout.centers[i][0] - cx;
+      it.y += fy + layout.centers[i][1] - cy;
+    });
+    internal.forEach((fl, i) => {
+      const ports = layout.ports[i] ?? {};
+      if (ports.fromPort) fl.fromPort = ports.fromPort;
+      else delete fl.fromPort;
+      if (ports.toPort) fl.toPort = ports.toPort;
+      else delete fl.toPort;
+    });
+    setFrameBox(f, { l, t, r: l + fw, b: t + fh });
+    commit();
+    return;
+  }
   const by = tidy(list.map(boxOf));
   list.forEach((i, n) => {
     i.x += by[n][0];

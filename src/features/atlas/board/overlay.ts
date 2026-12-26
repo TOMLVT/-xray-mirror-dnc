@@ -2,9 +2,11 @@
 
 import { $, cssColor, el } from "../app/dom";
 import { state, tr } from "../app/state";
+import { icon } from "../practice/icons";
 import { inlineEdit } from "../ui/inlineEdit";
-import { INSPECT_SVG, inspectStructure } from "../viewer/clones";
-import { board, boxOf, boxOfAll, commit, itemById, itemName, items, LINE, localBox, lookOnly, pick, pickedItems, renameItem, repaint, shape, toStage, wordsFont } from "./board";
+import { INSPECT_SVG, inspectPlanLayer, inspectStructure } from "../viewer/clones";
+import { planOf } from "../viewer/splitMode";
+import { board, boxOf, boxOfAll, collapseSplitFrame, commit, itemById, itemName, items, LINE, localBox, lookOnly, pick, pickedItems, renameItem, repaint, shape, splitFrameStats, toStage, wordsFont } from "./board";
 import { createFlowHosts, drawBoardFlows, flowDropTarget, hideBoardFlows, paintBoardFlows } from "./flows";
 import { showInBody } from "./inBody";
 import type { BoardItem, FrameItem, Guide, OrganItem, Rect, TextItem } from "./model";
@@ -130,20 +132,23 @@ function nameNode(it: OrganItem): HTMLElement {
   return n;
 }
 
-/** Look closer at what is on a card, in 3D. */
+/** Look closer at what is on a card, in 3D. Split-plan cards open with their full layer notes and colours. */
 export function inspectItem(it: OrganItem, opts?: { inBody?: boolean }): void {
+  const see = (): void => {
+    pick([it.id]);
+    showInBody();
+  };
+  if (it.splitSource && it.splitLayer && state.atlas) {
+    const plan = planOf(state.atlas.findById(it.splitSource));
+    const idx = plan?.layers.findIndex((l) => l.id === it.splitLayer) ?? -1;
+    if (plan && idx >= 0) {
+      inspectPlanLayer(plan, idx, see, opts);
+      return;
+    }
+  }
   const off = new Set(it.off);
   const els = shape(it)?.els.filter((e) => !off.has(state.atlas!.elements[e].k));
-  inspectStructure(
-    it.id,
-    it.concept,
-    els,
-    () => {
-      pick([it.id]);
-      showInBody();
-    },
-    opts,
-  );
+  inspectStructure(it.id, it.concept, els, see, opts);
 }
 
 /** The card a structure lies on, the same as those beside the body. */
@@ -183,19 +188,65 @@ function cardNode(it: OrganItem, order: number, hovered: boolean): void {
 function frameNode(it: FrameItem, order: number): void {
   let n = frames.get(it.id);
   if (!n) {
-    n = el("div", { class: "stage-frame" }, el("div", { class: "stage-frame-head", "data-item": it.id }, el("span", { class: "stage-frame-name" })));
-    frames.set(it.id, n);
+    const { id } = it;
+    const collapseBtn = el("button", {
+      type: "button",
+      class: "stage-frame-collapse",
+      tabindex: "-1",
+      html: icon("collapse"),
+    });
+    collapseBtn.append(el("span"));
+    collapseBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+    collapseBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      collapseSplitFrame(id);
+    });
+    const head = el("div", { class: "stage-frame-head", "data-item": id }, [
+      el("i", { class: "stage-frame-ic", html: icon("apart") }),
+      el("span", { class: "stage-frame-name" }),
+      el("span", { class: "stage-frame-note" }),
+      collapseBtn,
+    ]);
+    n = el("div", { class: "stage-frame" }, head);
+    frames.set(id, n);
     parts!.frames.appendChild(n);
   }
   const b = boxOf(it);
   const z = board.data!.view.zoom;
   const [x, y] = toStage([b.l, b.t]);
+  const isSplit = Boolean(it.split);
   Object.assign(n.style, { transform: `translate(${px(x)}, ${px(y)})`, width: px(it.w * z), height: px(it.h * z), zIndex: String(order) });
   n.classList.toggle("on", board.picked.has(it.id));
   n.classList.toggle("hover", board.hover === it.id && !board.busy);
   n.classList.toggle("drop", aids.drop === it.id || flowDropTarget() === it.id);
+  n.classList.toggle("split-frame", isSplit);
   const name = n.querySelector<HTMLElement>(".stage-frame-name")!;
   if (name.textContent !== itemName(it)) name.textContent = name.title = itemName(it);
+  const ic = n.querySelector<HTMLElement>(".stage-frame-ic")!;
+  const note = n.querySelector<HTMLElement>(".stage-frame-note")!;
+  const collapseBtn = n.querySelector<HTMLButtonElement>(".stage-frame-collapse")!;
+  ic.hidden = !isSplit;
+  note.hidden = !isSplit;
+  collapseBtn.hidden = !isSplit || it.locked || lookOnly();
+  if (isSplit) {
+    const stats = splitFrameStats(it);
+    const noteText = stats.flows > 0
+      ? tr("board.splitFrameNoteFlows", { n: stats.parts, f: stats.flows })
+      : tr("board.splitFrameNote", { n: stats.parts });
+    if (note.textContent !== noteText) note.textContent = noteText;
+    const tipParts = [tr("board.splitOrigin", { name: stats.originName })];
+    if (stats.order) tipParts.push(tr(`split.order.${stats.order}` as never));
+    const tip = tipParts.join(" · ");
+    if (note.title !== tip) note.title = tip;
+    const collapseLabel = tr("board.collapse");
+    const collapseTip = tr("board.collapseTo", { name: stats.originName });
+    const btnSpan = collapseBtn.querySelector("span")!;
+    if (btnSpan.textContent !== collapseLabel) btnSpan.textContent = collapseLabel;
+    if (collapseBtn.title !== collapseTip) {
+      collapseBtn.title = collapseTip;
+      collapseBtn.setAttribute("aria-label", collapseTip);
+    }
+  }
 }
 
 export function drawOverlay(): void {
@@ -304,7 +355,7 @@ export function drawOverlay(): void {
 export function renameOnBoard(id: string): void {
   drawOverlay();
   const it = itemById(id);
-  const span = (nodes.get(id) ?? frames.get(id))?.querySelector("span");
+  const span = frames.get(id)?.querySelector<HTMLElement>(".stage-frame-name") ?? nodes.get(id)?.querySelector<HTMLElement>("span");
   if (it && span) inlineEdit(span, itemName(it), (text) => renameItem(it, text), tr("practice.rename"));
 }
 
@@ -363,14 +414,26 @@ function paintFrame(ctx: CanvasRenderingContext2D, it: FrameItem, named: boolean
   const b = boxOf(it);
   const [x, y] = toStage([b.l, b.t]);
   ctx.save();
-  ctx.lineWidth = 1;
+  ctx.lineWidth = it.split ? 1.25 : 1;
   ctx.strokeStyle = ctx.fillStyle = ink;
-  ctx.globalAlpha = 0.2;
-  ctx.strokeRect(x, y, it.w * z, it.h * z);
-  ctx.globalAlpha = 0.68;
+  ctx.globalAlpha = it.split ? 0.26 : 0.2;
+  ctx.beginPath();
+  ctx.roundRect(x, y, it.w * z, it.h * z, 12);
+  ctx.stroke();
+  ctx.globalAlpha = 0.72;
   ctx.textAlign = "left";
   ctx.font = wordsFont(12);
-  if (named) ctx.fillText(itemName(it), x + 1, y - 13);
+  if (named) {
+    let caption = itemName(it);
+    if (it.split) {
+      const stats = splitFrameStats(it);
+      const summary = stats.flows > 0
+        ? tr("board.splitFrameNoteFlows", { n: stats.parts, f: stats.flows })
+        : tr("board.splitFrameNote", { n: stats.parts });
+      caption = `${caption} · ${summary}`;
+    }
+    ctx.fillText(caption, x + 2, y - 13);
+  }
   ctx.restore();
 }
 

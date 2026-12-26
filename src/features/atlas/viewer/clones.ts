@@ -13,6 +13,7 @@ import { at } from "../i18n";
 import { marksChanged, presenting } from "../practice/controller";
 import { newId } from "../practice/model";
 import { SplitDetailPopup } from "../split/detailPopup";
+import { defaultFlowLinks } from "../split/flows";
 import { LINK_COLOR } from "../split/links";
 import type { Plan } from "../split/plan";
 import { setCommentsOpen } from "../ui/comments";
@@ -135,6 +136,15 @@ export function inspectStructure(id: string, concept: string, some: number[] | u
     colors: new Map(tints()),
   };
   getDetailPopup().open(plan, 0, a, g, [], opts);
+}
+
+/** Open the interactive 3D detail popup on a specific layer of a split plan (with notes, colours, and flows). */
+export function inspectPlanLayer(plan: Plan, layerIndex: number, see: (ci: number) => void, opts?: { inBody?: boolean }): void {
+  const a = state.atlas;
+  const g = state.loaded?.geometry;
+  if (!a || !g || layerIndex < 0 || layerIndex >= plan.layers.length) return;
+  seeInBody = see;
+  getDetailPopup().open(plan, layerIndex, a, g, defaultFlowLinks(plan.links), opts);
 }
 
 /** Where a card is written to be on the page, as seen from the front. One in a frame goes with the frame. */

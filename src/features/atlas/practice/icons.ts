@@ -47,6 +47,7 @@ const P = {
   unlock: '<rect x="5.5" y="10.5" width="13" height="9" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 6.8-1.2"/>',
   names: '<path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h6.8a2 2 0 0 1 1.4.6l5.3 5.6a1.2 1.2 0 0 1 0 1.6l-5.3 5.6a2 2 0 0 1-1.4.6H6.5A2.5 2.5 0 0 1 4 16.5z"/><path d="M8.5 12h.01"/>',
   apart: '<path d="M9.5 9.5L4 4M4 8.5V4h4.5M14.5 14.5L20 20M20 15.5V20h-4.5M14.5 9.5L20 4M15.5 4H20v4.5M9.5 14.5L4 20M8.5 20H4v-4.5"/>',
+  collapse: '<path d="M4 4l5.5 5.5M5 9.5h4.5V5M20 20l-5.5-5.5M19 14.5h-4.5V19M20 4l-5.5 5.5M14.5 5v4.5H19M4 20l5.5-5.5M9.5 19v-4.5H5"/>',
   tidy: '<rect x="4" y="4" width="4" height="4" rx="1"/><rect x="4" y="16" width="4" height="4" rx="1"/><rect x="16" y="4" width="4" height="4" rx="1"/><rect x="16" y="16" width="4" height="4" rx="1"/><rect x="10" y="10" width="4" height="4" rx="1"/>',
   scale: '<path d="M4 17.5h16M4 14v7M20 14v7"/><rect x="5" y="4" width="4" height="7" rx="1"/><rect x="12" y="4" width="7" height="7" rx="1"/>',
   copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/>',

@@ -5,6 +5,7 @@ import {
 import {
   autoFlowPorts, buildFlowPath, cloneFlowsForIds, computeEdgeSlots, flowOk, makeFlow, nearestFlowPort, portAnchor, previewFlow, pruneFlows,
 } from "../../src/features/atlas/board/flowModel";
+import { layoutSplitDiagram, retargetFlowsForCollapse, retargetFlowsForSplit } from "../../src/features/atlas/board/splitLayout";
 import { boxFrom, drawnAt, nearestPlaceSide, normalizeYaw, outline, PLACE_SIDES, placeOn, placeYaw, projectCenter, sightThrough } from "../../src/features/atlas/board/shape";
 import type { Atlas } from "../../src/features/atlas/data/model";
 import { activePage, changeSource, contentKey, newFile, pageState, parseFile } from "../../src/features/atlas/practice/model";
@@ -332,5 +333,136 @@ describe("in-body placement multi-angle views", () => {
       expect(fromBody[0]).toBeCloseTo(fromOrgan[0], 5);
       expect(fromBody[1]).toBeCloseTo(fromOrgan[1], 5);
     }
+  });
+});
+
+describe("board split-into-parts frames, flow-aware layout, and collapse", () => {
+  it("lays out Heart's 6 layers & 4 flows cleanly inside a frame without overlap or skips", () => {
+    // Heart recipe: 0:coronary, 1:veins, 2:wall, 3:papillary, 4:valves, 5:cavity
+    const links = [
+      { from: 0, to: 2, label: "Máu giàu oxy nuôi cơ tim" },
+      { from: 2, to: 1, label: "Máu nghèo oxy" },
+      { from: 3, to: 4, label: "Giữ lá van" },
+      { from: 5, to: 4, label: "Thất bóp, máu qua van" },
+    ];
+    const cardW = 176;
+    const cardH = 160;
+    const layout = layoutSplitDiagram(6, links, cardW, cardH);
+
+    expect(layout.centers).toHaveLength(6);
+    expect(layout.cols).toBe(3);
+    expect(layout.rows).toBe(2);
+
+    const cardRects: Rect[] = layout.centers.map(([cx, cy]) => ({
+      l: cx - cardW / 2,
+      t: cy - cardH / 2,
+      r: cx + cardW / 2,
+      b: cy + cardH / 2,
+    }));
+
+    // Every card lies strictly inside the frame with padding for titles and margins.
+    for (const r of cardRects) {
+      expect(r.l).toBeGreaterThanOrEqual(layout.frame.l + 30);
+      expect(r.r).toBeLessThanOrEqual(layout.frame.r - 30);
+      expect(r.t).toBeGreaterThanOrEqual(layout.frame.t + 50);
+      expect(r.b).toBeLessThanOrEqual(layout.frame.b - 30);
+    }
+
+    // No two cards overlap and generous corridor exists between adjacent cards for flow pills.
+    for (let i = 0; i < cardRects.length; i++) {
+      for (let j = i + 1; j < cardRects.length; j++) {
+        expect(meets(cardRects[i], cardRects[j])).toBe(false);
+      }
+    }
+
+    // All 4 Heart flows connect directly adjacent cards (zero skips -> no pinned arc ports needed).
+    for (const p of layout.ports) {
+      expect(p).toEqual({});
+    }
+  });
+
+  it("pins outer arc ports and expands frame margins when a flow must skip a card in a row", () => {
+    // 3 cards in 1 row with a triangle (0->1, 1->2, 0->2): one link must span across the middle card.
+    const links = [
+      { from: 0, to: 1, label: "A → B" },
+      { from: 1, to: 2, label: "B → C" },
+      { from: 0, to: 2, label: "A → C" },
+    ];
+    const layout = layoutSplitDiagram(3, links, 160, 140);
+    expect(layout.rows).toBe(1);
+    expect(layout.cols).toBe(3);
+    const arcPorts = layout.ports.filter((p) => p.fromPort && p.fromPort === p.toPort);
+    expect(arcPorts).toHaveLength(1);
+    expect(arcPorts[0]).toEqual({ fromPort: "top", toPort: "top" });
+  });
+
+  it("lays out link-less parts in a neat non-overlapping grid inside the frame", () => {
+    const layout = layoutSplitDiagram(5, [], 160, 150);
+    expect(layout.centers).toHaveLength(5);
+    const rects = layout.centers.map(([cx, cy]) => box(cx - 80, cy - 75, 160, 150));
+    for (let i = 0; i < rects.length; i++) {
+      for (let j = i + 1; j < rects.length; j++) expect(meets(rects[i], rects[j])).toBe(false);
+    }
+  });
+
+  it("retargets external flows across split and collapse while dropping internal split flows", () => {
+    const external = makeFlow("f_ext", "frame_1", "heart_1", { label: "Tuần hoàn" });
+    const afterSplit = retargetFlowsForSplit([external], "heart_1", "split_frame_1");
+    expect(afterSplit).toHaveLength(1);
+    expect(afterSplit[0]).toMatchObject({ id: "f_ext", from: "frame_1", to: "split_frame_1", label: "Tuần hoàn" });
+
+    const internal1 = makeFlow("f_int1", "part_coronary", "part_wall", { label: "Máu giàu oxy nuôi cơ tim" });
+    const internal2 = makeFlow("f_int2", "part_wall", "part_veins", { label: "Máu nghèo oxy" });
+    const fromPartExternal = makeFlow("f_out", "part_veins", "other_organ", { label: "Ra ngoài" });
+    const removed = new Set(["split_frame_1", "part_coronary", "part_wall", "part_veins"]);
+
+    const afterCollapse = retargetFlowsForCollapse(
+      [...afterSplit, internal1, internal2, fromPartExternal],
+      removed,
+      "heart_1",
+    );
+    expect(afterCollapse).toHaveLength(2);
+    expect(afterCollapse.map((f) => [f.id, f.from, f.to])).toEqual([
+      ["f_ext", "frame_1", "heart_1"],
+      ["f_out", "heart_1", "other_organ"],
+    ]);
+  });
+
+  it("validates split-frame origin metadata and split-part fields in boardOk and parseFile", () => {
+    const origin = organ({ id: "orig_heart", concept: "FMA7088", card: [180, 170] });
+    const splitFrame: FrameItem = {
+      id: "sf1",
+      name: "Khung tách: Tim",
+      x: 0,
+      y: 0,
+      roll: 0,
+      alpha: 1,
+      color: null,
+      hidden: false,
+      locked: false,
+      kind: "frame",
+      w: 840,
+      h: 560,
+      split: { organ: origin, order: "depth" },
+    };
+    const partCard = organ({
+      id: "p1",
+      frame: "sf1",
+      concept: "FMA7088",
+      meshes: ["FJ100"],
+      card: [176, 160],
+      splitSource: "FMA7088",
+      splitLayer: "coronary",
+    });
+
+    expect(boardOk({ ...newBoard(), items: [splitFrame, partCard] })).toBe(true);
+    expect(boardOk({ ...newBoard(), items: [{ ...splitFrame, split: { organ: origin, order: "invalid" as never } }] })).toBe(false);
+    expect(boardOk({ ...newBoard(), items: [{ ...splitFrame, split: { organ: { ...origin, scale: 0 } } }] })).toBe(false);
+    expect(boardOk({ ...newBoard(), items: [{ ...partCard, splitLayer: 42 as never }] })).toBe(false);
+
+    const file = newFile("me", "Sơ đồ tim", "bp3d43-lite", "Trang 1", 1, true);
+    activePage(file).board!.items.push(splitFrame, partCard);
+    const parsed = parseFile(JSON.parse(JSON.stringify(file)));
+    expect(parsed?.pages[0].board?.items[0]).toMatchObject({ id: "sf1", split: { order: "depth" } });
   });
 });

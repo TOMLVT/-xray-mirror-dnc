@@ -262,8 +262,8 @@ try { var a = JSON.parse(localStorage.getItem("xr_atlas_accent_css") || "null");
     <div class="scrim" id="scrim" hidden></div>
   </main>
 
-  <div class="insp-resizer side-resizer" id="sideResizer" role="separator" aria-orientation="vertical" tabindex="0" aria-controls="sidebar" data-i18n-title="insp.resize" aria-label="Resize panel"></div>
-  <div class="insp-resizer" id="inspResizer" role="separator" aria-orientation="vertical" tabindex="0" aria-controls="inspector" data-i18n-title="insp.resize" aria-label="Resize panel"></div>
+  <div class="insp-resizer side-resizer" id="sideResizer" role="separator" aria-orientation="vertical" tabindex="0" aria-controls="sidebar" data-i18n-title="insp.resize" aria-label="Resize panel"><span class="resizer-grip" aria-hidden="true"><svg viewBox="0 0 16 24" aria-hidden="true"><path d="M8 5.5v13M4.8 9.2L2 12l2.8 2.8M11.2 9.2L14 12l-2.8 2.8"/></svg></span></div>
+  <div class="insp-resizer" id="inspResizer" role="separator" aria-orientation="vertical" tabindex="0" aria-controls="inspector" data-i18n-title="insp.resize" aria-label="Resize panel"><span class="resizer-grip" aria-hidden="true"><svg viewBox="0 0 16 24" aria-hidden="true"><path d="M8 5.5v13M4.8 9.2L2 12l2.8 2.8M11.2 9.2L14 12l-2.8 2.8"/></svg></span></div>
   <aside class="inspector" id="inspector">
     <nav class="tabs insp-tabs" role="tablist" aria-label="Mode">
       <button id="modeInfo" class="tab" role="tab" aria-selected="false" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.1"/></svg><span data-i18n="board.about">About</span></button>

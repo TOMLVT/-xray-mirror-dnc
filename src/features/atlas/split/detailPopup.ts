@@ -149,12 +149,16 @@ const ICON = {
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.1"/>',
   body: '<circle cx="12" cy="6.6" r="1.6"/><path d="M9 10h6l-.8 4.2h-1l-.4 4h-1.6l-.4-4h-1z"/><path d="M3.5 7.5v-4h4M20.5 7.5v-4h-4M3.5 16.5v4h4M20.5 16.5v4h-4"/>',
   parts: '<rect x="3" y="3" width="7" height="5" rx="1.4"/><rect x="14" y="9.5" width="7" height="5" rx="1.4"/><rect x="14" y="16.5" width="7" height="5" rx="1.4"/><path d="M6.5 8v9.5a1.5 1.5 0 0 0 1.5 1.5h6M6.5 12H14"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
   comment: '<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>',
 };
 
 const svg = (path: string): string => `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
 const rgbCss = (c: Rgb): string => `rgb(${c.map((v) => Math.round(v * 255)).join(",")})`;
 const SVG_NS = "http://www.w3.org/2000/svg";
+const POPUP_SPLIT_KEY = "xr_atlas_popup_split_v1";
+const MIN_STAGE_W = 280;
+const MIN_INFO_W = 280;
 
 const TURN_SVG = '<path d="M20 11a8.2 8.2 0 0 0-14.6-3.6M4 13a8.2 8.2 0 0 0 14.6 3.6"/><path d="M5 3.4v4.2h4.2M19 20.6v-4.2h-4.2"/>';
 const TURN_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(
@@ -274,12 +278,21 @@ function buildMergedGeometry(
 export class SplitDetailPopup {
   private backdrop: HTMLElement | null = null;
   private modal: HTMLElement | null = null;
+  private infoWidthRatio: number | null = (() => {
+    try {
+      const v = Number(localStorage.getItem(POPUP_SPLIT_KEY));
+      return Number.isFinite(v) && v >= 0.15 && v <= 0.85 ? v : null;
+    } catch {
+      return null;
+    }
+  })();
   private renderer: THREE.WebGLRenderer | null = null;
   private scene: THREE.Scene | null = null;
   private camera: THREE.PerspectiveCamera | null = null;
   private entries: MeshEntry[] = [];
   private raf = 0;
   private resizeObs: ResizeObserver | null = null;
+  private bodyResizeObs: ResizeObserver | null = null;
 
   private yaw = 0.4;
   private pitch = 0.16;
@@ -326,6 +339,8 @@ export class SplitDetailPopup {
   private tab: TabId = "info";
   private chosen: { part: Part; whole: boolean } | null = null;
   private tree: PartTree | null = null;
+  private clearPartsSearch: (() => boolean) | null = null;
+  private partsSearchTimer = 0;
   private showPart: (() => void) | null = null;
   private focusBefore: HTMLElement | null = null;
 
@@ -350,6 +365,9 @@ export class SplitDetailPopup {
       e.stopPropagation();
       if (this.stageWrapEl?.querySelector(".split-flow-editor")) {
         this.apartCloseEditor?.();
+        return;
+      }
+      if (this.tab === "parts" && this.clearPartsSearch?.()) {
         return;
       }
       this.close();
@@ -415,7 +433,7 @@ export class SplitDetailPopup {
 
   /** Tab goes round inside the popup. */
   private keepFocus(e: KeyboardEvent): void {
-    const all = [...this.modal!.querySelectorAll<HTMLElement>("button, a[href], summary, [tabindex='0']")].filter((n) => n.tabIndex >= 0 && n.checkVisibility({ visibilityProperty: true }));
+    const all = [...this.modal!.querySelectorAll<HTMLElement>("button, input, a[href], summary, [tabindex='0']")].filter((n) => n.tabIndex >= 0 && n.checkVisibility({ visibilityProperty: true }));
     const at = document.activeElement;
     const [first, last] = [all[0], all[all.length - 1]];
     if (!first || (this.modal!.contains(at) && at !== (e.shiftKey ? first : last) && !(e.shiftKey && at === this.modal))) return;
@@ -508,8 +526,13 @@ export class SplitDetailPopup {
     this.raf = 0;
     this.resizeObs?.disconnect();
     this.resizeObs = null;
+    this.bodyResizeObs?.disconnect();
+    this.bodyResizeObs = null;
     clearTimeout(this.apartTimer);
     this.apartTimer = 0;
+    clearTimeout(this.partsSearchTimer);
+    this.partsSearchTimer = 0;
+    this.clearPartsSearch = null;
     this.hideHoverTip();
     this.apartCloseEditor?.();
     this.apartCloseEditor = null;
@@ -817,13 +840,25 @@ export class SplitDetailPopup {
     }
     stageWrap.append(canvas, viewsBar, hint, hoverTip, toolsBar);
 
-    // Right: two tabs, what there is to know about the part chosen and where it lies
+    // Right: tabs for info, place in body, constituent parts (with live search), and notes
     const info = createEl("div", "split-popup-info");
+    const fmtNum = (val: number): string => val.toLocaleString(locale === "vi" ? "vi-VN" : "en-US");
     const nameOfPart = (p: Part): string => (p.ci >= 0 ? this.cb.nameOf(p.ci) : p === whole ? layerName : this.cb.panels.catName(p.cat ?? ""));
     const tree = new PartTree(
       atlas,
       whole,
-      { nameOf: nameOfPart, otherOf: (p) => (p.ci >= 0 ? this.cb.panels.otherName(p.ci) : ""), countTitle: (k) => this.tr("tree.parts", { n: k }), label: this.tr("split.popupParts") },
+      {
+        nameOf: nameOfPart,
+        otherOf: (p) => (p.ci >= 0 ? this.cb.panels.otherName(p.ci) : ""),
+        countTitle: (k) => this.tr("tree.parts", { n: fmtNum(k) }),
+        foundText: (total, topCount, max) =>
+          !total
+            ? this.tr("search.none")
+            : topCount > max
+              ? this.tr("search.foundMost", { n: fmtNum(total), m: fmtNum(max) })
+              : this.tr("search.found", { n: fmtNum(total) }),
+        label: this.tr("split.popupParts"),
+      },
       (part, all) => {
         this.chosen = { part, whole: all };
         this.lit = all ? null : new Set(part.els);
@@ -841,8 +876,70 @@ export class SplitDetailPopup {
     const pane = createEl("div", "sp-pane");
     pane.setAttribute("role", "tabpanel");
     pane.id = "spPane";
+
     const parts = createEl("section", "sp-sec sp-parts");
-    parts.append(tree.node);
+    const searchWrap = createEl("div", "sp-parts-head");
+    const searchField = createEl("div", "sp-parts-search");
+    const searchIcon = createEl("span", "search-ic");
+    searchIcon.innerHTML = svg(ICON.search);
+    searchIcon.setAttribute("aria-hidden", "true");
+    const searchInput = createEl("input") as HTMLInputElement;
+    searchInput.type = "search";
+    searchInput.autocomplete = "off";
+    searchInput.spellcheck = false;
+    searchInput.placeholder = this.tr("search.placeholder");
+    searchInput.setAttribute("aria-label", this.tr("search.placeholder"));
+    const searchClear = createEl("button", "search-clear") as HTMLButtonElement;
+    searchClear.type = "button";
+    searchClear.hidden = true;
+    searchClear.innerHTML = svg(ICON.close);
+    searchClear.title = this.tr("search.clear");
+    searchClear.setAttribute("aria-label", this.tr("search.clear"));
+    searchField.append(searchIcon, searchInput, searchClear);
+    searchWrap.append(searchField);
+
+    const syncPartsSearch = (): void => {
+      clearTimeout(this.partsSearchTimer);
+      this.partsSearchTimer = 0;
+      searchClear.hidden = !searchInput.value;
+      tree.filter(searchInput.value);
+    };
+    const clearSearch = (focusInput = false): boolean => {
+      if (!searchInput.value && !tree.hasQuery) return false;
+      searchInput.value = "";
+      syncPartsSearch();
+      if (focusInput) searchInput.focus({ preventScroll: true });
+      return true;
+    };
+    this.clearPartsSearch = () => clearSearch(false);
+
+    searchInput.addEventListener("input", () => {
+      searchClear.hidden = !searchInput.value;
+      clearTimeout(this.partsSearchTimer);
+      this.partsSearchTimer = window.setTimeout(syncPartsSearch, searchInput.value ? 70 : 0);
+    });
+    searchClear.addEventListener("click", () => clearSearch(true));
+    searchInput.addEventListener("keydown", (e) => {
+      if (e.isComposing) return;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        syncPartsSearch();
+        tree.enterFromSearch();
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        syncPartsSearch();
+        tree.selectBest();
+      } else if (e.key === "Escape") {
+        if (clearSearch(false)) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }
+    });
+
+    const partsScroll = createEl("div", "sp-parts-scroll");
+    partsScroll.append(tree.foundNote, tree.node);
+    parts.append(searchWrap, partsScroll);
     const about = createEl("div", "sp-about-box");
     const commentsBox = createEl("section", "comments-panel sp-comments");
     commentsBox.hidden = true;
@@ -954,9 +1051,22 @@ export class SplitDetailPopup {
     }
     info.append(tabs, pane);
 
-    body.append(stageWrap, info);
+    const resizer = createEl("div", "sp-resizer");
+    resizer.setAttribute("role", "separator");
+    resizer.setAttribute("aria-orientation", "vertical");
+    resizer.tabIndex = 0;
+    const resizeHint = this.tr("insp.resize");
+    resizer.title = resizeHint;
+    resizer.setAttribute("aria-label", resizeHint);
+    const grip = createEl("span", "resizer-grip");
+    grip.setAttribute("aria-hidden", "true");
+    grip.innerHTML = '<svg viewBox="0 0 16 24" aria-hidden="true"><path d="M8 5.5v13M4.8 9.2L2 12l2.8 2.8M11.2 9.2L14 12l-2.8 2.8"/></svg>';
+    resizer.append(grip);
+
+    body.append(stageWrap, resizer, info);
     modal.append(head, body);
     this.backdrop.append(modal);
+    this.bindBodyResizer(body, info, resizer, modal);
 
     this.initViewer(canvas, stageWrap, plan, layer, atlas, this.currentGeom);
     if (this.inBody) {
@@ -970,6 +1080,90 @@ export class SplitDetailPopup {
       this.dist = this.targetDist = this.bodyFrameDist;
     }
     this.showPart();
+  }
+
+  /** Enable dragging the divider between the 3D stage and info panel to resize both sides freely. */
+  private bindBodyResizer(body: HTMLElement, info: HTMLElement, handle: HTMLElement, modal: HTMLElement): void {
+    const bounds = (): { total: number; min: number; max: number } => {
+      const total = body.getBoundingClientRect().width;
+      const max = Math.max(MIN_INFO_W, Math.round(total - MIN_STAGE_W));
+      return { total, min: MIN_INFO_W, max };
+    };
+    const saveRatio = (ratio: number | null): void => {
+      this.infoWidthRatio = ratio;
+      try {
+        if (ratio === null) localStorage.removeItem(POPUP_SPLIT_KEY);
+        else localStorage.setItem(POPUP_SPLIT_KEY, ratio.toFixed(4));
+      } catch {
+        /* ignore storage errors */
+      }
+    };
+    const applyWidth = (px: number | null, persist = true): void => {
+      if (px === null) {
+        body.style.removeProperty("--sp-info-w");
+        handle.removeAttribute("aria-valuenow");
+        if (persist) saveRatio(null);
+        return;
+      }
+      const { total, min, max } = bounds();
+      if (total <= 0) return;
+      const clamped = Math.round(Math.max(min, Math.min(max, px)));
+      body.style.setProperty("--sp-info-w", `${clamped}px`);
+      handle.setAttribute("aria-valuenow", String(clamped));
+      handle.setAttribute("aria-valuemin", String(min));
+      handle.setAttribute("aria-valuemax", String(max));
+      if (persist) saveRatio(clamped / total);
+    };
+    const syncSaved = (): void => {
+      if (this.infoWidthRatio === null) return;
+      const { total } = bounds();
+      if (total > MIN_STAGE_W + MIN_INFO_W) applyWidth(total * this.infoWidthRatio, false);
+    };
+    requestAnimationFrame(syncSaved);
+    this.bodyResizeObs?.disconnect();
+    this.bodyResizeObs = new ResizeObserver(() => {
+      if (!drag) syncSaved();
+    });
+    this.bodyResizeObs.observe(body);
+
+    let drag: { x: number; w: number } | null = null;
+    handle.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      handle.setPointerCapture(e.pointerId);
+      drag = { x: e.clientX, w: info.getBoundingClientRect().width };
+      handle.classList.add("active");
+      modal.classList.add("resizing");
+    });
+    handle.addEventListener("pointermove", (e) => {
+      if (!drag) return;
+      // Dragging left widens the right info panel; dragging right widens the 3D stage.
+      applyWidth(drag.w - (e.clientX - drag.x), false);
+    });
+    const end = (): void => {
+      if (!drag) return;
+      drag = null;
+      handle.classList.remove("active");
+      modal.classList.remove("resizing");
+      applyWidth(info.getBoundingClientRect().width, true);
+    };
+    handle.addEventListener("pointerup", end);
+    handle.addEventListener("pointercancel", end);
+    handle.addEventListener("dblclick", () => applyWidth(null, true));
+    handle.addEventListener("keydown", (e) => {
+      const step = e.shiftKey ? 60 : 24;
+      const w = info.getBoundingClientRect().width;
+      const { min, max } = bounds();
+      if (e.key === "ArrowLeft") applyWidth(w + step, true);
+      else if (e.key === "ArrowRight") applyWidth(w - step, true);
+      else if (e.key === "Home") applyWidth(min, true);
+      else if (e.key === "End") applyWidth(max, true);
+      else if (e.key === "Enter" || e.key === "0") applyWidth(null, true);
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+    });
   }
 
   /** What is written for a layer of a structure taken apart: its note, and how it works with the others. */

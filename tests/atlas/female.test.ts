@@ -51,6 +51,8 @@ describe("female atlas (Human Reference Atlas, Visible Human Female)", () => {
     const box = (name: string): number[] => atlas.elements[atlas.concepts.find((c) => c.name === name)!.el[0]].b;
     expect(box("left ovary")[0]).toBeGreaterThan(0);
     expect(box("right ovary")[3]).toBeLessThan(0);
+    expect(box("right middle pharyngeal constrictor")[3]).toBeLessThan(0);
+    expect(atlas.concepts.find((c) => c.name === "left middle pharyngeal constrictor")).toBeUndefined();
   });
 
   it("gives every structure a unique id and hides the placenta at first", () => {

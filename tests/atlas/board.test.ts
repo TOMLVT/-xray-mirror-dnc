@@ -5,7 +5,7 @@ import {
 import {
   autoFlowPorts, buildFlowPath, cloneFlowsForIds, computeEdgeSlots, flowOk, makeFlow, nearestFlowPort, portAnchor, previewFlow, pruneFlows,
 } from "../../src/features/atlas/board/flowModel";
-import { boxFrom, drawnAt, outline, placeOn, sightThrough } from "../../src/features/atlas/board/shape";
+import { boxFrom, drawnAt, nearestPlaceSide, normalizeYaw, outline, PLACE_SIDES, placeOn, placeYaw, projectCenter, sightThrough } from "../../src/features/atlas/board/shape";
 import type { Atlas } from "../../src/features/atlas/data/model";
 import { activePage, changeSource, contentKey, newFile, pageState, parseFile } from "../../src/features/atlas/practice/model";
 import type { AtlasGeometry } from "../../src/features/atlas/viewer/renderer";
@@ -281,5 +281,56 @@ describe("Figma-style flow connectors on a board", () => {
     expect(boardOk(p.board)).toBe(true);
     expect(contentKey(pageState(p))).not.toBe(before);
     expect(parseFile(JSON.parse(JSON.stringify(f)))?.pages[0].board?.flows).toHaveLength(1);
+  });
+});
+
+describe("in-body placement multi-angle views", () => {
+  it("maps front, back, left, right to canonical anatomical yaws and recovers nearest side", () => {
+    expect(PLACE_SIDES).toEqual(["front", "back", "left", "right"]);
+    expect(placeYaw("front")).toBe(0);
+    expect(placeYaw("back")).toBeCloseTo(Math.PI);
+    expect(placeYaw("left")).toBeCloseTo(Math.PI / 2);
+    expect(placeYaw("right")).toBeCloseTo(-Math.PI / 2);
+    for (const side of PLACE_SIDES) expect(nearestPlaceSide(placeYaw(side))).toBe(side);
+    expect(nearestPlaceSide(2 * Math.PI + 0.1)).toBe("front");
+    expect(nearestPlaceSide(-Math.PI + 0.05)).toBe("back");
+    expect(normalizeYaw(3 * Math.PI)).toBeCloseTo(Math.PI);
+    expect(normalizeYaw(-Math.PI)).toBeCloseTo(Math.PI);
+  });
+
+  it("keeps multiple shapes aligned at the same 3D world center from every horizontal angle", () => {
+    const cornersA = [0, 1, 2, 3, 4, 5, 6, 7].flatMap((i) => [(i & 1) * 2, ((i >> 1) & 1) * 2, ((i >> 2) & 1) * 2]);
+    const cornersB = [0, 1, 2, 3, 4, 5, 6, 7].flatMap((i) => [4 + (i & 1) * 2, 1 + ((i >> 1) & 1) * 2, 3 + ((i >> 2) & 1) * 2]);
+    const makeShape = (corners: number[], box: [number, number, number, number, number, number]) => {
+      const geo = { positions: new Float32Array(corners), positionSize: 3, indices: new Uint32Array([0, 1, 2, 3, 4, 5, 6, 7, 0]), quant: null } as unknown as AtlasGeometry;
+      const atlas = { elements: [{ o: 0, n: 9 }], bbox: () => box } as unknown as Atlas;
+      return outline(atlas, geo, [0]);
+    };
+    const body = makeShape(cornersA, [0, 0, 0, 2, 2, 2]);
+    const organShape = makeShape(cornersB, [4, 1, 3, 6, 3, 5]);
+    const focus = organShape.center;
+    const scale = 120;
+
+    for (const yaw of [0, Math.PI / 2, Math.PI, -Math.PI / 2, 0.73]) {
+      const view = { ...projectCenter(focus, yaw, 0, scale), zoom: 1 };
+      const projectPoint = (s: typeof body, pt: readonly number[]) => {
+        const p = projectCenter(s.center, yaw, 0, scale);
+        const { mvp } = drawnAt(s, { x: p.x, y: p.y, roll: 0, scale, yaw, pitch: 0 }, view, 650, 860);
+        return [
+          mvp[0] * pt[0] + mvp[4] * pt[1] + mvp[8] * pt[2] + mvp[12],
+          mvp[1] * pt[0] + mvp[5] * pt[1] + mvp[9] * pt[2] + mvp[13],
+        ];
+      };
+      // The focused organ's own center always lands at NDC (0, 0), and both shapes agree on shared world points.
+      const ndcFocus = projectPoint(organShape, focus);
+      expect(ndcFocus[0]).toBeCloseTo(0, 5);
+      expect(ndcFocus[1]).toBeCloseTo(0, 5);
+
+      const probe = [2.5, 1.5, 2.0];
+      const fromBody = projectPoint(body, probe);
+      const fromOrgan = projectPoint(organShape, probe);
+      expect(fromBody[0]).toBeCloseTo(fromOrgan[0], 5);
+      expect(fromBody[1]).toBeCloseTo(fromOrgan[1], 5);
+    }
   });
 });

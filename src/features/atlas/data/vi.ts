@@ -18,6 +18,41 @@ export function foldVi(s: string): string {
 
 // Phrases that translate as a whole (checked longest first, before single words).
 const PHRASES: Record<string, string> = {
+  "respiratory tract": "đường hô hấp",
+  "gastrointestinal tract": "ống tiêu hóa",
+  "urinary tract": "đường tiết niệu",
+  "iliotibial tract": "dải chậu chày",
+  "pulmonary trunk": "thân động mạch phổi",
+  "pulmonary valve": "van động mạch phổi",
+  "mesenteric artery": "động mạch mạc treo tràng",
+  "mesenteric vein": "tĩnh mạch mạc treo tràng",
+  "spinal artery": "động mạch tủy sống",
+  "spinal vein": "tĩnh mạch tủy sống",
+  "maxillary artery": "động mạch hàm",
+  "maxillary vein": "tĩnh mạch hàm",
+  "arteria princeps pollicis": "động mạch chính ngón cái",
+  "princeps pollicis artery": "động mạch chính ngón cái",
+  "lateral cord": "bó ngoài",
+  "medial cord": "bó trong",
+  "posterior cord": "bó sau",
+  "tentorium cerebelli": "lều tiểu não",
+  "pineal body": "thể tùng",
+  "linea alba": "đường trắng",
+  "rhomboid major": "cơ trám lớn",
+  "rhomboid minor": "cơ trám bé",
+  "spinal part": "phần gai",
+  "taenia coli": "dải cơ dọc đại tràng",
+  "taenia libera": "dải cơ dọc tự do",
+  "taenia mesocolica": "dải cơ dọc mạc treo đại tràng",
+  "taenia omentalis": "dải cơ dọc mạc nối",
+  "cuneiform cartilage": "sụn chêm",
+  "secondary molar tooth": "răng hàm vĩnh viễn",
+  "secondary premolar tooth": "răng tiền hàm vĩnh viễn",
+  "secondary canine tooth": "răng nanh vĩnh viễn",
+  "secondary incisor tooth": "răng cửa vĩnh viễn",
+  "secondary tooth": "răng vĩnh viễn",
+  "ring finger": "ngón nhẫn",
+  "dorsal carpal": "mu cổ tay",
   "spinal cord": "tủy sống",
   "small intestine": "ruột non",
   "large intestine": "ruột già",
@@ -58,6 +93,7 @@ const PHRASES: Record<string, string> = {
   "hepatovenous segment vi": "hạ phân thùy gan VI",
   "hepatovenous segment vii": "hạ phân thùy gan VII",
   "hepatovenous segment viii": "hạ phân thùy gan VIII",
+  "hepatovenous segment ix": "hạ phân thùy gan IX",
   "thoracic segment": "đoạn ngực",
   "abdominal segment": "đoạn bụng",
   "muscle organ": "cơ",
@@ -223,7 +259,7 @@ const WORDS: Record<string, string> = {
   cartilaginous: "sụn", tendinous: "gân", membranous: "màng", vascular: "mạch", venous: "tĩnh mạch",
   arterial: "động mạch", neural: "thần kinh", nervous: "thần kinh", glandular: "tuyến", muscular: "cơ",
   skeletal: "xương", systemic: "hệ thống", segmental: "phân thùy", subsegmental: "hạ phân thùy",
-  lobar: "thùy", lobular: "tiểu thùy", secondary: "thứ cấp", primary: "nguyên phát", digital: "ngón",
+  lobar: "thùy", lobular: "tiểu thùy", secondary: "thứ cấp", primary: "nguyên phát", permanent: "vĩnh viễn", digital: "ngón",
   collateral: "bên", perforating: "xuyên", sagittal: "dọc", axial: "trục", polar: "cực", irregular: "không đều",
   intrinsic: "nội tại", extrinsic: "ngoại lai", anatomical: "giải phẫu", heterogeneous: "không đồng nhất",
   cavitated: "có khoang", investing: "bọc", suspensory: "treo", variant: "biến thể", red: "đỏ", white: "trắng",
@@ -295,7 +331,7 @@ const WORDS: Record<string, string> = {
   breast: "vú", mammary: "vú", lymph: "bạch huyết", lymphatic: "bạch huyết",
   // nervous system
   brain: "não", cerebral: "não", cerebrum: "đại não", cerebellum: "tiểu não", cerebellar: "tiểu não",
-  brainstem: "thân não", midbrain: "não giữa", forebrain: "não trước", hindbrain: "não sau",
+  brainstem: "thân não", midbrain: "trung não", forebrain: "não trước", hindbrain: "não sau",
   telencephalon: "đoan não", diencephalon: "gian não", pons: "cầu não", pontine: "cầu não",
   medulla: "hành tủy", medullary: "tủy", thalamus: "đồi thị", hypothalamus: "vùng dưới đồi",
   hypothalamic: "vùng dưới đồi", hippocampus: "hồi hải mã", hippocampal: "hải mã", amygdala: "hạnh nhân",
@@ -336,8 +372,8 @@ const WORDS: Record<string, string> = {
   costocervical: "sườn cổ", thyrocervical: "giáp cổ", iliolumbar: "chậu thắt lưng", ophthalmic: "mắt",
   supratrochlear: "trên ròng rọc", infratrochlear: "dưới ròng rọc", suprascapular: "trên vai",
   subscapular: "dưới vai", masseteric: "cắn", auriculotemporal: "tai thái dương", nasociliary: "mũi mi",
-  nasopalatine: "mũi khẩu cái", nasolacrimal: "lệ mũi", ciliary: "mi", infra: "dưới",
-  supra: "trên", thoraco: "ngực", crico: "nhẫn", thyro: "giáp", interosseous: "gian cốt", interossei: "gian cốt",
+  nasopalatine: "mũi khẩu cái", nasolacrimal: "lệ mũi", ciliary: "mi", infra: "dưới", infraorbital: "dưới ổ mắt",
+  supra: "trên", supraorbital: "trên ổ mắt", extraocular: "ngoài nhãn cầu", prehepatic: "trước gan", thoraco: "ngực", crico: "nhẫn", thyro: "giáp", interosseous: "gian cốt", interossei: "gian cốt",
   ileocecal: "hồi manh tràng", intercavernous: "gian hang", cavernous: "hang", sublingual: "dưới lưỡi",
   submandibular: "dưới hàm", infrahyoid: "dưới móng", suprahyoid: "trên móng", suboccipital: "dưới chẩm",
   septal: "vách", circulus: "vòng", arcade: "cung",
@@ -512,13 +548,13 @@ const MUSCLE_NOUNS = new Set([
 ]);
 
 // Vietnamese words that already name what the structure is: no "cơ"/"xương" prefix needed.
-const HEAD_PREFIXES = ["cơ", "xương", "động mạch", "tĩnh mạch", "thần kinh", "dây chằng", "sụn", "gân", "đốt"];
+const HEAD_PREFIXES = ["cơ", "xương", "động mạch", "tĩnh mạch", "thần kinh", "dây chằng", "sụn", "gân", "đốt", "dải"];
 
 const REPEATABLE = new Set(["xương", "cơ", "răng", "van", "gân", "sụn", "mạc", "tuyến", "tim", "ngón", "dịch"]);
 
 type Piece = { vi: string; en: string; side?: boolean; ordinal?: boolean };
 
-function pieces(words: string[], category?: string): { out: Piece[]; complete: boolean } {
+function pieces(words: string[], category?: string, limbEnd = false): { out: Piece[]; complete: boolean } {
   const out: Piece[] = [];
   let complete = true;
   for (let i = 0; i < words.length; ) {
@@ -534,8 +570,13 @@ function pieces(words: string[], category?: string): { out: Piece[]; complete: b
     }
     if (hit) continue;
     const w = words[i];
-    // In the brain, a ventricle is a "não thất", not a heart chamber.
-    const v = category === "nervous" && (w === "ventricle" || w === "ventricular") ? "não thất" : WORDS[w];
+    // In the brain, a ventricle is a "não thất", not a heart chamber; on hand/foot, dorsal is "mu".
+    const v =
+      category === "nervous" && (w === "ventricle" || w === "ventricular")
+        ? "não thất"
+        : limbEnd && w === "dorsal"
+          ? "mu"
+          : WORDS[w];
     if (v === undefined) {
       if (/^[a-z]?\d+[a-z]?$/.test(w)) out.push({ vi: w.toUpperCase(), en: w }); // T1, C7, 2
       else {
@@ -551,8 +592,8 @@ function pieces(words: string[], category?: string): { out: Piece[]; complete: b
 }
 
 /** Translate one noun phrase (no "of"): head noun first, modifiers after it. */
-function phrase(words: string[], category?: string): { text: string; complete: boolean; side: string } {
-  const { out, complete } = pieces(words, category);
+function phrase(words: string[], category?: string, limbEnd = false): { text: string; complete: boolean; side: string } {
+  const { out, complete } = pieces(words, category, limbEnd);
   // "branch of left X to left Y": say the side once.
   const side = [...new Set(out.filter((p) => p.side).map((p) => p.vi))].join(" ");
   const rest = out.filter((p) => !p.side);
@@ -611,13 +652,14 @@ export function viName(name: string, category?: string): ViName {
     muscleGroup = groups.findIndex((g) => g.some((w) => MUSCLE_NOUNS.has(w)));
     if (muscleGroup < 0 && groups.length === 1) muscleGroup = 0;
   }
+  const limbEnd = words.some((w) => /^(foot|hand|toe|finger|carpal|tarsal|metacarpal|metatarsal|pedis)$/.test(w));
   let complete = true;
   const sides: string[] = [];
   const own: string[] = [];
   const parts: string[] = [];
   groups.forEach((g, gi) => {
     if (!g.length) return;
-    const p = phrase(g, category);
+    const p = phrase(g, category, limbEnd);
     complete &&= p.complete;
     if (p.side) sides.push(p.side);
     let t = p.text;
@@ -636,6 +678,8 @@ export function viName(name: string, category?: string): ViName {
     .filter((w, i, all) => !(i > 0 && w === all[i - 1] && REPEATABLE.has(w)))
     .join(" ")
     .replace("đốt sống đốt sống", "đốt sống") // disc of a vertebra
+    .replace(/\bmu bàn (chân|tay)\b/g, "mu $1")
+    .replace(/^dải đại tràng\b/, "dải cơ dọc đại tràng")
     .trim();
   if (sides.length && !mixed) text = `${text} ${sides[0]}`.trim();
   return { text: text.charAt(0).toUpperCase() + text.slice(1), complete: complete && text.length > 0 };

@@ -290,7 +290,7 @@ export class SplitDetailPopup {
     // A picture opened from here lies on top and has its own keys.
     if (!this.backdrop || document.querySelector("dialog[open]")) return;
     const at = e.target as Element | null;
-    if (e.key !== "Escape" && at?.closest?.('[role="tree"], [role="tablist"], input, textarea, [contenteditable]')) return;
+    if (e.key !== "Escape" && at?.closest?.('[role="tree"], [role="tablist"], .sp-place-tools, input, textarea, [contenteditable]')) return;
     if (e.key === "Tab") this.keepFocus(e);
     else if (e.key === "Escape") {
       e.preventDefault();

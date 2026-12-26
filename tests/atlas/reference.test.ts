@@ -123,8 +123,21 @@ describe("atlas reference descriptions", () => {
     expect(referenceLinks({ article: glans, exact: true }, "vi").map((l) => l.kind)).toEqual(["wikipedia", "wikipedia", "ta98"]);
     // No checked Vietnamese text: the English one is offered instead.
     expect(moreText(findReference(data, "radius")!.article, "vi")).toMatchObject({ lang: "en" });
-    // Texts known to be wrong stay out: "biceps pronates", "taste map", ulnar artery ending in the deep arch, sensory ganglia called motor, ascending aorta start misread as end.
-    for (const t of ["Biceps", "Tongue", "Ulnar artery", "Face", "Ganglion", "Ascending aorta", "Anterior interosseous nerve", "Superior thyroid artery"])
+    // Texts known to be wrong stay out: "biceps pronates", "taste map", ulnar artery ending in the deep arch, sensory ganglia called motor, ascending aorta start misread as end, and mistranslated vi.wiki excerpts.
+    for (const t of [
+      "Biceps",
+      "Tongue",
+      "Ulnar artery",
+      "Face",
+      "Ganglion",
+      "Ascending aorta",
+      "Anterior interosseous nerve",
+      "Superior thyroid artery",
+      "Occipital artery",
+      "Cingulate cortex",
+      "Upper subscapular nerve",
+      "Splenius capitis muscle",
+    ])
       expect(data.articles.find((a) => a.t === t)?.more, t).toBeUndefined();
     const ganglion = data.articles.find((a) => a.t === "Ganglion")!;
     expect(ganglion.own).toBe(1);
@@ -142,6 +155,31 @@ describe("atlas reference descriptions", () => {
     expect(supThyroid.own).toBe(1);
     expect(supThyroid.vi).toContain("ngay phía dưới sừng lớn của xương móng");
     expect(supThyroid.vi).not.toContain("ngay phía trên sừng lớn của xương móng");
+    const smallIntestine = data.articles.find((a) => a.t === "Small intestine")!;
+    expect(smallIntestine.own).toBe(1);
+    expect(smallIntestine.ownEn).toBe(1);
+    expect(smallIntestine.vi).toContain("khoảng 3 m ở người sống");
+    expect(smallIntestine.vi).toContain("khoảng 6 m khi đo trong mổ");
+    expect(smallIntestine.en).toContain("about 3 m in life");
+    expect(smallIntestine.en).toContain("about 6 m when measured during surgery");
+    const cingulate = data.articles.find((a) => a.t === "Cingulate cortex")!;
+    expect(cingulate.own).toBe(1);
+    expect(cingulate.vi).toContain("bó đai (cingulum), là một bó chất trắng");
+    expect(cingulate.vi).not.toContain("đai răng");
+    const upperSubscapular = data.articles.find((a) => a.t === "Upper subscapular nerve")!;
+    expect(upperSubscapular.own).toBe(1);
+    expect(upperSubscapular.vi).toContain("nhánh của bó sau đám rối cánh tay");
+    expect(upperSubscapular.vi).not.toContain("nhánh lưng");
+    const occipital = data.articles.find((a) => a.t === "Occipital artery")!;
+    expect(occipital.own).toBe(1);
+    expect(occipital.vi).toContain("đối diện với động mạch mặt");
+    expect(occipital.vi).not.toContain("đối bên");
+    const spleniusCapitis = data.articles.find((a) => a.t === "Splenius capitis muscle")!;
+    expect(spleniusCapitis.own).toBe(1);
+    expect(spleniusCapitis.vi).toContain("mỏm chũm");
+    expect(spleniusCapitis.vi).toContain("đường gáy trên");
+    expect(spleniusCapitis.vi).not.toContain("mặt dưới xương chũm");
+    expect(spleniusCapitis.vi).not.toContain("đường cong chẩm trên");
     expect(viName("glans penis").text).toBe("Quy đầu dương vật");
   });
 

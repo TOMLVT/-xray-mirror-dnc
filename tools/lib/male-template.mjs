@@ -11,7 +11,7 @@
 // structure runs relative to the female skeleton, not the donor's own soft tissue.
 import { KDTree } from "./kdtree.mjs";
 import { icpMulti } from "./vhf-bonehub.mjs";
-import { useSpecificNames } from "../../src/features/atlas/data/specific.mjs";
+import { useRightSides, useSpecificNames } from "../../src/features/atlas/data/specific.mjs";
 import {
   IDENTITY, centroid, compose, concat, cross, dot, fitSimilarity, normalize, principalAxes, rotationBetween, sub, subsample, transform,
 } from "./geom.mjs";
@@ -393,6 +393,7 @@ export function adaptMale(male, fit, female, log = () => {}, { trunk = null, ski
   const dropped = { name: 0, overlap: 0 };
   // What is carried over is decided by the names above; it is published under its most specific one.
   const named = index.elements.map((e) => ({ ...e }));
+  useRightSides(named, cs);
   useSpecificNames(named, cs);
   let moved = 0;
   for (const i of usable) {

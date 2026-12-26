@@ -21,6 +21,70 @@ const TERM = {
 };
 
 const plain = (name) => name.replace(/\b(left|right)\b/g, " ").replace(/\s+/g, " ").trim();
+const centerX = (e) => (e?.b ? (e.b[0] + e.b[3]) / 2 : 0);
+
+/** Left/right pairs whose meshes BodyParts3D 4.3 filed on the opposite side of the body. */
+const SWAPPED_SIDES = [
+  ["FMA37389", "FMA37388"], // left / right flexor pollicis brevis
+  ["FMA46634", "FMA46633"], // left / right middle pharyngeal constrictor
+  ["FMA73462", "FMA73461"], // brachium of left / right superior colliculus
+  ["FMA4950", "FMA4843"], // left / right ascending lumbar vein
+];
+
+/**
+ * Fixes BodyParts3D 4.3 side mistakes in place (idempotent; patient left is +x, right is -x):
+ * 1. Four paired structures whose left and right meshes were swapped.
+ * 2. Seventeen copies of left finger/toe phalanges filed under the matching right phalanges.
+ */
+export function useRightSides(elements, concepts) {
+  let changed = 0;
+  const byId = new Map(concepts.map((c, i) => [c.id, i]));
+  const byName = new Map(concepts.map((c, i) => [c.name.toLowerCase(), i]));
+
+  for (const [leftId, rightId] of SWAPPED_SIDES) {
+    const li = byId.get(leftId);
+    const ri = byId.get(rightId);
+    if (li === undefined || ri === undefined) continue;
+    const lc = concepts[li];
+    const rc = concepts[ri];
+    if (lc.el.length !== 1 || rc.el.length !== 1) continue;
+    const elL = lc.el[0];
+    const elR = rc.el[0];
+    if (!(centerX(elements[elL]) < 0 && centerX(elements[elR]) > 0)) continue;
+    lc.el = [elR];
+    rc.el = [elL];
+    if (elements[elL].c === li) elements[elL].c = ri;
+    if (elements[elR].c === ri) elements[elR].c = li;
+    changed += 2;
+  }
+
+  for (let rci = 0; rci < concepts.length; rci++) {
+    const rc = concepts[rci];
+    if (!/\bphalanx of right\b/i.test(rc.name)) continue;
+    const strays = rc.el.filter((ei) => centerX(elements[ei]) > 0.05);
+    if (!strays.length || !rc.el.some((ei) => centerX(elements[ei]) < -0.05)) continue;
+    const lci = byName.get(rc.name.toLowerCase().replace(/\bright\b/, "left"));
+    if (lci === undefined) continue;
+    for (const sei of strays) {
+      for (let ci = 0; ci < concepts.length; ci++) {
+        const c = concepts[ci];
+        if (!/\bright\b/i.test(c.name) || /\bleft\b/i.test(c.name)) continue;
+        const pos = c.el.indexOf(sei);
+        if (pos < 0) continue;
+        c.el.splice(pos, 1);
+        const target = byName.get(c.name.toLowerCase().replace(/\bright\b/, "left"));
+        if (target !== undefined && !concepts[target].el.includes(sei)) {
+          concepts[target].el.push(sei);
+          concepts[target].el.sort((a, b) => a - b);
+        }
+      }
+      if (elements[sei].c === rci) elements[sei].c = lci;
+      changed++;
+    }
+  }
+
+  return changed;
+}
 
 /** Points every mesh at its most specific term (in place) and returns how many changed. */
 export function useSpecificNames(elements, concepts) {

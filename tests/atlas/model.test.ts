@@ -61,6 +61,72 @@ describe("bundled compact atlas", () => {
     expect(vi("FMA13501")).toBe("Đĩa gian đốt sống ngực thứ tư");
     expect(vi("FMA59090")).toBe("Sụn mi mắt dưới trái"); // not the tarsus of the foot
     expect(vi("FMA40121")).toBe("Mạc giữ gân gấp cổ tay trái");
+    expect(vi("FMA15739")).toBe("Hạ phân thùy gan II");
+    expect(vi("FMA15744")).toBe("Hạ phân thùy gan VI");
+    expect(vi("FMA15747")).toBe("Hạ phân thùy gan IX");
+  });
+
+  it("uses textbook Vietnamese anatomical names for common structures", () => {
+    const cases: [string, string, string?][] = [
+      ["respiratory tract", "Đường hô hấp"],
+      ["gastrointestinal tract", "Ống tiêu hóa"],
+      ["upper urinary tract", "Đường tiết niệu trên"],
+      ["iliotibial tract", "Dải chậu chày"],
+      ["pulmonary trunk", "Thân động mạch phổi"],
+      ["pulmonary valve", "Van động mạch phổi"],
+      ["superior mesenteric artery", "Động mạch mạc treo tràng trên"],
+      ["inferior mesenteric artery", "Động mạch mạc treo tràng dưới"],
+      ["anterior spinal artery", "Động mạch tủy sống trước"],
+      ["maxillary artery", "Động mạch hàm"],
+      ["maxillary nerve", "Thần kinh hàm trên"],
+      ["princeps pollicis artery", "Động mạch chính ngón cái"],
+      ["arteria princeps pollicis", "Động mạch chính ngón cái"],
+      ["lateral cord of left brachial nerve plexus", "Bó ngoài đám rối thần kinh cánh tay trái"],
+      ["infra-orbital nerve", "Thần kinh dưới ổ mắt"],
+      ["left supra-orbital nerve", "Thần kinh trên ổ mắt trái"],
+      ["tentorium cerebelli", "Lều tiểu não"],
+      ["midbrain", "Trung não"],
+      ["pineal body", "Thể tùng"],
+      ["linea alba", "Đường trắng"],
+      ["rhomboid major", "Cơ trám lớn", "muscle"],
+      ["rhomboid minor", "Cơ trám bé", "muscle"],
+      ["spinal part of deltoid", "Phần gai cơ delta", "muscle"],
+      ["taenia coli", "Dải cơ dọc đại tràng", "muscle"],
+      ["taenia of colon", "Dải cơ dọc đại tràng", "muscle"],
+      ["cuneiform cartilage", "Sụn chêm"],
+      ["medial cuneiform bone", "Xương chêm trong"],
+      ["permanent molar tooth", "Răng hàm vĩnh viễn"],
+      ["secondary molar tooth", "Răng hàm vĩnh viễn"],
+      ["ring finger", "Ngón nhẫn"],
+      ["dorsal venous arch of foot", "Cung tĩnh mạch mu chân"],
+      ["dorsal venous network of right hand", "Mạng tĩnh mạch mu tay phải"],
+    ];
+    for (const [en, expected, cat] of cases) {
+      expect(viName(en, cat), en).toEqual({ text: expected, complete: true });
+    }
+    // Check actual bundled atlas concepts too.
+    const vi = (id: string): string => atlas.viDisplayName(atlas.findById(id));
+    expect(vi("FMA265130")).toBe("Đường hô hấp");
+    expect(vi("FMA71132")).toBe("Ống tiêu hóa");
+    expect(vi("FMA51048")).toBe("Dải chậu chày");
+    expect(vi("FMA8612")).toBe("Thân động mạch phổi");
+    expect(vi("FMA7246")).toBe("Van động mạch phổi");
+    expect(vi("FMA14749")).toBe("Động mạch mạc treo tràng trên");
+    expect(vi("FMA50531")).toBe("Động mạch tủy sống trước");
+    expect(vi("FMA22762")).toBe("Động mạch chính ngón cái");
+    expect(vi("FMA45239")).toBe("Bó ngoài đám rối thần kinh cánh tay trái");
+    expect(vi("FMA83966")).toBe("Lều tiểu não");
+    expect(vi("FMA61993")).toBe("Trung não");
+    expect(vi("FMA62033")).toBe("Thể tùng");
+    expect(vi("FMA11336")).toBe("Đường trắng");
+    expect(vi("FMA13379")).toBe("Cơ trám lớn");
+    expect(vi("FMA13380")).toBe("Cơ trám bé");
+    expect(vi("FMA34679")).toBe("Phần gai cơ delta");
+    expect(vi("FMA15041")).toBe("Dải cơ dọc đại tràng");
+    expect(vi("FMA55111")).toBe("Sụn chêm");
+    expect(vi("FMA84207")).toBe("Răng hàm vĩnh viễn");
+    expect(vi("FMA60330")).toBe("Ngón nhẫn trái");
+    expect(vi("FMA44356")).toBe("Cung tĩnh mạch mu chân");
   });
 
   it("keeps vessels of the brain out of the nerves and discs out of the bones", () => {
@@ -72,6 +138,48 @@ describe("bundled compact atlas", () => {
       return /patella$|^(left|right) zygomatic bone$/.test(n) && e.t !== "bone";
     });
     expect(wrong).toEqual([]);
+  });
+
+  it("places the four previously swapped left/right pairs on their true anatomical side", () => {
+    const cx = (id: string): number => {
+      const c = atlas.concepts[atlas.findById(id)];
+      expect(c.el, id).toHaveLength(1);
+      const b = atlas.elements[c.el[0]].b;
+      return (b[0] + b[3]) / 2;
+    };
+    const pairs: [string, string][] = [
+      ["FMA37389", "FMA37388"], // left / right flexor pollicis brevis
+      ["FMA46634", "FMA46633"], // left / right middle pharyngeal constrictor
+      ["FMA73462", "FMA73461"], // brachium of left / right superior colliculus
+      ["FMA4950", "FMA4843"], // left / right ascending lumbar vein
+    ];
+    for (const [leftId, rightId] of pairs) {
+      expect(cx(leftId), leftId).toBeGreaterThan(0);
+      expect(cx(rightId), rightId).toBeLessThan(0);
+    }
+    // Left flexor pollicis brevis matches its superficial head on the left hand (+x).
+    expect(cx("FMA37389")).toBeGreaterThan(0.2);
+    expect(cx("FMA65199")).toBeGreaterThan(0.2);
+    expect(cx("FMA37388")).toBeLessThan(-0.2);
+    expect(cx("FMA65198")).toBeLessThan(-0.2);
+  });
+
+  it("keeps left-side phalanx meshes out of right phalanges, hands, feet and limbs", () => {
+    const cx = (ei: number): number => (atlas.elements[ei].b[0] + atlas.elements[ei].b[3]) / 2;
+    const rightPhalanges = atlas.concepts.filter((c) => /\bphalanx of right\b/i.test(c.name));
+    expect(rightPhalanges.length).toBeGreaterThan(20);
+    for (const c of rightPhalanges) {
+      expect(c.el.length, c.name).toBeGreaterThan(0);
+      for (const ei of c.el) expect(cx(ei), c.name).toBeLessThan(0);
+    }
+    expect(atlas.concepts[atlas.findById("FMA24460")].el).toHaveLength(1);
+    for (const c of atlas.concepts.filter((x) => /\bphalanx of left\b/i.test(x.name))) {
+      for (const ei of c.el) expect(cx(ei), c.name).toBeGreaterThan(0);
+    }
+    for (const id of ["FMA9713", "FMA11343", "FMA7185", "FMA7187"]) {
+      const c = atlas.concepts[atlas.findById(id)];
+      for (const ei of c.el) expect(cx(ei), `${id} ${c.name}`).toBeLessThan(0.05);
+    }
   });
 });
 

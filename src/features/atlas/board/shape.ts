@@ -130,6 +130,46 @@ export function sightThrough(s: Shape, item: Placed, at: Pt): { from: V3; dir: V
   return { from, dir: [-back[0], -back[1], -back[2]] };
 }
 
+export type PlaceSide = "front" | "back" | "left" | "right";
+export const PLACE_SIDES: readonly PlaceSide[] = ["front", "back", "left", "right"];
+
+const SIDE_YAW: Record<PlaceSide, number> = {
+  front: 0,
+  back: Math.PI,
+  left: Math.PI / 2,
+  right: -Math.PI / 2,
+};
+
+/** Camera yaw (radians) for an anatomical side of the patient. */
+export const placeYaw = (side: PlaceSide): number => SIDE_YAW[side];
+
+/** Normalize any yaw angle into (-π, π]. */
+export function normalizeYaw(yaw: number): number {
+  let a = (((yaw + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+  if (a <= -Math.PI) a += 2 * Math.PI;
+  return a;
+}
+
+/** Closest canonical anatomical side to a given yaw angle. */
+export function nearestPlaceSide(yaw: number): PlaceSide {
+  const a = normalizeYaw(yaw);
+  if (Math.abs(a) <= Math.PI / 4) return "front";
+  if (Math.abs(a) >= (3 * Math.PI) / 4) return "back";
+  return a > 0 ? "left" : "right";
+}
+
+/** Project a 3D world point onto the orthographic (right, -up) plane for `drawnAt`. */
+export function projectCenter(center: readonly number[], yaw: number, pitch: number, scale: number): { x: number; y: number } {
+  const { right, up } = facing(yaw, pitch);
+  const cx = center[0] ?? 0;
+  const cy = center[1] ?? 0;
+  const cz = center[2] ?? 0;
+  return {
+    x: (cx * right[0] + cy * right[1] + cz * right[2]) * scale,
+    y: -(cx * up[0] + cy * up[1] + cz * up[2]) * scale,
+  };
+}
+
 /** The matrix that draws it, and where the viewer stands: far off, so everything is seen from one direction. */
 export function drawnAt(s: Shape, item: Placed, view: { x: number; y: number; zoom: number }, width: number, height: number): { mvp: Float32Array; eye: number[] } {
   const { right, up, back } = facing(item.yaw, item.pitch);

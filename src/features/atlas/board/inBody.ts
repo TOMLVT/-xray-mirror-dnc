@@ -17,7 +17,7 @@ import { frameWithContext } from "../viewer/selection";
 import { updateSlideRange } from "../viewer/stageNav";
 import { board, itemName, items, pick, pickedOrgans, resumeBoard, shape, suspendBoard, tints } from "./board";
 import type { OrganItem } from "./model";
-import { drawnAt, outline, type Shape } from "./shape";
+import { drawnAt, normalizeYaw, outline, projectCenter, type Shape } from "./shape";
 
 /** What there is to show: the body as a whole has no place in itself. */
 export function organsForBody(): OrganItem[] {
@@ -191,25 +191,41 @@ const SMALL = { w: 640, h: 400, side: 170 }; // `side`: for the whole body, besi
 const pictures = new Map<string, HTMLCanvasElement>();
 let pale: { atlas: unknown; skin: Shape; bones: Shape } | null = null;
 
-/** Where these lie, from the front: the place itself, and the whole body beside it. */
-function draw(els: number[], to: HTMLCanvasElement, side: number): boolean {
-  const { width: W, height: H } = to;
-  const a = state.atlas!;
-  const geo = state.loaded!.geometry;
+function ensurePale(): { skin: Shape; bones: Shape } | null {
+  const a = state.atlas;
+  const geo = state.loaded?.geometry;
+  if (!a || !geo) return null;
   if (pale?.atlas !== a) {
     const of = (...layers: string[]): Shape => outline(a, geo, a.elements.flatMap((e, i) => (layers.includes(e.t) ? [i] : [])));
     pale = { atlas: a, skin: of("skin"), bones: of("bone", "cartilage") };
   }
-  const { skin, bones } = pale;
-  const own = outline(a, geo, els);
+  return pale;
+}
+
+/** Precompute the 3D outline for a set of atlas elements so multiple angles render cheaply. */
+export function preparePlaceShape(els: number[]): Shape | null {
+  if (!state.atlas || !state.loaded) return null;
+  return outline(state.atlas, state.loaded.geometry, els);
+}
+
+/** Where these lie, from any horizontal angle `yaw`: the place itself, and the whole body beside it. */
+export function renderPlaceFrame(own: Shape, to: HTMLCanvasElement, side: number, yaw = 0, pitch = 0): boolean {
+  const ctx = to.getContext("2d");
+  const a = state.atlas;
+  const body = ensurePale();
+  if (!ctx || !a || !body) return false;
+  const { width: W, height: H } = to;
+  const { skin, bones } = body;
   const all = a.index.bbox;
   const half = (all[4] - all[1]) / 2;
   const dark = state.renderer.background[0] < 0.5;
-  const ctx = to.getContext("2d")!;
   const paint = (w: number, x: number, center: readonly number[], r: number, blue: boolean): boolean => {
     const scale = H / (2 * r);
-    const view = { x: center[0] * scale, y: -center[1] * scale, zoom: 1 };
-    const place = (s: Shape): { mvp: Float32Array; eye: number[] } => drawnAt(s, { x: s.center[0] * scale, y: -s.center[1] * scale, roll: 0, scale, yaw: 0, pitch: 0 }, view, w, H);
+    const view = { ...projectCenter(center, yaw, pitch, scale), zoom: 1 };
+    const place = (s: Shape): { mvp: Float32Array; eye: number[] } => {
+      const p = projectCenter(s.center, yaw, pitch, scale);
+      return drawnAt(s, { x: p.x, y: p.y, roll: 0, scale, yaw, pitch }, view, w, H);
+    };
     const data = state.renderer.snapshot(
       [
         { els: bones.els, ...place(bones), alpha: 1, ghost: dark ? 0.3 : 0.5, color: null, tints: new Map() },
@@ -223,23 +239,29 @@ function draw(els: number[], to: HTMLCanvasElement, side: number): boolean {
     if (data) ctx.putImageData(data, x, 0);
     return data !== null;
   };
-  const middle = [(all[0] + all[3]) / 2, (all[1] + all[4]) / 2];
+  const middle = [(all[0] + all[3]) / 2, (all[1] + all[4]) / 2, (all[2] + all[5]) / 2];
   const r = Math.max(own.reach * 1.35, half * 0.17);
   const whole = r > half * 0.75; // too large for a closer look
   if (whole) return paint(W, 0, middle, half * 1.05, false);
   return paint(W - side, 0, own.center, r, false) && paint(side, W - side, middle, half * 1.06, true);
 }
 
+function draw(els: number[], to: HTMLCanvasElement, side: number, yaw = 0): boolean {
+  const own = preparePlaceShape(els);
+  return own ? renderPlaceFrame(own, to, side, yaw) : false;
+}
+
 /** A picture of where these meshes lie, drawn as soon as it is on the page; the latest ones are kept. */
-export function placePicture(els: number[], { w, h, side } = SMALL): HTMLCanvasElement {
-  const key = JSON.stringify([state.loaded!.source.id, state.renderer.background, w, h, els]);
+export function placePicture(els: number[], { w, h, side, yaw = 0 }: { w: number; h: number; side: number; yaw?: number } = SMALL): HTMLCanvasElement {
+  const yawKey = Math.round(normalizeYaw(yaw) * 1000);
+  const key = JSON.stringify([state.loaded!.source.id, state.renderer.background, w, h, yawKey, els]);
   const known = pictures.get(key);
   if (known) return known;
   const fresh = el("canvas", { width: String(w), height: String(h), "aria-hidden": "true" });
   requestAnimationFrame(() => {
-    if (!fresh.isConnected || !state.atlas || !draw(els, fresh, side)) return;
+    if (!fresh.isConnected || !state.atlas || !draw(els, fresh, side, yaw)) return;
     pictures.set(key, fresh);
-    if (pictures.size > 24) pictures.delete(pictures.keys().next().value!);
+    if (pictures.size > 36) pictures.delete(pictures.keys().next().value!);
   });
   return fresh;
 }

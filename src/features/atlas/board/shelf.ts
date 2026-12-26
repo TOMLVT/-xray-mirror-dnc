@@ -40,7 +40,7 @@ let query = "";
 /** What the list was made for: the body and the kind of page. */
 let madeFor = "";
 /** A layer to list, or "" for the usual ones. */
-let layer = "";
+let layer = "artery";
 let shown = PAGE;
 
 const pictures = new Map<string, string>();

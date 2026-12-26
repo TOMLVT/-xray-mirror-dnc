@@ -64,13 +64,20 @@ describe("layers of a structure", () => {
       });
   });
 
-  it("leaves out right finger bones that lie in the left hand", () => {
-    const ci = male.findById("FMA7185");
-    const strays = straysOf(male, ci);
-    expect(strays).toHaveLength(10);
-    for (const e of strays) expect(male.elements[e].b[0]).toBeGreaterThan(0.1);
-    expect(straysOf(male, male.findById("FMA7186"))).toEqual([]);
-    expect(straysOf(male, male.findById("FMA7088"))).toEqual([]);
+  it("has no stray opposite-side bones in the bundled limbs and still filters strays defensively", () => {
+    for (const id of ["FMA7185", "FMA7186", "FMA7187", "FMA7088"]) {
+      expect(straysOf(male, male.findById(id)), id).toEqual([]);
+    }
+    // Defensive check: if an unpatched atlas puts a left-hand mesh inside a right limb, straysOf catches it.
+    const limb = male.findById("FMA7185");
+    const leftFinger = male.concepts[male.findById("FMA23953")].el[0];
+    const saved = male.concepts[limb].el;
+    male.concepts[limb].el = [...saved, leftFinger];
+    try {
+      expect(straysOf(male, limb)).toEqual([leftFinger]);
+    } finally {
+      male.concepts[limb].el = saved;
+    }
   });
 
   it("describes in words an organ that is one solid mesh, and links to one with real layers", () => {
@@ -87,6 +94,32 @@ describe("layers of a structure", () => {
       for (const l of r.layers) expect([l.name.vi, l.name.en, l.note?.vi, l.note?.en].every(Boolean), l.id).toBe(true);
     }
     for (const x of [...RECIPES, ...WALLS]) for (const s of x.sources) expect(SPLIT_SOURCES[s], s).toBeDefined();
+  });
+
+  it("uses accurate Vietnamese terminology and consistent in-life small intestine measurements", () => {
+    const heart = RECIPES.find((r) => r.id === "heart")!;
+    const papillary = heart.layers.find((l) => l.id === "papillary")!;
+    expect(papillary.note.vi).toContain("thừng gân");
+    expect(papillary.note.vi).not.toMatch(/dây chằng (van|gân)/);
+
+    const bowel = RECIPES.find((r) => r.id === "small-intestine")!;
+    expect(bowel.layers.find((l) => l.id === "duodenum")!.note.vi).toContain("25–30 cm");
+    expect(bowel.layers.find((l) => l.id === "jejunum")!.note.vi).toContain("0,9 m ở người sống");
+    expect(bowel.layers.find((l) => l.id === "ileum")!.note.vi).toContain("1,8 m ở người sống");
+
+    const lung = RECIPES.find((r) => r.id === "lung")!;
+    const lungSeg = lung.layers.find((l) => l.id === "segments")!;
+    expect(lungSeg.note.vi).toContain("chưa có nhu mô phân thùy đáy trong");
+    expect(lungSeg.note.en).toContain("medial basal segment");
+  });
+
+  it("drops the duplicate liver segment VI mesh so the liver has 8 Couinaud segments", () => {
+    const liver = plan(male, "FMA7197");
+    const segs = liver.layers.find((l) => l.id === "segments")!;
+    expect(segs.els).toHaveLength(8);
+    expect(segs.els.map((e) => male.elements[e].k)).not.toContain("FJ2409");
+    expect(segs.els.map((e) => male.elements[e].k)).toContain("FJ2822");
+    expect(liver.strays.map((e) => male.elements[e].k)).toEqual(["FJ2409"]);
   });
 
   it("joins layers that exist, each arrow with its text in both languages", () => {

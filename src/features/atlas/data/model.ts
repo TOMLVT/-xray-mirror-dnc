@@ -3,7 +3,7 @@
 // Ported to TypeScript from Open Anatomy Atlas (MIT, Cognition Lab SNU Chennai).
 
 import { isAccented, startsExactly, wordsOf } from "./match";
-import { useRightLayers, useSpecificNames } from "./specific.mjs";
+import { useRightLayers, useRightSides, useSpecificNames } from "./specific.mjs";
 import { foldVi, viName } from "./vi";
 
 export type Rgb = [number, number, number];
@@ -161,7 +161,8 @@ export class Atlas {
     this.elements = index.elements;
     this.concepts = index.concepts;
     this.categories = index.categories ?? DEFAULT_CATEGORIES;
-    // The source files some meshes under an ontology class ("body of organ") or in the wrong layer.
+    // The source files some meshes on the wrong side, under an ontology class ("body of organ") or in the wrong layer.
+    useRightSides(this.elements, this.concepts);
     useSpecificNames(this.elements, this.concepts);
     useRightLayers(this.elements, this.concepts, this.categories);
     // Only show a parenthetical side when the same side-less name actually exists on both sides;

@@ -47,16 +47,22 @@ function linksOf(layers: PlanLayer[], specs: LinkSpec[] = []): PlanLink[] {
 }
 
 /**
- * BodyParts3D has copies of some right finger and toe bones lying in the left hand and foot. In a
- * structure of one side, a mesh well across the midline from the others is one of those. Sides are
- * judged against the other meshes, not against the name.
+ * Meshes the source files under a structure that should be left out when pulling it apart:
+ * - FJ2409, a coarser duplicate of FJ2822 (liver segment VI) overlapping it almost identically;
+ * - copies of right finger/toe bones lying on the other side of the body (unpatched BodyParts3D 4.3).
  */
 export function straysOf(atlas: Atlas, ci: number): number[] {
   const { name, el } = atlas.concepts[ci];
-  if (!/\b(left|right)\b/i.test(name) || el.length < 3) return [];
+  const out: number[] = [];
+  if (el.length >= 2) {
+    const dup = el.find((e) => atlas.elements[e].k === "FJ2409");
+    if (dup !== undefined && el.some((e) => atlas.elements[e].k === "FJ2822")) out.push(dup);
+  }
+  if (!/\b(left|right)\b/i.test(name) || el.length < 3) return out;
   const x = (e: number): number => (atlas.elements[e].b[0] + atlas.elements[e].b[3]) / 2;
   const mid = el.map(x).sort((a, b) => a - b)[el.length >> 1];
-  return el.filter((e) => Math.abs(x(e)) > 0.06 && Math.sign(x(e)) !== Math.sign(mid));
+  for (const e of el) if (Math.abs(x(e)) > 0.06 && Math.sign(x(e)) !== Math.sign(mid) && !out.includes(e)) out.push(e);
+  return out;
 }
 
 function byRecipe(atlas: Atlas, ci: number, els: number[], r: Recipe): Plan | null {

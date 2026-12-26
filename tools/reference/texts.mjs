@@ -97,7 +97,7 @@ const VI = {
   "Femoral artery": "Động mạch đùi tiếp theo động mạch chậu ngoài sau dây chằng bẹn, đi qua tam giác đùi và ống cơ khép rồi thành động mạch khoeo. Đây là nguồn máu chính của chi dưới; nhánh lớn nhất là động mạch đùi sâu.",
   "Popliteal artery": "Động mạch khoeo tiếp theo động mạch đùi từ lỗ gân cơ khép, đi sâu trong hố khoeo sau gối, cho các nhánh gối rồi chia thành động mạch chày trước và chày sau ở bờ dưới cơ khoeo.",
   "Facial artery": "Động mạch mặt là nhánh của động mạch cảnh ngoài, vòng qua bờ dưới xương hàm dưới ở bờ trước cơ cắn rồi chạy chếch lên góc trong mắt, tận cùng bằng động mạch góc. Mạch nuôi các cấu trúc nông của mặt.",
-  "Occipital artery": "Động mạch chẩm tách từ mặt sau động mạch cảnh ngoài, gần như đối diện động mạch mặt, đi dưới bụng sau cơ hai bụng đến vùng chẩm. Mạch nuôi da đầu phía sau và các cơ vùng gáy.",
+  "Occipital artery": "Động mạch chẩm tách từ mặt sau động mạch cảnh ngoài, gần như đối diện với động mạch mặt, đi dưới bụng sau cơ hai bụng đến vùng chẩm. Mạch nuôi da đầu phía sau và các cơ vùng gáy.",
   "Inferior alveolar artery": "Động mạch huyệt răng dưới là nhánh của đoạn đầu động mạch hàm, đi cùng thần kinh huyệt răng dưới trong ống hàm dưới, nuôi răng hàm dưới. Nhánh cằm thoát ra ở lỗ cằm để nuôi cằm và môi dưới.",
   "Internal jugular vein": "Tĩnh mạch cảnh trong bắt đầu ở lỗ tĩnh mạch cảnh, tiếp nối xoang sigma, dẫn máu từ não, mặt và cổ. Mạch đi trong bao cảnh, phía ngoài động mạch, và hợp với tĩnh mạch dưới đòn thành tĩnh mạch cánh tay đầu.",
   "Superior vena cava": "Tĩnh mạch chủ trên tạo bởi hai tĩnh mạch cánh tay đầu, dẫn máu từ đầu, cổ, chi trên và ngực về tâm nhĩ phải. Mạch dài khoảng 7 cm và nhận thêm tĩnh mạch đơn.",
@@ -108,7 +108,7 @@ const VI = {
   "Human digestive system": "Hệ tiêu hóa gồm ống tiêu hóa (miệng, hầu, thực quản, dạ dày, ruột non, ruột già, hậu môn) và các cơ quan phụ (răng, lưỡi, tuyến nước bọt, gan, túi mật, tụy). Hệ này nghiền, phân giải, hấp thu thức ăn và thải bã.",
   "Esophagus": "Thực quản là ống cơ dài khoảng 25 cm, đi từ hầu (ngang C6) qua trung thất và lỗ thực quản của cơ hoành (T10) đến dạ dày. Các sóng nhu động đẩy thức ăn xuống; cơ thắt dưới ngăn dịch dạ dày trào ngược.",
   "Stomach": "Dạ dày là đoạn phình của ống tiêu hóa giữa thực quản và tá tràng, nằm ở vùng thượng vị và hạ sườn trái. Dạ dày gồm tâm vị, đáy vị, thân vị và môn vị. Tại đây thức ăn được nhào trộn với acid và pepsin thành vị trấp.",
-  "Small intestine": "Ruột non dài khoảng 6–7 m, đi từ môn vị đến van hồi manh tràng, gồm tá tràng, hỗng tràng và hồi tràng. Phần lớn sự tiêu hóa và hấp thu chất dinh dưỡng diễn ra ở đây nhờ các nếp vòng, nhung mao và vi nhung mao.",
+  "Small intestine": "Ruột non đi từ môn vị đến van hồi manh tràng, gồm tá tràng, hỗng tràng và hồi tràng. Chiều dài thay đổi nhiều giữa từng người và tùy cách đo: khoảng 3 m ở người sống (khi còn trương lực cơ) và khoảng 6 m khi đo trong mổ hoặc trên tử thi. Phần lớn sự tiêu hóa và hấp thu chất dinh dưỡng diễn ra ở đây nhờ các nếp vòng, nhung mao và vi nhung mao.",
   "Duodenum": "Tá tràng là đoạn đầu ruột non, dài khoảng 25–30 cm, uốn hình chữ C ôm lấy đầu tụy và phần lớn nằm sau phúc mạc. Ống mật chủ và ống tụy chính đổ vào nhú tá lớn ở phần xuống.",
   "Jejunum": "Hỗng tràng là đoạn giữa của ruột non, tiếp theo góc tá – hỗng tràng, chiếm khoảng hai phần năm chiều dài phần ruột có mạc treo. So với hồi tràng, hỗng tràng có thành dày hơn, nhiều nếp vòng hơn và hấp thu phần lớn chất dinh dưỡng.",
   "Ileum": "Hồi tràng là đoạn cuối và dài nhất của ruột non, đổ vào manh tràng qua van hồi manh tràng. Hồi tràng hấp thu vitamin B12 và muối mật, và có nhiều mảng bạch huyết (mảng Peyer).",
@@ -118,8 +118,8 @@ const VI = {
   "Ileocecal valve": "Van hồi manh tràng nằm ở chỗ hồi tràng đổ vào manh tràng, giữa ruột non và ruột già. Van điều hòa lượng dịch ruột đi xuống và hạn chế chất trong đại tràng trào ngược lên hồi tràng.",
   "Mesentery": "Mạc treo là nếp phúc mạc kép treo ruột vào thành bụng sau, chứa mạch máu, mạch bạch huyết và thần kinh đi đến ruột. Rễ mạc treo ruột non chạy chếch từ góc tá – hỗng tràng đến hố chậu phải.",
   "Peritoneum": "Phúc mạc là màng thanh mạc lót ổ bụng. Lá thành phủ mặt trong thành bụng, lá tạng bọc các tạng; giữa hai lá là ổ phúc mạc chứa ít dịch để các tạng trượt lên nhau. Các nếp phúc mạc tạo thành mạc treo, mạc nối và dây chằng.",
-  "Liver": "Gan là tạng đặc lớn nhất cơ thể, nặng khoảng 1,4–1,6 kg, nằm dưới vòm hoành phải. Theo chức năng, gan chia thành tám phân thùy. Gan tạo mật, chuyển hóa các chất, khử độc và tổng hợp protein huyết tương; nhận máu từ tĩnh mạch cửa và động mạch gan.",
-  "Liver segment": "Theo Couinaud, gan chia thành tám phân thùy chức năng (I–VIII), mỗi phân thùy có nhánh tĩnh mạch cửa, động mạch gan và ống mật riêng, còn các tĩnh mạch gan chạy ở ranh giới. Cách chia này là cơ sở của phẫu thuật cắt gan.",
+  "Liver": "Gan là tạng đặc lớn nhất cơ thể, nặng khoảng 1,4–1,6 kg, nằm dưới vòm hoành phải. Theo chức năng, gan chia thành tám hạ phân thùy. Gan tạo mật, chuyển hóa các chất, khử độc và tổng hợp protein huyết tương; nhận máu từ tĩnh mạch cửa và động mạch gan.",
+  "Liver segment": "Theo Couinaud, gan chia thành tám hạ phân thùy chức năng (I–VIII), mỗi hạ phân thùy có nhánh tĩnh mạch cửa, động mạch gan và ống mật riêng, còn các tĩnh mạch gan chạy ở ranh giới. Cách chia này là cơ sở của phẫu thuật cắt gan.",
   "Gallbladder": "Túi mật là túi hình quả lê nằm ở mặt tạng của gan, chứa và cô đặc mật (khoảng 30–50 ml). Khi có mỡ trong tá tràng, túi mật co bóp đẩy mật qua ống túi mật vào ống mật chủ.",
   "Pancreas": "Tụy nằm ngang sau phúc mạc, từ khung tá tràng đến rốn lách, gồm đầu, cổ, thân và đuôi. Phần ngoại tiết tiết dịch tụy chứa enzym tiêu hóa vào tá tràng; các đảo tụy tiết insulin và glucagon điều hòa đường huyết.",
   "Pancreatic duct": "Ống tụy chính (Wirsung) chạy dọc chiều dài tụy, thu dịch tụy và thường hợp với ống mật chủ ở bóng gan – tụy, đổ vào nhú tá lớn. Ống tụy phụ (Santorini) đổ vào nhú tá bé.",
@@ -269,6 +269,7 @@ const VI = {
   "Achilles tendon": "Gân gót (gân Achilles) là gân dày và khỏe nhất cơ thể, tạo bởi cơ bụng chân và cơ dép, bám vào mặt sau xương gót. Gân truyền lực gấp gan chân khi đi, chạy, nhảy; có thể đứt khi co cơ đột ngột.",
   "Tendon": "Gân là dải mô liên kết sợi giàu collagen, nối cơ với xương và truyền lực co cơ để tạo chuyển động. Khác với gân, dây chằng nối xương với xương.",
   "Splenius muscles": "Các cơ gối ở vùng gáy gồm cơ gối đầu và cơ gối cổ. Nguyên ủy: phần dưới dây chằng gáy và mỏm gai C7–T6. Bám tận: mỏm chũm, xương chẩm và mỏm ngang các đốt sống cổ trên. Động tác: duỗi đầu cổ, xoay và nghiêng đầu cùng bên.",
+  "Splenius capitis muscle": "Cơ gối đầu là cơ dẹt nằm ở vùng gáy. Nguyên ủy: nửa dưới dây chằng gáy và mỏm gai các đốt sống C7–T3. Bám tận: mỏm chũm xương thái dương và phần ngoài đường gáy trên của xương chẩm. Thần kinh: nhánh sau các thần kinh sống cổ giữa. Động tác: duỗi đầu cổ khi co hai bên; xoay và nghiêng đầu cùng bên khi co một bên.",
   // ---------- skin, lymph, tissue ----------
   "Human skin": "Da là cơ quan lớn nhất cơ thể, gồm biểu bì ở ngoài và trung bì ở trong, bên dưới là mô dưới da. Da ngăn vi khuẩn và mất nước, điều hòa thân nhiệt, nhận cảm giác và tổng hợp vitamin D. Tóc, lông, móng và các tuyến là phần phụ của da.",
   "Integumentary system": "Hệ da gồm da và các phần phụ: lông, tóc, móng, tuyến mồ hôi và tuyến bã. Hệ này bảo vệ cơ thể, giữ nước, điều hòa thân nhiệt và nhận cảm giác.",
@@ -398,6 +399,7 @@ const VI = {
   "Mandibular nerve": "Thần kinh hàm dưới (V3) là nhánh lớn nhất của thần kinh sinh ba, ra khỏi sọ qua lỗ bầu dục. Thần kinh vận động các cơ nhai và nhận cảm giác vùng hàm dưới, răng dưới, hai phần ba trước lưỡi (cảm giác chung).",
   "Recurrent laryngeal nerve": "Thần kinh thanh quản quặt ngược là nhánh của thần kinh lang thang; bên phải vòng dưới động mạch dưới đòn, bên trái vòng dưới cung động mạch chủ. Thần kinh vận động các cơ nội tại thanh quản, trừ cơ nhẫn – giáp; tổn thương gây khàn tiếng.",
   "Anterior interosseous nerve": "Thần kinh gian cốt trước là nhánh của thần kinh giữa ở cẳng tay, chi phối cơ gấp ngón tay cái dài, phần ngoài cơ gấp các ngón sâu và cơ sấp vuông. Thần kinh đi kèm động mạch gian cốt trước dọc mặt trước màng gian cốt cẳng tay và tận cùng ở cơ sấp vuông cùng khớp cổ tay.",
+  "Upper subscapular nerve": "Thần kinh dưới vai trên là nhánh của bó sau đám rối cánh tay, gồm các sợi từ nhánh trước thần kinh sống cổ C5–C6. Thần kinh thường tách làm hai nhánh đi vào chi phối phần trên của cơ dưới vai.",
   // ---------- brain ----------
   "Caudate nucleus": "Nhân đuôi là nhân nền hình chữ C ôm theo não thất bên, gồm đầu, thân và đuôi. Cùng nhân bèo sẫm tạo thành thể vân, tham gia điều hòa vận động và học tập.",
   "Putamen": "Nhân bèo sẫm là phần ngoài của nhân bèo, thuộc các nhân nền. Cùng nhân đuôi, nhân này nhận sợi từ vỏ não và dopamine từ chất đen, tham gia điều hòa vận động.",
@@ -411,6 +413,7 @@ const VI = {
   "Dura mater": "Màng cứng là lớp ngoài cùng, dày và bền nhất của ba lớp màng não. Các nếp của màng cứng tạo liềm đại não và lều tiểu não; giữa các lá có xoang tĩnh mạch dẫn máu từ não.",
   "Internal capsule": "Bao trong là dải chất trắng giữa đồi thị, nhân đuôi ở trong và nhân bèo ở ngoài, gồm trụ trước, gối và trụ sau. Bao trong chứa bó vỏ – tủy; tổn thương nhỏ cũng có thể gây liệt nửa người đối bên.",
   "Ganglion": "Hạch thần kinh là tập hợp thân các nơron thuộc hệ thần kinh ngoại biên, nằm dọc theo dây thần kinh hoặc ngay cạnh các cơ quan. Trong hệ thần kinh tự chủ có các hạch giao cảm (như hai chuỗi hạch cạnh cột sống và hạch tạng ở khoang bụng) và các hạch đối giao cảm. Hạch sinh ba và hạch rễ lưng là các hạch cảm giác, chứa thân của nơron cảm giác.",
+  "Cingulate cortex": "Vỏ não đai nằm ở mặt trong bán cầu đại não, gồm toàn bộ hồi đai ngay phía trên thể chai và phần vỏ não trong rãnh đai, thuộc thùy viền. Vùng này nhận sợi từ đồi thị và tân vỏ não, đồng thời chiếu sợi đến vỏ não nội khứu qua bó đai (cingulum), là một bó chất trắng chạy dọc bên trong hồi đai. Đây là phần quan trọng của hệ viền, tham gia xử lý cảm xúc, học tập và trí nhớ.",
 };
 
 /** English texts for the few articles whose introduction is about animals in general. */
@@ -450,6 +453,7 @@ const EN = {
   "Abdomen": "The abdomen is the part of the trunk between the thorax and the pelvis, separated from the thorax by the diaphragm. It contains most of the digestive organs and the spleen; the kidneys and adrenal glands lie behind the peritoneum.",
   "Mammary gland": "The mammary gland has about 15–20 lobes set in fatty tissue, each drained by a lactiferous duct that opens at the nipple. It is held by suspensory ligaments. Most of its lymph drains to the axillary nodes.",
   "Nervous system": "The nervous system receives and processes information and controls the body. The central nervous system is the brain and spinal cord; the peripheral nervous system includes 12 pairs of cranial nerves, 31 pairs of spinal nerves and the ganglia.",
+  "Small intestine": "The small intestine runs from the pylorus to the ileocaecal valve and consists of the duodenum, jejunum and ileum. Its length varies widely between individuals and by method of measurement: about 3 m in life (with muscle tone) and about 6 m when measured during surgery or post-mortem. Most digestion and nutrient absorption take place here via circular folds, villi and microvilli.",
   "Duodenum": "The duodenum is the first part of the small intestine, about 25–30 cm long. It curves in a C shape around the head of the pancreas and lies mostly behind the peritoneum. The common bile duct and the main pancreatic duct open into its descending part.",
   "Vas deferens": "The vas deferens carries sperm from the tail of the epididymis through the inguinal canal into the pelvis, where it joins the duct of the seminal vesicle to form the ejaculatory duct. It has a thick muscular wall and runs in the spermatic cord.",
   "Integumentary system": "The integumentary system is the skin and its appendages: hair, nails, sweat glands and sebaceous glands. It protects the body, limits water loss, regulates temperature and senses touch.",
@@ -532,7 +536,6 @@ export const MORE = {
   "Muscle": 0,
   "Nasal bone": 0,
   "Nipple": 1,
-  "Occipital artery": 0,
   "Occipital lobe": 0,
   "Optic chiasm": 0,
   "Optic nerve": 0,

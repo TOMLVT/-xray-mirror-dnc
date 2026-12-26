@@ -13,6 +13,7 @@ import {
   clearAllClones,
   clearCloneSelection,
   cloneAt,
+  cloneName,
   copiedStructureName,
   copyStructure,
   duplicateStructure,
@@ -28,11 +29,11 @@ import {
   stageClones,
 } from "../viewer/clones";
 import {
-  anyPicked, canPasteSet, copySet, duplicateSet, focusFrame, focusPicked, groupPicked, pasteSet, removeFrame, removePicked, renameFrame, selectFrame, splitCard,
-  splitParts, takeOut, tidyFrame, ungroupFrame, ungroupPicked,
+  anyPicked, canPasteSet, collapseStageSplitFrame, copySet, duplicateSet, focusFrame, focusPicked, groupPicked, pasteSet, removeFrame, removePicked, renameFrame, selectFrame, splitCard,
+  stageSplitFrameOf, stageSplitParts, takeOut, tidyFrame, ungroupFrame, ungroupPicked,
 } from "../viewer/frames";
 import { editStageFlowLabel, selectedStageFlowId } from "../viewer/stageFlows";
-import { membersOf, picked } from "../viewer/stagePage";
+import { frameById, membersOf, picked } from "../viewer/stagePage";
 import { focusSelection, select } from "../viewer/selection";
 import { planOf, toggleSplit } from "../viewer/splitMode";
 import { backToStart } from "../viewer/startView";
@@ -201,11 +202,16 @@ export function stageMenu(
   }
   if (hit.kind === "frame") {
     const { id } = hit;
+    const frame = frameById(id);
     const cards = membersOf(id);
+    const isSplit = Boolean(frame?.split);
+    const splitOriginName = frame?.split ? cloneName(frame.split.clone) : "";
     selectFrame(id);
     openMenu(at, [
+      isSplit && { label: tr("board.collapseTo", { name: splitOriginName }), run: () => collapseStageSplitFrame(id) },
+      isSplit && "-",
       canPasteSet() ? { label: tr("frame.pasteHere"), keys: "Ctrl+V", run: () => pasteSet(at) } : canPasteClone() && { label: tr("clone.pasteHere", { name: copiedStructureName() }), keys: "Ctrl+V", run: () => pasteStructure(at) },
-      "-",
+      (canPasteSet() || canPasteClone()) && "-",
       { label: tr("frame.focus"), keys: "Shift+2", run: () => focusFrame(id) },
       Boolean(state.file) && { label: tr("flow.connectFrom"), keys: "Shift+L", run: () => setTool("flow") },
       { label: tr("frame.rename"), run: () => renameFrame(id) },
@@ -238,7 +244,10 @@ export function stageMenu(
       return;
     }
     selectClone(clone.id);
+    const enclosingSplit = stageSplitFrameOf(clone);
     openMenu(at, [
+      stageSplitParts(clone).length > 1 && { label: tr("board.takeApart"), run: () => splitCard(clone) },
+      enclosingSplit && { label: tr("board.collapseTo", { name: cloneName(enclosingSplit.split!.clone) }), run: () => collapseStageSplitFrame(enclosingSplit.id) },
       { label: tr("clone.inspect"), run: () => inspectClone(clone.id) },
       { label: tr("clone.focus"), keys: "Shift+2", run: () => focusClone(clone.id) },
       Boolean(state.file) && { label: tr("flow.connectFrom"), keys: "Shift+L", run: () => setTool("flow") },
@@ -247,7 +256,6 @@ export function stageMenu(
       "-",
       { label: tr("frame.group"), keys: "Ctrl+G", run: groupPicked },
       Boolean(clone.frame) && { label: tr("frame.takeOut"), run: () => takeOut([clone]) },
-      splitParts(clone.concept).length > 1 && { label: tr("frame.split"), run: () => splitCard(clone) },
       "-",
       { label: tr("clone.scaleUp"), run: () => scaleClone(clone.id, 1.25) },
       { label: tr("clone.scaleDown"), run: () => scaleClone(clone.id, 0.8) },

@@ -1,6 +1,6 @@
 /** Pure data model and 3D math for detached structure copies on the 3D stage, and the frames that gather them. No DOM. */
 
-import { moved, type Rect, tidy, union } from "../board/model";
+import { moved, type Rect, type SplitOrder, tidy, union } from "../board/model";
 import { cloneFlowsForIds, type FlowConnector } from "../board/flowModel";
 
 type Vec3 = [number, number, number];
@@ -9,6 +9,14 @@ export interface StageClone {
   id: string;
   /** Concept ID in the atlas (e.g. "FMA13114"). */
   concept: string;
+  /** Specific mesh keys when this card shows a split-plan layer or subset of meshes. */
+  meshes?: string[];
+  /** Custom display label (e.g. when a split layer does not map to a single concept). */
+  label?: string;
+  /** Parent concept ID whose split plan created this card (for textbook colours & detail popup). */
+  splitSource?: string;
+  /** Split-plan layer ID (e.g. "coronary", "wall") when created by splitting an organ. */
+  splitLayer?: string;
   /** World-space position of the clone's bounding centre [x, y, z] in metres. */
   pos: [number, number, number];
   /** Independent 3D rotation (radians) around its own centre. */
@@ -26,6 +34,12 @@ export interface StageClone {
   at?: [number, number];
 }
 
+/** Snapshot of the organ clone that was split into a frame, enabling one-click collapse back. */
+export interface StageFrameSplit {
+  clone: StageClone;
+  order?: SplitOrder;
+}
+
 /** A panel that faces the viewer and holds cards, as a frame does in Figma: they keep their places in it as the body turns. */
 export interface StageFrame {
   id: string;
@@ -34,6 +48,8 @@ export interface StageFrame {
   pos: Vec3;
   /** Width and height in world metres. */
   size: [number, number];
+  /** Present when this frame was created by splitting a structure into parts; supports collapsing back. */
+  split?: StageFrameSplit;
 }
 
 export const MAX_CLONES = 40;
@@ -44,6 +60,8 @@ type Obj = Record<string, unknown>;
 const isObj = (x: unknown): x is Obj => typeof x === "object" && x !== null && !Array.isArray(x);
 const num = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 
+const SPLIT_ORDERS = new Set<string>(["depth", "flow", "region", "kind"]);
+
 /** Validate a serialised StageClone read from storage or an imported file. */
 export const cloneOk = (x: unknown): x is StageClone =>
   isObj(x) &&
@@ -53,6 +71,11 @@ export const cloneOk = (x: unknown): x is StageClone =>
   typeof x.concept === "string" &&
   x.concept.length > 0 &&
   x.concept.length <= 200 &&
+  (x.meshes === undefined ||
+    (Array.isArray(x.meshes) && x.meshes.length <= 5000 && x.meshes.every((k) => typeof k === "string" && k.length > 0 && k.length <= 64))) &&
+  (x.label === undefined || (typeof x.label === "string" && x.label.length <= 200)) &&
+  (x.splitSource === undefined || (typeof x.splitSource === "string" && x.splitSource.length > 0 && x.splitSource.length <= 200)) &&
+  (x.splitLayer === undefined || (typeof x.splitLayer === "string" && x.splitLayer.length > 0 && x.splitLayer.length <= 120)) &&
   Array.isArray(x.pos) &&
   x.pos.length === 3 &&
   x.pos.every(num) &&
@@ -66,6 +89,9 @@ export const cloneOk = (x: unknown): x is StageClone =>
     (Array.isArray(x.cardSize) && x.cardSize.length === 2 && x.cardSize.every((v) => num(v) && v > 0 && v < 100))) &&
   (x.frame === undefined ? x.at === undefined : typeof x.frame === "string" && x.frame.length <= 64 && Array.isArray(x.at) && x.at.length === 2 && x.at.every(num));
 
+const splitOk = (x: unknown): x is StageFrameSplit =>
+  isObj(x) && cloneOk(x.clone) && (x.order === undefined || (typeof x.order === "string" && SPLIT_ORDERS.has(x.order)));
+
 export const frameOk = (x: unknown): x is StageFrame =>
   isObj(x) &&
   typeof x.id === "string" &&
@@ -78,10 +104,11 @@ export const frameOk = (x: unknown): x is StageFrame =>
   x.pos.every(num) &&
   Array.isArray(x.size) &&
   x.size.length === 2 &&
-  x.size.every((v) => num(v) && v > 0 && v < 100);
+  x.size.every((v) => num(v) && v > 0 && v < 100) &&
+  (x.split === undefined || splitOk(x.split));
 
 /** R_y(yaw) * R_x(pitch) * R_z(roll), row by row. */
-function rotation(yaw: number, pitch: number, roll: number): number[] {
+export function rotation(yaw: number, pitch: number, roll: number): number[] {
   const [cy, sy, cp, sp, cr, sr] = [Math.cos(yaw), Math.sin(yaw), Math.cos(pitch), Math.sin(pitch), Math.cos(roll), Math.sin(roll)];
   return [
     cy * cr + sy * sp * sr, sy * sp * cr - cy * sr, sy * cp,

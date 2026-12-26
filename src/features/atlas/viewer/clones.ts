@@ -8,7 +8,7 @@
 import { $ } from "../app/dom";
 import { catName, state, tr } from "../app/state";
 import { board, copyConceptToBoard, tints } from "../board/board";
-import { elementColor } from "../data/model";
+import { elementColor, type Rgb } from "../data/model";
 import { at } from "../i18n";
 import { marksChanged, presenting } from "../practice/controller";
 import { newId } from "../practice/model";
@@ -25,6 +25,7 @@ import { dropInFrame, forgetCopied, framePanels, syncFrames } from "./frames";
 import { stageFlowDropTarget, syncStageFlows } from "./stageFlows";
 import { cameraBasis, type ExtraItem } from "./renderer";
 import { select } from "./selection";
+import { planOf } from "./splitMode";
 import { buildCloneTransform, cloneWorldBox, facedModel, FRONT, MAX_CLONE_SCALE, MAX_CLONES, MIN_CLONE_SCALE, onPlane, type StageClone } from "./cloneModel";
 import { facing, frameById, holdStage, picked, setStage, stageClones, toPage, toWorld, wayOnPage } from "./stagePage";
 export { stageClones } from "./stagePage";
@@ -35,6 +36,10 @@ export { buildCloneTransform, cloneOk, cloneWorldBox, MAX_CLONES, type StageClon
 interface CloneClipboard {
   source: string;
   concept: string;
+  meshes?: string[];
+  label?: string;
+  splitSource?: string;
+  splitLayer?: string;
   yaw: number;
   pitch: number;
   roll?: number;
@@ -62,6 +67,7 @@ interface CardRect {
 }
 interface CloneCardDom {
   root: HTMLDivElement;
+  name: HTMLDivElement;
   inspect: HTMLButtonElement;
   dim: HTMLSpanElement;
   rect: CardRect | null;
@@ -112,10 +118,72 @@ function getDetailPopup(): SplitDetailPopup {
   return detailPopup;
 }
 
-/** Open the interactive 3D detail popup for a pasted clone card. */
+let meshKeyCache: { atlas: unknown; keys: Map<string, number> } | null = null;
+let stageSplitTints: { atlas: unknown; bySource: Map<string, Map<number, Rgb>> } | null = null;
+
+/** Resolve the atlas mesh indices rendered for a StageClone (custom split-layer subset or whole concept). */
+export function cloneEls(c: StageClone): number[] {
+  const a = state.atlas;
+  if (!a) return [];
+  if (c.meshes?.length) {
+    if (meshKeyCache?.atlas !== a) meshKeyCache = { atlas: a, keys: new Map(a.elements.map((e, i) => [e.k, i])) };
+    const els: number[] = [];
+    for (const k of c.meshes) {
+      const idx = meshKeyCache.keys.get(k);
+      if (idx !== undefined) els.push(idx);
+    }
+    if (els.length) return els;
+  }
+  const ci = a.findById(c.concept);
+  return ci >= 0 ? a.concepts[ci].el : [];
+}
+
+/** Localized display name of a StageClone (following split-plan layer names when split from an organ). */
+export function cloneName(c: StageClone): string {
+  const a = state.atlas;
+  if (a && c.splitSource && c.splitLayer) {
+    const plan = planOf(a.findById(c.splitSource));
+    const layer = plan?.layers.find((l) => l.id === c.splitLayer);
+    if (layer) return state.split.nameOfLayer(layer);
+  }
+  if (c.label) return c.label;
+  if (a) {
+    const ci = a.findById(c.concept);
+    if (ci >= 0) return nameOf(ci);
+  }
+  return c.concept;
+}
+
+/** Per-mesh textbook colour overrides for a StageClone created from an anatomical split plan. */
+function cloneTints(c: StageClone): ReadonlyMap<number, Rgb> | undefined {
+  const a = state.atlas;
+  if (!a || !c.splitSource) return undefined;
+  if (stageSplitTints?.atlas !== a) stageSplitTints = { atlas: a, bySource: new Map() };
+  let map = stageSplitTints.bySource.get(c.splitSource);
+  if (!map) {
+    const plan = planOf(a.findById(c.splitSource));
+    if (!plan?.colors.size) return undefined;
+    map = new Map(tints());
+    for (const [elIdx, rgb] of plan.colors) map.set(elIdx, rgb);
+    stageSplitTints.bySource.set(c.splitSource, map);
+  }
+  return map;
+}
+
+/** Open the interactive 3D detail popup for a pasted clone card (with full split-plan notes & flows when split). */
 export function inspectClone(id: string): void {
   const c = stageClones().find((x) => x.id === id);
-  if (c) inspectStructure(id, c.concept, undefined, (ci) => select(ci >= 0 ? ci : (state.atlas?.findById(c.concept) ?? -1), { focus: true }));
+  if (!c) return;
+  const see = (ci: number): void => select(ci >= 0 ? ci : (state.atlas?.findById(c.concept) ?? -1), { focus: true });
+  if (c.splitSource && c.splitLayer && state.atlas) {
+    const plan = planOf(state.atlas.findById(c.splitSource));
+    const idx = plan?.layers.findIndex((l) => l.id === c.splitLayer) ?? -1;
+    if (plan && idx >= 0) {
+      inspectPlanLayer(plan, idx, see);
+      return;
+    }
+  }
+  inspectStructure(id, c.concept, c.meshes?.length ? cloneEls(c) : undefined, see);
 }
 /** The same for a card on a board, which may show only some of the meshes. */
 export function inspectStructure(id: string, concept: string, some: number[] | undefined, see: (ci: number) => void, opts?: { inBody?: boolean }): void {
@@ -222,15 +290,14 @@ export function selectClones(ids: Iterable<string>): void {
 }
 
 /** The meshes of a card, their box in the body, and the way from there to where the card is. */
-function solid(c: StageClone): { els: number[]; rawBox: number[]; model: Float32Array; localEye: ExtraItem["localEye"] } | null {
+function solid(c: StageClone): { els: number[]; rawBox: number[]; model: Float32Array; localEye: ExtraItem["localEye"]; tints?: ReadonlyMap<number, Rgb> } | null {
   const a = state.atlas;
-  const ci = a?.findById(c.concept) ?? -1;
-  if (!a || ci < 0) return null;
-  const { el: els } = a.concepts[ci];
+  if (!a) return null;
+  const els = cloneEls(c);
   const b = els.length ? a.bbox(els) : null;
   if (!b) return null;
   const { model, localEye } = buildCloneTransform([(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2], pagePos(c), c.yaw, c.pitch, c.scale, c.roll);
-  return { els, rawBox: b, model: facedModel(model, facing()), localEye: (eye) => localEye(toPage(eye)) };
+  return { els, rawBox: b, model: facedModel(model, facing()), localEye: (eye) => localEye(toPage(eye)), tints: cloneTints(c) };
 }
 
 /** Where a structure and its card are on the stage, in CSS pixels; null behind the camera. */
@@ -301,7 +368,7 @@ export function syncClones(): void {
   for (const clone of stageClones()) {
     const s = solid(clone);
     if (!s) continue;
-    extras.push({ els: s.els, model: s.model, localEye: s.localEye, selected: false });
+    extras.push({ els: s.els, model: s.model, localEye: s.localEye, selected: false, ...(s.tints && { tints: s.tints }) });
     renderedClones.push({ clone, rawBox: s.rawBox, model: s.model });
   }
   state.renderer.extras = extras.length ? extras : null;
@@ -329,6 +396,10 @@ export function syncCloneCards(): void {
     if (!dom) {
       const root = document.createElement("div");
       root.className = "clone-card-box";
+      const name = document.createElement("div");
+      name.className = "clone-card-name";
+      const nameSpan = document.createElement("span");
+      name.appendChild(nameSpan);
       const inspect = document.createElement("button");
       inspect.type = "button";
       inspect.className = "split-card-inspect";
@@ -342,16 +413,25 @@ export function syncCloneCards(): void {
       inspect.addEventListener("pointerleave", () => setHoverClone(null));
 
       const { frame, dim } = resizeFrame((h, dir) => bindResizeHandle(h, clone.id, dir));
-      root.append(inspect, frame);
+      root.append(name, inspect, frame);
       layer.appendChild(root);
-      dom = { root, inspect, dim, rect: null, meshSize: null };
+      dom = { root, name, inspect, dim, rect: null, meshSize: null };
       cardDoms.set(clone.id, dom);
     }
-    const ci = state.atlas?.findById(clone.concept) ?? -1;
-    const label = ci >= 0 ? tr("split.popupOpen", { name: nameOf(ci) }) : "";
+    const cardTitle = cloneName(clone);
+    const label = cardTitle ? tr("split.popupOpen", { name: cardTitle }) : "";
     if (dom.inspect.title !== label) {
       dom.inspect.title = label;
       dom.inspect.setAttribute("aria-label", label);
+    }
+    const showName = Boolean(clone.splitLayer || clone.label || frameById(clone.frame)?.split);
+    dom.name.hidden = !showName;
+    if (showName) {
+      const span = dom.name.firstElementChild as HTMLElement;
+      if (span.textContent !== cardTitle) {
+        span.textContent = cardTitle;
+        span.title = cardTitle;
+      }
     }
 
     const box = cardBox(clone, rawBox, model);
@@ -376,6 +456,7 @@ export function syncCloneCards(): void {
     dom.root.style.transform = `translate(${l.toFixed(1)}px, ${t.toFixed(1)}px)`;
     dom.root.style.width = `${w.toFixed(1)}px`;
     dom.root.style.height = `${h.toFixed(1)}px`;
+    if (showName) dom.name.style.maxWidth = `${Math.max(120, Math.round(w + 40))}px`;
     const dimText = `${Math.round(w)} × ${Math.round(h)}`;
     if (dom.dim.textContent !== dimText) dom.dim.textContent = dimText;
   }
@@ -534,6 +615,10 @@ export function copyStructure(conceptId?: string, fromClone?: StageClone | null)
   clipboard = {
     source: state.loaded.source.id,
     concept,
+    ...(clone?.meshes && { meshes: [...clone.meshes] }),
+    ...(clone?.label && { label: clone.label }),
+    ...(clone?.splitSource && { splitSource: clone.splitSource }),
+    ...(clone?.splitLayer && { splitLayer: clone.splitLayer }),
     yaw: clone ? clone.yaw : 0,
     pitch: clone ? clone.pitch : 0,
     ...(clone?.roll && { roll: clone.roll }),
@@ -544,7 +629,7 @@ export function copyStructure(conceptId?: string, fromClone?: StageClone | null)
   forgetCopied();
   // Also populate the blank-board clipboard so Ctrl+V works across model and board pages.
   copyConceptToBoard(concept);
-  toastDone(tr("clone.copied", { name: nameOf(ci) }));
+  toastDone(tr("clone.copied", { name: clone ? cloneName(clone) : nameOf(ci) }));
   return true;
 }
 
@@ -647,8 +732,8 @@ function putClone(clone: StageClone, at?: { x: number; y: number }): StageClone 
   if (at) dropInFrame([clone], at.x, at.y);
   selectClone(clone.id);
   commitClones();
-  const ci = state.atlas!.findById(clone.concept);
-  if (ci >= 0) toastDone(tr("clone.pasted", { name: nameOf(ci) }));
+  const label = cloneName(clone);
+  if (label) toastDone(tr("clone.pasted", { name: label }));
   return clone;
 }
 
@@ -660,6 +745,10 @@ export function pasteStructure(atClient?: { x: number; y: number }): StageClone 
     {
       id: newId(),
       concept: clipboard.concept,
+      ...(clipboard.meshes && { meshes: [...clipboard.meshes] }),
+      ...(clipboard.label && { label: clipboard.label }),
+      ...(clipboard.splitSource && { splitSource: clipboard.splitSource }),
+      ...(clipboard.splitLayer && { splitLayer: clipboard.splitLayer }),
       pos,
       yaw: clipboard.yaw,
       pitch: clipboard.pitch,
@@ -683,6 +772,10 @@ export function duplicateStructure(conceptId?: string, fromClone?: StageClone | 
   return putClone({
     id: newId(),
     concept,
+    ...(srcClone?.meshes && { meshes: [...srcClone.meshes] }),
+    ...(srcClone?.label && { label: srcClone.label }),
+    ...(srcClone?.splitSource && { splitSource: srcClone.splitSource }),
+    ...(srcClone?.splitLayer && { splitLayer: srcClone.splitLayer }),
     pos: toPage(defaultPastePosition(concept, srcClone ? clonePos(srcClone) : undefined)),
     yaw: srcClone ? srcClone.yaw : 0,
     pitch: srcClone ? srcClone.pitch : 0,
@@ -774,9 +867,8 @@ export function focusClone(id: string): void {
   const a = state.atlas;
   const c = stageClones().find((x) => x.id === id);
   if (!a || !c) return;
-  const ci = a.findById(c.concept);
-  if (ci < 0) return;
-  const raw = a.bbox(a.concepts[ci].el);
+  const els = cloneEls(c);
+  const raw = els.length ? a.bbox(els) : null;
   if (!raw) return;
   const pos = clonePos(c);
   const b = cloneWorldBox(raw, pos, c.scale);

@@ -6,22 +6,25 @@
 import { $, el } from "../app/dom";
 import { state, tr } from "../app/state";
 import { board } from "../board/board";
-import type { Rect } from "../board/model";
+import { type FlowConnector, makeFlow, MAX_FLOWS } from "../board/flowModel";
+import type { Rect, SplitOrder } from "../board/model";
 import { union } from "../board/model";
+import { layoutSplitDiagram, retargetFlowsForCollapse, retargetFlowsForSplit, type SplitLayoutLink } from "../board/splitLayout";
 import { presenting } from "../practice/controller";
+import { icon } from "../practice/icons";
 import { freeName, newId } from "../practice/model";
 import { stageMenu } from "../practice/workspace";
+import { LINK_COLOR } from "../split/links";
 import { inlineEdit } from "../ui/inlineEdit";
-import { nameOf } from "../ui/names";
 import { toast, toastDone } from "../ui/toast";
 import {
-  cardMetres, cardRect, clearCloneSelection, clonePos, commitClones, ensureCardsLayer, focusClone, moveCloneBy, pagePos, removeClones, type ResizeDir, resizeFrame,
-  roomFor, selectClones, selectedCloneId, selectedClones,
+  cardMetres, cardRect, clearCloneSelection, cloneEls, cloneName, clonePos, commitClones, ensureCardsLayer, focusClone, moveCloneBy, pagePos, removeClones, type ResizeDir, resizeFrame,
+  roomFor, selectClone, selectClones, selectedCloneId, selectedClones,
 } from "./clones";
-import { FRONT, frameRect, hugRect, memberRect, onPlane, reframe, type StageClone, type StageFrame, tidyMembers, withNewIds } from "./cloneModel";
-import type { FlowConnector } from "../board/flowModel";
+import { FRONT, frameRect, hugRect, MAX_CLONE_SCALE, MAX_CLONES, memberRect, MIN_CLONE_SCALE, onPlane, reframe, rotation, type StageClone, type StageFrame, tidyMembers, withNewIds } from "./cloneModel";
 import { cameraBasis } from "./renderer";
 import { clearSelection, unmark } from "./selection";
+import { planOf } from "./splitMode";
 import { stageFlowDropTarget } from "./stageFlows";
 import { frameById, membersOf, picked, setStage, stageClones, stageFlows, stageFrames, toPage, toWorld, wayOnPage } from "./stagePage";
 
@@ -39,6 +42,9 @@ const scaleAt = (f: StageFrame): number => state.renderer.worldPerPixel(toWorld(
 interface FrameDom {
   root: HTMLDivElement;
   title: HTMLElement;
+  ic: HTMLElement;
+  note: HTMLElement;
+  collapseBtn: HTMLButtonElement;
   dim: HTMLElement;
   rect: Rect | null;
 }
@@ -64,13 +70,28 @@ export function setDropFrame(id: string | null): void {
 
 function makeDom(id: string): FrameDom {
   const root = el("div", { class: "stage-frame" });
+  const ic = el("i", { class: "stage-frame-ic", html: icon("apart") });
   const title = el("span", { class: "stage-frame-name" });
-  const head = el("div", { class: "stage-frame-head" }, title);
+  const note = el("span", { class: "stage-frame-note" });
+  const collapseBtn = el("button", {
+    type: "button",
+    class: "stage-frame-collapse",
+    tabindex: "-1",
+    html: icon("collapse"),
+  }) as HTMLButtonElement;
+  collapseBtn.append(el("span"));
+  collapseBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+  collapseBtn.addEventListener("dblclick", (e) => e.stopPropagation());
+  collapseBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    collapseStageSplitFrame(id);
+  });
+  const head = el("div", { class: "stage-frame-head" }, [ic, title, note, collapseBtn]);
   bindHead(head, title, id);
   const { frame, dim } = resizeFrame((h, dir) => bindResize(h, id, dir));
   root.append(head, frame);
   ensureCardsLayer().prepend(root); // under the cards
-  return { root, title, dim, rect: null };
+  return { root, title, ic, note, collapseBtn, dim, rect: null };
 }
 
 /** Where a frame is on the stage, in CSS pixels; null behind the camera. */
@@ -107,10 +128,35 @@ export function syncFrames(): void {
     d.root.style.width = `${w.toFixed(1)}px`;
     d.root.style.height = `${h.toFixed(1)}px`;
     d.root.style.zIndex = String(n - list.length); // the later over the earlier, all under the cards
+    const isSplit = Boolean(f.split);
     d.root.classList.toggle("on", picked.frame === f.id);
     d.root.classList.toggle("hover", hoveredFrameId === f.id);
     d.root.classList.toggle("drop", dropFrameId === f.id || stageFlowDropTarget() === f.id);
+    d.root.classList.toggle("split-frame", isSplit);
     if (d.title.textContent !== f.name) d.title.textContent = d.title.title = f.name;
+    d.ic.hidden = !isSplit;
+    d.note.hidden = !isSplit;
+    d.collapseBtn.hidden = !isSplit || presenting;
+    if (isSplit) {
+      const stats = stageSplitFrameStats(f);
+      const noteText =
+        stats.flows > 0
+          ? tr("board.splitFrameNoteFlows", { n: stats.parts, f: stats.flows })
+          : tr("board.splitFrameNote", { n: stats.parts });
+      if (d.note.textContent !== noteText) d.note.textContent = noteText;
+      const tipParts = [tr("board.splitOrigin", { name: stats.originName })];
+      if (stats.order) tipParts.push(tr(`split.order.${stats.order}` as never));
+      const tip = tipParts.join(" · ");
+      if (d.note.title !== tip) d.note.title = tip;
+      const collapseLabel = tr("board.collapse");
+      const collapseTip = tr("board.collapseTo", { name: stats.originName });
+      const btnSpan = d.collapseBtn.querySelector("span")!;
+      if (btnSpan.textContent !== collapseLabel) btnSpan.textContent = collapseLabel;
+      if (d.collapseBtn.title !== collapseTip) {
+        d.collapseBtn.title = collapseTip;
+        d.collapseBtn.setAttribute("aria-label", collapseTip);
+      }
+    }
     const size = `${Math.round(w)} × ${Math.round(h)}`;
     if (d.dim.textContent !== size) d.dim.textContent = size;
   });
@@ -373,6 +419,38 @@ export function takeOut(cards: readonly StageClone[]): void {
 export function tidyFrame(id: string): void {
   const f = frameById(id);
   if (!f) return;
+  const members = membersOf(f.id);
+  if (!members.length) return;
+  const idxById = new Map(members.map((c, i) => [c.id, i]));
+  const internal = stageFlows().filter((fl) => idxById.has(fl.from) && idxById.has(fl.to));
+  if (f.split || internal.length > 0) {
+    const s = scaleAt(f);
+    const rects = members.map((c) => {
+      c.cardSize ??= cardMetres(c);
+      return memberRect(c);
+    });
+    const maxWpx = Math.max(80, ...rects.map((r) => (r.r - r.l) / s));
+    const maxHpx = Math.max(80, ...rects.map((r) => (r.b - r.t) / s));
+    const specs: SplitLayoutLink[] = internal.map((fl) => ({
+      from: idxById.get(fl.from)!,
+      to: idxById.get(fl.to)!,
+      label: fl.label,
+    }));
+    const layout = layoutSplitDiagram(members.length, specs, maxWpx, maxHpx);
+    members.forEach((c, i) => {
+      c.at = [layout.centers[i][0] * s, layout.centers[i][1] * s];
+    });
+    internal.forEach((fl, i) => {
+      const ports = layout.ports[i] ?? {};
+      if (ports.fromPort) fl.fromPort = ports.fromPort;
+      else delete fl.fromPort;
+      if (ports.toPort) fl.toPort = ports.toPort;
+      else delete fl.toPort;
+    });
+    f.size = [(layout.frame.r - layout.frame.l) * s, (layout.frame.b - layout.frame.t) * s];
+    commitClones();
+    return;
+  }
   layRows(f);
   commitClones();
 }
@@ -382,6 +460,32 @@ function layRows(f: StageFrame): void {
   tidyMembers(members, GAP * s);
   const r = hugRect(members, PAD * s);
   if (r) reframe(f, members, r, FRONT);
+}
+
+/** The enclosing split frame if `c` is a member of one. */
+export function stageSplitFrameOf(c: StageClone): StageFrame | null {
+  const f = frameById(c.frame);
+  return f?.split ? f : null;
+}
+
+/** Part & internal-flow counts for a split frame on the 3D stage. */
+export function stageSplitFrameStats(f: StageFrame): { parts: number; flows: number; originName: string; order?: SplitOrder } {
+  const members = membersOf(f.id);
+  const memberIds = new Set(members.map((m) => m.id));
+  const internalFlows = stageFlows().filter((fl) => memberIds.has(fl.from) && memberIds.has(fl.to)).length;
+  return {
+    parts: members.length,
+    flows: internalFlows,
+    originName: f.split ? cloneName(f.split.clone) : f.name,
+    order: f.split?.order,
+  };
+}
+
+export interface StageSplitPart {
+  name: string;
+  concept: string;
+  els: number[];
+  layerId?: string;
 }
 
 /** The structures one is made of; one that is made of a single other is looked into further. */
@@ -397,27 +501,235 @@ export function splitParts(concept: string): number[] {
   return [];
 }
 
-/** Take a card apart: every part gets a card of its own, side by side in a frame. */
-export function splitCard(c: StageClone): void {
-  const a = state.atlas!;
-  const parts = splitParts(c.concept);
-  if (parts.length < 2 || !roomFor(parts.length - 1)) return;
-  const pos = pagePos(c);
-  const made = parts.map((ci): StageClone => ({ id: newId(), concept: a.concepts[ci].id, pos: [...pos], yaw: c.yaw, pitch: c.pitch, ...(c.roll && { roll: c.roll }), scale: c.scale }));
-  const was = frameById(c.frame);
-  const r = cardRect(c.id) ?? { l: 0, t: 0, r: 1, b: 1 };
-  setStage([...stageClones().filter((x) => x !== c), ...made]);
-  if (was) for (const m of made) join(m, was);
-  const f = was ?? frameOver(r, made, nameOf(a.findById(c.concept)));
-  layRows(f);
-  if (!was) {
-    // It spreads away from the body, from the side where the card was.
-    const side = (r.l + r.r) / 2 < state.renderer.canvas.clientWidth / 2 ? -1 : 1;
-    f.pos = onPlane(f.pos, [(side * (f.size[0] - (r.r - r.l) * scaleAt(f))) / 2, 0], FRONT);
+/** Anatomical parts a stage card can split into: curated split-plan layers first, falling back to part-of children or grouped meshes. */
+export function stageSplitParts(c: StageClone): StageSplitPart[] {
+  const a = state.atlas;
+  if (!a) return [];
+  const els = cloneEls(c);
+  if (els.length < 2) return [];
+  const on = new Set(els);
+  const ci = a.findById(c.concept);
+  const plan = !c.meshes && ci >= 0 ? planOf(ci) : null;
+  let parts: StageSplitPart[];
+  if (plan) {
+    parts = plan.layers.map((l) => ({
+      name: state.split.nameOfLayer(l),
+      concept: "concept" in l.label ? a.concepts[l.label.concept].id : c.concept,
+      els: l.els.filter((e) => on.has(e)),
+      layerId: l.id,
+    }));
+  } else {
+    const kids = !c.meshes ? splitParts(c.concept) : [];
+    if (kids.length >= 2) {
+      parts = kids.map((k) => ({
+        name: cloneName({ ...c, concept: a.concepts[k].id, meshes: undefined, label: undefined, splitSource: undefined, splitLayer: undefined }),
+        concept: a.concepts[k].id,
+        els: a.concepts[k].el.filter((e) => on.has(e)),
+      }));
+    } else {
+      parts = [...Map.groupBy(els, (e) => a.conceptOf(e))].map(([k, list]) => ({
+        name: cloneName({ ...c, concept: a.concepts[k].id, meshes: undefined, label: undefined, splitSource: undefined, splitLayer: undefined }),
+        concept: a.concepts[k].id,
+        els: list,
+      }));
+    }
   }
+  const nonEmpty = parts.filter((p) => p.els.length > 0);
+  return nonEmpty.length >= 2 && nonEmpty.length <= MAX_CLONES ? nonEmpty : [];
+}
+
+/** Screen-plane [width, height] in metres of a raw bounding box rotated by (yaw, pitch, roll) at scale 1. */
+function rotatedExtents(rawBox: readonly number[], yaw: number, pitch: number, roll = 0): [number, number] {
+  const [r00, r01, r02, r10, r11, r12] = rotation(yaw, pitch, roll);
+  const cx = (rawBox[0] + rawBox[3]) / 2;
+  const cy = (rawBox[1] + rawBox[4]) / 2;
+  const cz = (rawBox[2] + rawBox[5]) / 2;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < 8; i++) {
+    const dx = rawBox[i & 1 ? 3 : 0] - cx;
+    const dy = rawBox[i & 2 ? 4 : 1] - cy;
+    const dz = rawBox[i & 4 ? 5 : 2] - cz;
+    const x = r00 * dx + r01 * dy + r02 * dz;
+    const y = r10 * dx + r11 * dy + r12 * dz;
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minY = Math.min(minY, y);
+    maxY = Math.max(maxY, y);
+  }
+  return [Math.max(1e-4, maxX - minX), Math.max(1e-4, maxY - minY)];
+}
+
+/**
+ * Take a detached 3D card apart professionally: each part becomes a uniform frosted-glass card
+ * inside a clearly named split frame, with anatomical data flows and textbook colours from the
+ * split plan, plus one-click collapse back to the original structure card.
+ */
+export function splitCard(c: StageClone): void {
+  const a = state.atlas;
+  if (!a) return;
+  const parts = stageSplitParts(c);
+  if (parts.length < 2 || !roomFor(parts.length - 1)) return;
+
+  const ci = a.findById(c.concept);
+  const plan = !c.meshes && ci >= 0 ? planOf(ci) : null;
+  const origin: StageClone = structuredClone(c);
+  origin.pos = [...pagePos(c)];
+  delete origin.frame;
+  delete origin.at;
+
+  const organLabel = cloneName(c);
+  const pos = pagePos(c);
+  const s = state.renderer.worldPerPixel(clonePos(c));
+  const r = cardRect(c.id);
+  const origWpx = r ? r.r - r.l : 180;
+  const origHpx = r ? r.b - r.t : 164;
+  const origSpan = Math.max(origWpx, origHpx);
+  const k = Math.max(0.75, Math.min(1.2, origSpan / 220));
+  const cardWpx = Math.round(172 * k);
+  const cardHpx = Math.round(156 * k);
+  const innerPadPx = Math.round(20 * k);
+  const cardWm = cardWpx * s;
+  const cardHm = cardHpx * s;
+  const innerPadM = innerPadPx * s;
+
+  const made: StageClone[] = parts.map((p) => {
+    const rawBox = a.bbox(p.els);
+    let fitScale = c.scale;
+    if (rawBox) {
+      const [pw, ph] = rotatedExtents(rawBox, c.yaw, c.pitch, c.roll ?? 0);
+      const fit = Math.min((cardWm - 2 * innerPadM) / pw, (cardHm - 2 * innerPadM) / ph);
+      fitScale = Math.max(MIN_CLONE_SCALE, Math.min(MAX_CLONE_SCALE, Math.round(fit * 1000) / 1000));
+    }
+    const meshes = p.els.map((e) => a.elements[e].k);
+    return {
+      id: newId(),
+      concept: p.concept,
+      meshes,
+      ...(!p.layerId && p.concept === c.concept ? { label: p.name } : {}),
+      ...(plan ? { splitSource: c.concept } : {}),
+      ...(p.layerId ? { splitLayer: p.layerId } : {}),
+      pos: [...pos],
+      yaw: c.yaw,
+      pitch: c.pitch,
+      ...(c.roll ? { roll: c.roll } : {}),
+      scale: fitScale,
+      cardSize: [cardWm, cardHm],
+    };
+  });
+
+  // Collect anatomical data flows between visible split layers (identical to Split mode & blank board).
+  interface PendingFlow extends SplitLayoutLink {
+    color: string;
+  }
+  const pendingFlows: PendingFlow[] = [];
+  if (plan?.links.length) {
+    const idxByLayerId = new Map<string, number>();
+    parts.forEach((p, idx) => {
+      if (p.layerId) idxByLayerId.set(p.layerId, idx);
+    });
+    for (const link of plan.links) {
+      const fromLayer = plan.layers[link.from];
+      const toLayer = plan.layers[link.to];
+      if (!fromLayer || !toLayer) continue;
+      const fromIdx = idxByLayerId.get(fromLayer.id);
+      const toIdx = idxByLayerId.get(toLayer.id);
+      if (fromIdx === undefined || toIdx === undefined || fromIdx === toIdx) continue;
+      pendingFlows.push({
+        from: fromIdx,
+        to: toIdx,
+        label: link.text[state.locale],
+        color: LINK_COLOR[link.kind],
+      });
+    }
+  }
+
+  const layout = layoutSplitDiagram(made.length, pendingFlows, cardWpx, cardHpx);
+  const frameWm = (layout.frame.r - layout.frame.l) * s;
+  const frameHm = (layout.frame.b - layout.frame.t) * s;
+
+  // Spread cleanly away from the 3D body on the side where the card stood.
+  const side = r ? ((r.l + r.r) / 2 < state.renderer.canvas.clientWidth / 2 ? -1 : 1) : 1;
+  const shiftX = (side * Math.max(0, frameWm - origWpx * s)) / 2;
+  const frameName = freeName(tr("board.splitFrame", { name: organLabel }), stageFrames().map((x) => x.name));
+  const f: StageFrame = {
+    id: newId(),
+    name: frameName,
+    pos: onPlane(pos, [shiftX, 0], FRONT),
+    size: [frameWm, frameHm],
+    split: {
+      clone: origin,
+      ...(plan ? { order: plan.order } : {}),
+    },
+  };
+
+  made.forEach((m, i) => {
+    m.frame = f.id;
+    m.at = [layout.centers[i][0] * s, layout.centers[i][1] * s];
+  });
+
+  // Retarget any external flows from the original card onto the split frame, then append internal anatomical flows.
+  const existingFlows = retargetFlowsForSplit(stageFlows(), c.id, f.id);
+  const flowBudget = Math.max(0, MAX_FLOWS - existingFlows.length);
+  const newFlows: FlowConnector[] = [];
+  pendingFlows.slice(0, flowBudget).forEach((spec, idx) => {
+    const ports = layout.ports[idx] ?? {};
+    newFlows.push(
+      makeFlow(newId(), made[spec.from].id, made[spec.to].id, {
+        ...(ports.fromPort ? { fromPort: ports.fromPort } : {}),
+        ...(ports.toPort ? { toPort: ports.toPort } : {}),
+        label: spec.label,
+        color: spec.color,
+        route: "curved",
+        style: "animated",
+        arrow: "end",
+        width: 2,
+      }),
+    );
+  });
+
+  const leftFrames = stageFrames().filter((x) => x.id !== c.frame || membersOf(x.id).some((m) => m.id !== c.id));
+  setStage([...stageClones().filter((x) => x.id !== c.id), ...made], [...leftFrames, f], [...existingFlows, ...newFlows]);
   selectFrame(f.id);
   commitClones();
   showWhole(f);
+
+  const msg = newFlows.length
+    ? tr("board.apartFlows", { name: organLabel, n: made.length, f: newFlows.length })
+    : tr("board.apartFrame", { name: organLabel, n: made.length });
+  toastDone(msg, { label: tr("board.collapse"), run: () => collapseStageSplitFrame(f.id) });
+}
+
+/** Collapse a split frame and its subpart cards back into the original 3D structure card, preserving external flows. */
+export function collapseStageSplitFrame(frameId: string): boolean {
+  const f = frameById(frameId);
+  if (!f?.split) return false;
+  const members = membersOf(f.id);
+  const removedIds = new Set<string>([f.id, ...members.map((m) => m.id)]);
+
+  const keptClones = stageClones().filter((c) => !removedIds.has(c.id));
+  const keptFrames = stageFrames().filter((x) => x.id !== f.id);
+
+  const restored: StageClone = structuredClone(f.split.clone);
+  if (keptClones.some((c) => c.id === restored.id)) restored.id = newId();
+  restored.pos = [...f.pos];
+  delete restored.frame;
+  delete restored.at;
+
+  const keptFlows = retargetFlowsForCollapse(stageFlows(), removedIds, restored.id);
+  setStage([...keptClones, restored], keptFrames, keptFlows);
+  selectClone(restored.id);
+  commitClones();
+
+  // Bring the restored card cleanly into view if it is off-screen.
+  const mid = state.renderer.project(toWorld(restored.pos));
+  const { clientWidth: w, clientHeight: h } = state.renderer.canvas;
+  if (!mid || mid[0] < 36 || mid[1] < 56 || mid[0] > w - 36 || mid[1] > h - 36) focusClone(restored.id);
+
+  toastDone(tr("board.collapsed", { name: cloneName(restored) }));
+  return true;
 }
 
 /** Bring a frame into view if it reaches beyond the edge. */

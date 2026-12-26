@@ -203,6 +203,49 @@ describe("frames that gather cards", () => {
     expect(cloneOk(card("a", [0, 0]))).toBe(true);
     expect(cloneOk({ ...card("a", [0, 0]), at: undefined })).toBe(false);
     expect(cloneOk({ ...card("a", [0, 0]), frame: undefined })).toBe(false);
+
+    const splitPart: StageClone = {
+      ...card("p1", [-0.1, 0]),
+      meshes: ["FJ101", "FJ102"],
+      label: "Tâm thất trái",
+      splitSource: "FMA7088",
+      splitLayer: "lv",
+    };
+    expect(cloneOk(splitPart)).toBe(true);
+    expect(cloneOk({ ...splitPart, meshes: [""] })).toBe(false);
+    expect(cloneOk({ ...splitPart, splitSource: "" })).toBe(false);
+
+    const origin: StageClone = { id: "orig", concept: "FMA7088", pos: [0.3, 1.1, 0], yaw: 0, pitch: 0, scale: 1 };
+    const splitFrame: StageFrame = { ...frame(), name: "Khung tách: Tim", split: { clone: origin, order: "flow" } };
+    expect(frameOk(splitFrame)).toBe(true);
+    expect(frameOk({ ...splitFrame, split: { clone: origin, order: "bad" as "flow" } })).toBe(false);
+    expect(frameOk({ ...splitFrame, split: { clone: { ...origin, scale: 0 } } })).toBe(false);
+  });
+
+  it("persists split frames, split cards, and anatomical flows across export/import and page duplication", () => {
+    const file = newFile("u1", "Split Test", "bp3d43-lite", "Trang 1", 1000);
+    const page = file.pages[0];
+    const origin: StageClone = { id: "orig", concept: "FMA7088", pos: [0.2, 1.0, 0], yaw: 0, pitch: 0, scale: 1 };
+    const splitFrame: StageFrame = { ...frame(), name: "Khung tách: Tim", split: { clone: origin, order: "flow" } };
+    const p1: StageClone = { ...card("p1", [-0.12, 0]), meshes: ["FJ1"], splitSource: "FMA7088", splitLayer: "ra" };
+    const p2: StageClone = { ...card("p2", [0.12, 0]), meshes: ["FJ2"], splitSource: "FMA7088", splitLayer: "rv" };
+    page.frames = [splitFrame];
+    page.clones = [p1, p2];
+    page.flows = [makeFlow("fl1", "p1", "p2", { label: "Máu tĩnh mạch", style: "animated", route: "curved" })];
+
+    const [read] = importFiles(exportFiles([file]), "u2", 2000)!;
+    expect(read.pages[0].frames![0].split?.clone.concept).toBe("FMA7088");
+    expect(read.pages[0].frames![0].split?.order).toBe("flow");
+    expect(read.pages[0].clones![0].splitSource).toBe("FMA7088");
+    expect(read.pages[0].clones![0].meshes).toEqual(["FJ1"]);
+    expect(read.pages[0].flows![0].label).toBe("Máu tĩnh mạch");
+
+    const dup = duplicatePage(file, page.id)!;
+    expect(dup.frames![0].split?.clone.concept).toBe("FMA7088");
+    expect(dup.clones![0].splitLayer).toBe("ra");
+    expect(dup.clones![1].splitLayer).toBe("rv");
+    expect(dup.flows![0].from).toBe(dup.clones![0].id);
+    expect(dup.flows![0].to).toBe(dup.clones![1].id);
   });
 
   it("goes with its page: export, copy, the other body, and undo", () => {

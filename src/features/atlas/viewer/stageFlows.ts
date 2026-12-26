@@ -16,9 +16,8 @@ import { icon } from "../practice/icons";
 import { newId } from "../practice/model";
 import { connecting, setTool } from "../practice/tools";
 import { openMenu } from "../ui/menu";
-import { nameOf } from "../ui/names";
 import { toast } from "../ui/toast";
-import { cardRect, clearCloneSelection, commitClones, ensureCardsLayer, hoveredClone } from "./clones";
+import { cardRect, clearCloneSelection, cloneName, commitClones, ensureCardsLayer, hoveredClone } from "./clones";
 import { frameScreenRect, hoveredFrame } from "./frames";
 import { frameById, picked, setStageFlows, stageClones, stageFlows, stageFrames } from "./stagePage";
 
@@ -78,10 +77,7 @@ function nodeName(id: string): string {
   const f = frameById(id);
   if (f) return f.name;
   const c = stageClones().find((x) => x.id === id);
-  if (c && state.atlas) {
-    const ci = state.atlas.findById(c.concept);
-    if (ci >= 0) return nameOf(ci);
-  }
+  if (c) return cloneName(c);
   return "?";
 }
 

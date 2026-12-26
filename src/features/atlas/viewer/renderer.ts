@@ -70,6 +70,8 @@ export interface ExtraItem {
   localEye: (eye: readonly number[]) => [number, number, number];
   /** Highlighted in the selection colour. */
   selected: boolean;
+  /** Optional per-mesh textbook colour overrides (e.g. split-plan layer colours). */
+  tints?: ReadonlyMap<number, Rgb>;
 }
 
 const VS = `#version 300 es
@@ -976,7 +978,7 @@ export class AtlasRenderer {
       gl.uniform1f(u.uSel, it.selected ? 1 : 0);
       for (const i of it.els) {
         if (film) gl.uniform1f(u.uGain, this.filmGain * this.density(i));
-        gl.uniform3fv(u.uColor, this.colors.subarray(i * 3, i * 3 + 3));
+        gl.uniform3fv(u.uColor, it.tints?.get(i) ?? this.colors.subarray(i * 3, i * 3 + 3));
         this.drawEl(i);
       }
     }

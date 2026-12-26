@@ -5,16 +5,13 @@ import { catName, fmt, isNarrow, state, tr } from "../app/state";
 import { store, tabStore, TREE_STATE_KEY } from "../app/storage";
 import { addOrgan, board } from "../board/board";
 import { bindDragOut } from "../board/dragOut";
-import { overBoard, putOnBoard, sizeOnBoard } from "../board/shelf";
+import { stageDrag } from "../board/shelf";
 import { foundIn } from "../data/match";
 import type { TreeKind } from "../data/model";
-import { cardPreview, dropStructure, takesCards } from "../viewer/clones";
-import { frameAtScreen, setDropFrame } from "../viewer/frames";
 import { select } from "../viewer/selection";
 import { applyVisibility, ensureVisible } from "./layers";
 import { nameOf, otherName } from "./names";
 import { closeDrawers } from "./sidebar";
-import { toast } from "./toast";
 
 export let treeKind: TreeKind = "partof";
 const treeRows = new Map<number, HTMLElement[]>();
@@ -323,20 +320,7 @@ export function bindTreeDrag(): void {
       if (!from || !state.atlas?.concepts[ci]?.el.length || target.closest(".caret:not(.leaf)")) return null;
       return { from, concept: state.atlas.concepts[ci].id, name: nameOf(ci) };
     },
-    look: (concept, x, y) => {
-      if (onBoard()) return sizeOnBoard(concept);
-      const size = takesCards() ? cardPreview(concept, x, y) : null;
-      return size && { ...size, card: true };
-    },
-    over: (at) => {
-      if (onBoard()) overBoard(at);
-      else setDropFrame(at && takesCards() ? (frameAtScreen(at.x, at.y)?.id ?? null) : null);
-    },
-    drop: (concept, x, y) => {
-      if (onBoard()) putOnBoard(concept, x, y);
-      else if (state.split.open) toast(tr("frame.closeLayers"));
-      else if (dropStructure(concept, x, y)) $("#viewport").focus({ preventScroll: true });
-    },
+    ...stageDrag,
   });
 }
 

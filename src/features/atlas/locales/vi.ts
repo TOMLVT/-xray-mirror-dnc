@@ -783,7 +783,7 @@ export const VI: Record<keyof typeof EN, string> = {
   "shelf.full": "Thư viện đầy đủ",
   "shelf.more": "Xem thêm {n}",
   "shelf.tipBoard": "Kéo ra bảng, hoặc bấm để đặt vào giữa.",
-  "shelf.tipModel": "Kéo vào mô hình, hoặc bấm để xem đúng vị trí trên cơ thể.",
+  "shelf.tipModel": "Kéo ra vùng xem để đặt dạng thẻ, hoặc bấm để xem đúng vị trí trên cơ thể.",
   "shelf.shown": "{name} đang được chọn trên mô hình",
   "shelf.whole": "Cả hệ",
   "shelf.organs": "Cơ quan",

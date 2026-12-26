@@ -12,10 +12,12 @@ import { applyVisibility, ensureVisible } from "../ui/layers";
 import { openMenu } from "../ui/menu";
 import { otherName } from "../ui/names";
 import { closeDrawers } from "../ui/sidebar";
-import { toastDone } from "../ui/toast";
+import { toast, toastDone } from "../ui/toast";
+import { cardPreview, dropStructure, takesCards } from "../viewer/clones";
+import { frameAtScreen, setDropFrame } from "../viewer/frames";
 import { select } from "../viewer/selection";
 import { addOrgan, board, cardLook, conceptName, makeOrgan, shape, tints, toBoard } from "./board";
-import { bindDragOut } from "./dragOut";
+import { bindDragOut, type DragOut } from "./dragOut";
 import { frameAt } from "./frames";
 import { setBoardDrop } from "./overlay";
 import { boxFrom, conceptEls, drawnAt } from "./shape";
@@ -244,19 +246,31 @@ export function putOnBoard(concept: string, x: number, y: number): void {
   } else addOrgan(concept);
 }
 
-/** Dragged, a card is put down where it is let go; just pressed, at once. */
+const onBoard = (): boolean => board.on || board.inBody;
+
+/** Shared drag-onto-stage behaviour for both the library shelf and the structure tree. */
+export const stageDrag: Pick<DragOut, "look" | "over" | "drop"> = {
+  look: (concept, x, y) => {
+    if (onBoard()) return sizeOnBoard(concept);
+    const size = takesCards() ? cardPreview(concept, x, y) : null;
+    return size && { ...size, card: true };
+  },
+  over: (at) => {
+    if (onBoard()) overBoard(at);
+    else setDropFrame(at && takesCards() ? (frameAtScreen(at.x, at.y)?.id ?? null) : null);
+  },
+  drop: (concept, x, y) => {
+    if (onBoard()) putOnBoard(concept, x, y);
+    else if (state.split.open) toast(tr("frame.closeLayers"));
+    else if (dropStructure(concept, x, y)) $("#viewport").focus({ preventScroll: true });
+  },
+};
+
+/** Dragged, a card is put down where it is let go: on a board as it is, beside the body on a card. */
 function bindDrag(b: HTMLElement, concept: string, name: string): void {
-  bindDragOut(b, {
-    what: () => ({ from: b, concept, name }),
-    look: sizeOnBoard,
-    over: overBoard,
-    drop: (_, x, y) => {
-      if (board.on || board.inBody) putOnBoard(concept, x, y);
-      else showOnModel(concept);
-    },
-  });
+  bindDragOut(b, { what: () => ({ from: b, concept, name }), ...stageDrag });
   b.addEventListener("click", () => {
-    if (board.on || board.inBody) addOrgan(concept);
+    if (onBoard()) addOrgan(concept);
     else showOnModel(concept);
     if (isNarrow()) closeDrawers();
   });

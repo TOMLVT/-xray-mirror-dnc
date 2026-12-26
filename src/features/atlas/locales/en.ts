@@ -781,7 +781,7 @@ export const EN = {
   "shelf.full": "Full library",
   "shelf.more": "Show {n} more",
   "shelf.tipBoard": "Drag onto the board, or click to place it in the middle.",
-  "shelf.tipModel": "Drag onto the model, or click to see it in its place.",
+  "shelf.tipModel": "Drag onto the canvas to place a card, or click to see it in its place.",
   "shelf.shown": "{name} is selected on the model",
   "shelf.whole": "Whole systems",
   "shelf.organs": "Organs",

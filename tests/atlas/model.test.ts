@@ -98,6 +98,16 @@ describe("Atlas queries", () => {
     expect(atlas.categoryOf(ci)).toBe("bone");
   });
 
+  it("classifies organs like heart, liver, and lung lobes as organ even when vessel branches outnumber parenchyma meshes", () => {
+    expect(atlas.categoryOf(atlas.findById("FMA7088"))).toBe("organ"); // heart
+    expect(atlas.categoryOf(atlas.findById("FMA7165"))).toBe("organ"); // right side of heart
+    expect(atlas.categoryOf(atlas.findById("FMA7166"))).toBe("organ"); // left side of heart
+    expect(atlas.categoryOf(atlas.findById("FMA7197"))).toBe("organ"); // liver
+    expect(atlas.categoryOf(atlas.findById("FMA13362"))).toBe("organ"); // right lobe of liver
+    expect(atlas.categoryOf(atlas.findById("FMA7383"))).toBe("organ"); // middle lobe of lung
+    expect(atlas.categoryOf(atlas.findById("FMA45628"))).toBe("vein"); // portal venous system
+  });
+
   it("only quizzes on fully visible, specific structures", () => {
     const all = new Uint8Array(atlas.elements.length).fill(1);
     const pool = atlas.quizPool(all);

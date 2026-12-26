@@ -234,14 +234,34 @@ export class Atlas {
     return this.concepts.findIndex((c) => c.id === id);
   }
 
-  /** Most common category among a concept's meshes. */
+  /** Primary category of a concept, keeping organs/bones from being misclassified by subordinate vessels or cartilage. */
   categoryOf(ci: number): string {
+    const c = this.concepts[ci];
     const count: Record<string, number> = {};
-    for (const e of this.concepts[ci].el) {
+    for (const e of c.el) {
       const t = this.elements[e].t;
       count[t] = (count[t] ?? 0) + 1;
     }
-    return Object.entries(count).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "organ";
+    const entries = Object.entries(count);
+    if (entries.length <= 1) return entries[0]?.[0] ?? "organ";
+    const name = c.name.toLowerCase();
+    // Explicit vessel, lymphoid, or cartilage concepts keep their own category even on ties or with mixed meshes.
+    if (count.vein && /\b(vein|venous)\b/.test(name)) return "vein";
+    if (count.artery && /\barter(y|ies|ial)\b/.test(name)) return "artery";
+    if (count.lymph && /\blymph(atic|oid)?\b/.test(name)) return "lymph";
+    if (count.cartilage && /\bcartilage\b/.test(name)) return "cartilage";
+    // A bone whose articular cartilage is split into more meshes (e.g. femur in HRA) is still a bone.
+    if (count.bone && entries.every(([k]) => k === "bone" || k === "cartilage")) return "bone";
+    // An organ (heart, liver, lung lobes/segments) stays an organ even when its vessel branches outnumber parenchyma meshes.
+    if (
+      count.organ &&
+      entries.every(([k]) => k === "organ" || k === "artery" || k === "vein") &&
+      !/\b(vascular|vasculature|circulatory|arterial|venous)\b/.test(name)
+    ) {
+      return "organ";
+    }
+    if (/\bbronchopulmonary segment\b/.test(name) && "organ" in this.categories) return "organ";
+    return entries.sort((a, b) => b[1] - a[1])[0][0];
   }
 
   bbox(elList: Iterable<number>): number[] | null {

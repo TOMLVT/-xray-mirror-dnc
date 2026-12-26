@@ -176,15 +176,16 @@
 .about-text + .btn, .prop .note + .btn { margin-top: 12px; }
 
 /* ---------- the small library ---------- */
-.pane.shelf { padding: 0 12px 20px 16px; } .pane.shelf > * { flex: none; }
+.pane.shelf { padding: 0 12px 20px; } .pane.shelf > * { flex: none; }
 /* it has a search of its own */
 @media (min-width: 901px) { #app:has(.sidebar[data-page="shelf"]) .search { display: none; } .sidebar[data-page="shelf"] .side-page { padding-top: 0; } }
-.pane.shelf .field-search { position: sticky; top: 0; z-index: 1; margin: 0; padding-bottom: 4px; background: var(--panel); }
-.shelf-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0 4px; }
-.shelf-filter { min-width: 0; margin-left: -8px; }
+.pane.shelf .field-search { position: sticky; top: 0; z-index: 1; margin: 0; padding: 0 0 10px; background: var(--panel); }
+.shelf-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 10px; }
+.shelf-filter { min-width: 0; margin-left: 0; }
 .shelf-full { flex: none; font-size: 13px; }
-.shelf-tip { margin: 2px 0 10px; }
+.shelf-tip { margin: 0 0 10px; }
 .shelf-h { margin: 14px 0 8px; font: 600 13px/1.4 var(--sans); }
+.shelf-h:first-child { margin-top: 0; }
 .shelf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 10px 8px; }
 .shelf-card { display: block; align-self: start; min-width: 0; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--bone); cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .shelf-pic { display: block; aspect-ratio: 1; padding: 5px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }

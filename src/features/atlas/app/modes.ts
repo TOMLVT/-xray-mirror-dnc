@@ -13,7 +13,7 @@ import { markTree } from "../ui/tree";
 import { leaveCatalog } from "../viewer/catalogMode";
 import { paintMark } from "../viewer/selection";
 import { setXray } from "../viewer/viewStyle";
-import { writeHash } from "./address";
+import { batchHash, writeHash } from "./address";
 import { $ } from "./dom";
 import { saveSession } from "./sessionStore";
 import { isNarrow, type Mode, state } from "./state";
@@ -78,10 +78,12 @@ export function setMode(m: Mode): void {
 /** Clinical films: the list, or one film by its id. */
 export function openFilms(id: string | null = null): void {
   if (!state.atlas) return;
-  if (state.mode !== "film") {
-    saveSession();
-    if (state.mode === "quiz") quizXray(false);
-    setMode("film");
-  }
-  state.films.open(id);
+  batchHash(() => {
+    if (state.mode !== "film") {
+      saveSession();
+      if (state.mode === "quiz") quizXray(false);
+      setMode("film");
+    }
+    state.films.open(id);
+  });
 }

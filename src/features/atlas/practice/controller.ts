@@ -6,7 +6,7 @@
 import { $, cssColor } from "../app/dom";
 import { PAGE_KEY, tabStore } from "../app/storage";
 import { logAtlasAction } from "../app/actionLog";
-import { hashParams, writeHash } from "../app/address";
+import { batchHash, hashParams, writeHash } from "../app/address";
 import { loadSource } from "../app/loading";
 import { setMode } from "../app/modes";
 import { captureSession, checkSession, readSession, restoreSession, saveSession } from "../app/sessionStore";
@@ -95,7 +95,7 @@ export function leaveFileFor(source: string): void {
   if (state.file && state.file.source !== source) letGo();
 }
 
-export function openFile(id: string): void {
+export function openFile(id: string, opts?: { pageId?: string; keepTab?: boolean }): void {
   resumeTab = null;
   const f = practiceStore.get(id);
   if (!f || f.trashed) {
@@ -103,20 +103,23 @@ export function openFile(id: string): void {
     if (state.mode === "home") renderHome();
     return;
   }
-  if (state.mode !== "explore") setMode("explore");
-  if (state.file?.id === id) {
-    openSidePage("practice");
-    return;
-  }
-  saveSession();
-  if (state.file) letGo();
-  if (state.atlas && state.loaded?.source.id === f.source) showFile(f);
-  else {
-    pending = f.id;
-    const s = sourceById(f.source);
-    if (s) void loadSource(s);
-    else toast(tr("practice.noSource"));
-  }
+  if (opts?.pageId && f.pages.some((p) => p.id === opts.pageId)) f.active = opts.pageId;
+  batchHash(() => {
+    if (state.mode !== "explore") setMode("explore");
+    if (state.file?.id === id) {
+      if (!opts?.keepTab) openSidePage("practice");
+      return;
+    }
+    saveSession();
+    if (state.file) letGo();
+    if (state.atlas && state.loaded?.source.id === f.source) showFile(f);
+    else {
+      pending = f.id;
+      const s = sourceById(f.source);
+      if (s) void loadSource(s);
+      else toast(tr("practice.noSource"));
+    }
+  });
 }
 
 /** What a page of the sidebar is called beside an open file; the one of the cut through the body is not there on a board. */
@@ -170,21 +173,25 @@ function letGo(): void {
 /** Put the file away and bring back the view of free exploring. */
 export function closeFile(): void {
   if (!state.file) return;
-  if (state.mode !== "explore") setMode("explore");
-  saveSession();
-  letGo();
-  layOut({ session: readSession(), look: lookOf(loadView()), marks: [] });
-  writeHash();
+  batchHash(() => {
+    if (state.mode !== "explore") setMode("explore");
+    saveSession();
+    letGo();
+    layOut({ session: readSession(), look: lookOf(loadView()), marks: [] });
+    writeHash();
+  });
 }
 
 /** The list of files, in place of the model. */
 export function goHome(): void {
   if (state.mode === "home") return;
-  if (state.file) closeFile();
-  else saveSession();
-  if (state.mode !== "explore") setMode("explore");
-  setMode("home");
-  showSidePage("practice");
+  batchHash(() => {
+    if (state.file) closeFile();
+    else saveSession();
+    if (state.mode !== "explore") setMode("explore");
+    setMode("home");
+    showSidePage("practice");
+  });
 }
 
 const lookOf = (v: { xray: boolean; film: boolean }): PageState["look"] => ({ xray: v.xray, film: v.film });
@@ -453,11 +460,14 @@ export const canStep = (): { undo: boolean; redo: boolean } => {
 export function goToPage(id: string, glide = false): void {
   const f = state.file;
   if (!f || !f.pages.some((p) => p.id === id)) return;
-  if (state.mode !== "explore") setMode("explore");
-  if (f.active === id) return;
-  saveSession();
-  f.active = id;
-  showPage(glide);
+  batchHash(() => {
+    if (state.mode !== "explore") setMode("explore");
+    if (f.active === id) return;
+    saveSession();
+    f.active = id;
+    showPage(glide);
+    writeHash();
+  });
 }
 
 /** The page before or after; false at either end. */

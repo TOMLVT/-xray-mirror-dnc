@@ -1,7 +1,7 @@
 /** The list of practice files, in place of the model: recent, starred, templates and trash. */
 
 import { $, el } from "../app/dom";
-import { writeHash } from "../app/address";
+import { batchHash, writeHash } from "../app/address";
 import { isNarrow, state, tr } from "../app/state";
 import { store } from "../app/storage";
 import { confirmDialog } from "../ui/confirm";
@@ -55,10 +55,12 @@ export function openHomeSection(id: string | null): void {
     $("#homeStage").scrollTop = 0;
   }
   section = next;
-  if (state.mode !== "home") goHome();
-  renderHome();
-  renderPracticePane();
-  writeHash();
+  batchHash(() => {
+    if (state.mode !== "home") goHome();
+    renderHome();
+    renderPracticePane();
+    writeHash();
+  });
 }
 
 const listed = (): PracticeFile[] =>

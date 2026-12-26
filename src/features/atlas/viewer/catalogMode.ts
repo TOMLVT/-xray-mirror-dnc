@@ -1,5 +1,6 @@
 /** The BodyParts3D catalogue: a page of its own over the 3D view (see catalog/). */
 
+import { batchHash } from "../app/address";
 import { $ } from "../app/dom";
 import { loadSource } from "../app/loading";
 import { setMode } from "../app/modes";
@@ -9,6 +10,7 @@ import { PAGE_KEY, tabStore } from "../app/storage";
 import { DEFAULT_BY_SEX, sourceById } from "../data/loader";
 import { HIDDEN_BY_DEFAULT } from "../data/model";
 import type { SessionCamera } from "../data/session";
+import { activePage } from "../practice/model";
 import { showInspector } from "../ui/inspector";
 import { applyVisibility } from "../ui/layers";
 import { quiz, quizXray } from "../ui/quiz";
@@ -20,7 +22,7 @@ import { updateSlideRange } from "./stageNav";
 import { setXray } from "./viewStyle";
 
 /** What Explore showed before the catalogue opened. */
-let beforeCatalog: { selection: number; camera: SessionCamera } | null = null;
+let beforeCatalog: { selection: number; camera: SessionCamera; tab: string } | null = null;
 /** The model from the catalogue in the 3D view: mesh names, and whether the body stays around it. */
 let catalogModel: { elements: string[]; inBody: boolean } | null = null;
 /** Its meshes are those of BodyParts3D 4.3, so only that atlas can show them. */
@@ -31,20 +33,23 @@ export function openCatalog(address: string | null = null): void {
     state.pendingCatalog = address ?? "";
     return;
   }
-  if (state.mode !== "catalog") {
-    if (state.mode === "film" || state.mode === "home") setMode("explore");
-    saveSession();
-    if (state.mode === "quiz") quizXray(false);
-    state.split.close(false);
-    const { yaw, pitch, dist, target } = state.renderer.goal;
-    beforeCatalog = { selection: state.mode === "explore" ? state.selection : -1, camera: { yaw, pitch, dist, target } };
-    setMode("catalog");
-  }
-  if (sideTab !== "catalog") {
-    showTab("catalog");
-    tabStore.set(PAGE_KEY, "catalog");
-  }
-  state.catalog.open(address);
+  batchHash(() => {
+    if (state.mode !== "catalog") {
+      const prevTab = sideTab;
+      if (state.mode === "film" || state.mode === "home") setMode("explore");
+      saveSession();
+      if (state.mode === "quiz") quizXray(false);
+      state.split.close(false);
+      const { yaw, pitch, dist, target } = state.renderer.goal;
+      beforeCatalog = { selection: state.mode === "explore" ? state.selection : -1, camera: { yaw, pitch, dist, target }, tab: prevTab };
+      setMode("catalog");
+    }
+    if (sideTab !== "catalog") {
+      showTab("catalog");
+      tabStore.set(PAGE_KEY, "catalog");
+    }
+    state.catalog.open(address);
+  });
 }
 
 /** Put Explore back as it was; setMode calls this on the way out. `resume`: it opens again in a moment. */
@@ -53,7 +58,9 @@ export function leaveCatalog(resume = false): void {
   state.catalog.close(resume);
   delete $("#app").dataset.catalog;
   if (sideTab === "catalog" && !resume) {
-    const tab = state.file ? "practice" : "layers";
+    const prev = beforeCatalog?.tab;
+    const fallback = state.file ? (activePage(state.file).board ? "shelf" : "practice") : "layers";
+    const tab = prev && prev !== "catalog" && prev !== "films" ? prev : fallback;
     showTab(tab);
     tabStore.set(PAGE_KEY, tab);
   }

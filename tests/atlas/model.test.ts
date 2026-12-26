@@ -220,6 +220,15 @@ describe("Vietnamese names and search", () => {
     expect(viName("Right subthalamic nucleus", "nervous").text).toBe("Nhân dưới đồi thị phải");
   });
 
+  it("names appendicular artery and mammillary structures accurately without breaking appendicular skeleton", () => {
+    expect(viName("Appendicular artery", "artery").text).toBe("Động mạch ruột thừa");
+    expect(viName("Appendicular skeleton", "bone").text).toBe("Bộ xương chi");
+    expect(viName("Mammillary body", "nervous").text).toBe("Thể vú");
+    expect(viName("Right mammillary artery", "artery").text).toBe("Động mạch thể vú phải");
+    expect(viName("Left mammillothalamic tract", "nervous").text).toBe("Bó thể vú đồi thị trái");
+    expect(viName("Nipple", "skin").text).toBe("Núm vú");
+  });
+
   it("translates nearly every structure in the bundled atlas", () => {
     const real = atlas.concepts.map((c, i) => [c, i] as const).filter(([c]) => !c.synthetic);
     const full = real.filter(([, i]) => atlas.viComplete[i]).length;

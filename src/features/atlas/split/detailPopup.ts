@@ -1012,6 +1012,7 @@ export class SplitDetailPopup {
       b.setAttribute("role", "tab");
       b.setAttribute("aria-controls", pane.id);
       b.addEventListener("click", () => {
+        b.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
         if (this.tab === id) return;
         this.tab = id;
         syncTabs();
@@ -1050,6 +1051,7 @@ export class SplitDetailPopup {
       tabs.append(btnComment);
     }
     info.append(tabs, pane);
+    this.bindTabsDragScroll(tabs);
 
     const resizer = createEl("div", "sp-resizer");
     resizer.setAttribute("role", "separator");
@@ -1080,6 +1082,71 @@ export class SplitDetailPopup {
       this.dist = this.targetDist = this.bodyFrameDist;
     }
     this.showPart();
+  }
+
+  /** Enable click-and-drag and mouse-wheel horizontal scrolling on the popup tab bar without a visible scrollbar. */
+  private bindTabsDragScroll(tabs: HTMLElement): void {
+    let drag: { id: number; startX: number; scroll0: number; moved: boolean } | null = null;
+    let suppressClick = false;
+
+    tabs.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || e.pointerType === "touch") return;
+      if (tabs.scrollWidth <= tabs.clientWidth + 1) return;
+      drag = { id: e.pointerId, startX: e.clientX, scroll0: tabs.scrollLeft, moved: false };
+    });
+
+    tabs.addEventListener("pointermove", (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.startX;
+      if (!drag.moved) {
+        if (Math.abs(dx) < 4) return;
+        drag.moved = true;
+        tabs.classList.add("dragging");
+        try {
+          tabs.setPointerCapture(e.pointerId);
+        } catch {
+          /* ignore */
+        }
+      }
+      tabs.scrollLeft = drag.scroll0 - dx;
+    });
+
+    const end = (e: PointerEvent): void => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const wasMoved = drag.moved;
+      drag = null;
+      tabs.classList.remove("dragging");
+      if (wasMoved) {
+        suppressClick = true;
+        window.setTimeout(() => {
+          suppressClick = false;
+        }, 0);
+      }
+    };
+    tabs.addEventListener("pointerup", end);
+    tabs.addEventListener("pointercancel", end);
+    tabs.addEventListener(
+      "click",
+      (e) => {
+        if (!suppressClick) return;
+        suppressClick = false;
+        e.preventDefault();
+        e.stopPropagation();
+      },
+      true,
+    );
+
+    tabs.addEventListener(
+      "wheel",
+      (e) => {
+        if (tabs.scrollWidth <= tabs.clientWidth + 1) return;
+        const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+        if (Math.abs(delta) < 0.5) return;
+        e.preventDefault();
+        tabs.scrollLeft += delta;
+      },
+      { passive: false },
+    );
   }
 
   /** Enable dragging the divider between the 3D stage and info panel to resize both sides freely. */

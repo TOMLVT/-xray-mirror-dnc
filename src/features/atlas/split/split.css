@@ -1067,8 +1067,13 @@
 [data-theme="dark"] .sp-tool-sep { background: rgb(255 255 255 / 0.16); }
 
 .split-popup-info { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.sp-tabs { flex: none; display: flex; gap: 4px; padding: 0 14px; border-bottom: 1px solid rgb(15 23 42 / 0.08); overflow-x: auto; scrollbar-width: none; }
+.sp-tabs {
+  flex: none; display: flex; gap: 4px; padding: 0 14px; border-bottom: 1px solid rgb(15 23 42 / 0.08);
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -ms-overflow-style: none;
+  user-select: none; -webkit-user-select: none; overscroll-behavior-x: contain;
+}
 .sp-tabs::-webkit-scrollbar { display: none; }
+.sp-tabs.dragging, .sp-tabs.dragging .sp-tab { cursor: grabbing; }
 .sp-tab {
   flex: none; position: relative; display: inline-flex; align-items: center; gap: 6px; padding: 12px 10px;
   border: 0; background: none; color: var(--muted); font: inherit; font-size: 13.5px; font-weight: 500; white-space: nowrap; cursor: pointer;
